@@ -21,6 +21,21 @@ public class BillingHistory : BaseEntity
     public decimal Amount { get; set; }
 
     /// <summary>
+    /// Gets or sets the ID of the subscription plan priced when the order was created.
+    /// </summary>
+    public Guid? PricedPlanId { get; set; }
+
+    /// <summary>
+    /// Gets or sets the total amount expected for the order when it was created, including applicable taxes.
+    /// </summary>
+    public decimal? PricedAmount { get; set; }
+
+    /// <summary>
+    /// Gets or sets the currency expected for the order when it was created.
+    /// </summary>
+    public CurrencyTypesEnum? PricedCurrency { get; set; }
+
+    /// <summary>
     /// Gets or sets the Razorpay payment ID associated with this billing transaction.
     /// </summary>
     public string? RazorpayPaymentId { get; set; }

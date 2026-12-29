@@ -1,0 +1,38 @@
+meta {
+  name: Get current subscription after cancelling scheduled frequency change
+  type: http
+  seq: 13
+}
+
+get {
+  url: {{ACCOUNTS_API_BASE_URL}}/tenant-subscriptions/current-plan
+  body: none
+  auth: bearer
+}
+
+auth:bearer {
+  token: {{ACCESS_TOKEN}}
+}
+
+tests {
+  test("responds with 200", function() {
+    expect(res.getStatus()).to.equal(200);
+  });
+
+  test("clears the scheduled marker and restores the current-frequency renewal quote", function() {
+    const body = res.getBody().data;
+    const plan = body.currentPlan;
+
+    expect(plan.frequency).to.equal(bru.getVar("FREQ_CURRENT_FREQUENCY"));
+    expect(plan.planId).to.equal(bru.getVar("FREQ_CURRENT_PLAN_ID"));
+    expect(plan.pendingPlanId).to.equal(null);
+    expect(plan.pendingFrequency).to.equal(null);
+    expect(body.nextPayment.subscriptionFee).to.equal(Number(bru.getVar("FREQ_CURRENT_PLAN_PRICE")));
+    expect(body.nextPayment.dueDate).to.equal(bru.getVar("FREQ_INITIAL_DUE_DATE"));
+  });
+}
+
+docs {
+  > After cancellation the pending fields are empty and the Next payment card quotes the current
+  > frequency's renewal again on the same due date.
+}

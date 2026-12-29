@@ -44,122 +44,331 @@ namespace AccountsAPIs.Services
                 // Clean up string properties to remove unwanted leading/trailing spaces
                 razorpayOrderRequestDto = TrimDtoStringPropsUtil.TrimDtoStringProps(razorpayOrderRequestDto);
 
-                // Fetch tenant information based on tenant ID
-                var tenant = await _unitOfWork.TenantRepo.GetByConditionAsync(w => w.Id == _tenantId).FirstOrDefaultAsync();
-
-                // Check if the tenant was found
-                if (tenant == null)
-                {
-                    // Return an error message if the tenant is not found
-                    serviceResponse.Message = "Tenant not found";
-                    return serviceResponse;
-                }
-
-
-                // Retrieve the tenant's subscription based on the provided tenant ID and ensure the subscription is active.
-                var tenantSubscription = await _unitOfWork.TenantSubscriptionRepo
-                    .GetByConditionAsync(w =>
-                        w.TenantId == tenant.Id &&
-                        w.IsActive
-                    )
-                    .AsNoTracking()
-                    .SingleOrDefaultAsync();
-
-                // Check if the subscription is either not found or the next billing date is in the past.
-                if (razorpayOrderRequestDto.Type == CreditTypesEnum.TopUp && (tenantSubscription == null || tenantSubscription.NextBillingDate.Date < DateTimeOffset.UtcNow.Date))
-                {
-                    _logger.LogWarning("Subscription not found or next billing date has passed for SubscriptionId: {SubscriptionId}", razorpayOrderRequestDto.SubscriptionId);
-                    serviceResponse.Message = "Your subscription has expired. Please renew it before attempting to top up.";
-                    return serviceResponse;
-                }
-
-                // Check if the tenant is from India and if the credit type is 'Subscription'
-                if (tenant.Country == CountriesEnum.India && razorpayOrderRequestDto.Type == CreditTypesEnum.Subscription)
-                {
-                    // Apply a default tax rate of 18% (represented as 1.18) for subscriptions in India
-                    decimal defaultTaxRate = 1.18m;
-
-                    // Adjust the amount by multiplying it by the tax rate
-                    razorpayOrderRequestDto.Amount = Math.Round(razorpayOrderRequestDto.Amount * defaultTaxRate, 2);
-                }
-
-                // Prepare the order request using the provided top-up details
-                var orderRequest = new OrderRequestDto
-                {
-                    Amount = razorpayOrderRequestDto.Amount,
-                    Currency = razorpayOrderRequestDto.Currency,
-                    Receipt = $"{razorpayOrderRequestDto.Credits}"
-                };
-
-                // Call the OrderService to create an order on Razorpay
-                var orderResponse = await _orderService.CreateOrderAsync(orderRequest);
-
-                // If order creation fails, log failure details and return an error response
-                if (orderResponse.Data == null || orderResponse.StatusCode != 200)
-                {
-                    _logger.LogError("Order creation failed. Amount: {Amount}, Currency: {Currency}, Credits: {Credits}, StatusCode: {StatusCode}, Message: {Message}",
-                                     razorpayOrderRequestDto.Amount, razorpayOrderRequestDto.Currency, razorpayOrderRequestDto.Credits, orderResponse.StatusCode, orderResponse.Message);
-
-                    // Set error message in the response
-                    serviceResponse.Message = $"Order creation failed: {orderResponse.Message ?? "Please try again."}";
-                    return serviceResponse;
-                }
-
-                // Update the top-up DTO with the Razorpay Order ID
-                razorpayOrderRequestDto.RazorpayId = orderResponse.Data.Id;
-
-                // Fetch the most recent billing details for the tenant
-                var existingBilling = await _unitOfWork.BillingDetailRepo
-                    .GetByConditionAsync(w => w.TenantId == _tenantId)
-                    .OrderByDescending(o => o.CreatedOn)
-                    .FirstOrDefaultAsync();
-
-                // Check if existingBilling is null
-                if (existingBilling == null)
-                {
-                    _logger.LogError("No existing billing details found for tenant: {TenantId}", _tenantId);
-                    serviceResponse.Message = "No existing billing details found for the tenant.";
-                    return serviceResponse;
-                }
-
-                // Create a new billing detail record for the top-up transaction
-                var billingHistory = new BillingHistory()
-                {
-                    TenantId = _tenantId,
-                    BillingDetailId = existingBilling.Id,
-                    Currency = razorpayOrderRequestDto.Currency,
-                    Amount = razorpayOrderRequestDto.Amount,
-                    Type = razorpayOrderRequestDto.Type,
-                    Quantity = razorpayOrderRequestDto.Credits,
-                    PaymentStatus = PaymentStatusTypesEnum.Created,
-                    RazorpayOrderId = razorpayOrderRequestDto.RazorpayId,
-                    SubscriptionId = razorpayOrderRequestDto.SubscriptionId,
-                    CreatedByUserId = _userId,
-                    LastModifiedByUserId = _userId,
-                };
-
-                // Insert the billing history into the database
-                await _unitOfWork.BillingHistoryRepo.InsertAsync(billingHistory);
-
-                // Commit the transaction if insertion is successful
-                if (!await _unitOfWork.SaveAsync())
-                {
-                    _logger.LogError("Failed to save the top-up transaction for Amount: {Amount}, Currency: {Currency}", razorpayOrderRequestDto.Amount, razorpayOrderRequestDto.Currency);
-                    return serviceResponse;
-                }
-
-                // Set success message and response data if everything succeeds
-                serviceResponse.Data = razorpayOrderRequestDto;
-                serviceResponse.StatusCode = 200;
-                serviceResponse.Message = "Top-up request successfully processed.";
-                _logger.LogInformation("Top-up request successfully processed. Razorpay Order ID: {RazorpayOrderId}, Amount: {Amount}",
-                                       razorpayOrderRequestDto.RazorpayId, razorpayOrderRequestDto.Amount);
+                serviceResponse = razorpayOrderRequestDto.Type == CreditTypesEnum.Subscription
+                    ? await ProcessSubscriptionTopUpAsync(razorpayOrderRequestDto)
+                    : await ProcessTopUpAsync(razorpayOrderRequestDto);
             }
             catch (Exception ex)
             {
                 _logger.LogError(ex, "An error occurred while processing top-up transaction. Amount: {Amount}, Currency: {Currency}",
                                  razorpayOrderRequestDto.Amount, razorpayOrderRequestDto.Currency);
             }
+
+            // Return the service response (success or failure)
+            return serviceResponse;
+        }
+
+        private async Task<ServiceResponse<RazorpayOrderRequestDto>> ProcessSubscriptionTopUpAsync(RazorpayOrderRequestDto razorpayOrderRequestDto)
+        {
+            var serviceResponse = new ServiceResponse<RazorpayOrderRequestDto>
+            {
+                Data = null,
+                Message = "Failed to create the top-up request. Please try again."
+            };
+
+            if (razorpayOrderRequestDto.SubscriptionId == null || razorpayOrderRequestDto.SubscriptionId == Guid.Empty)
+            {
+                serviceResponse.Message = "Subscription is required for subscription payments.";
+                return serviceResponse;
+            }
+
+            ServiceResponse<RazorpayOrderRequestDto>? preparationError = null;
+            BillingHistory? reservationEntity = null;
+            OrderRequestDto? orderRequest = null;
+
+            // IMPORTANT NOTE: subscription pricing reads the pending frequency change and inserts
+            // the pending billing row under the tenant lock; the Razorpay HTTP call runs after commit.
+            await _unitOfWork.ExecuteInTransactionAsync(async () =>
+            {
+                await _unitOfWork.AcquireAdvisoryLockAsync($"tenant-billing:{_tenantId}");
+
+                var tenant = await _unitOfWork.TenantRepo.GetByConditionAsync(w => w.Id == _tenantId).FirstOrDefaultAsync();
+                if (tenant == null)
+                {
+                    preparationError = ServiceResponse<RazorpayOrderRequestDto>.Create("Tenant not found", 400);
+                    return;
+                }
+
+                var subscription = await _unitOfWork.TenantSubscriptionRepo
+                    .GetByConditionAsync(w =>
+                        w.Id == razorpayOrderRequestDto.SubscriptionId.Value &&
+                        w.TenantId == _tenantId &&
+                        (w.IsActive || w.Status == SubscriptionStatusTypesEnum.Initiated))
+                    .FirstOrDefaultAsync();
+
+                if (subscription == null)
+                {
+                    preparationError = ServiceResponse<RazorpayOrderRequestDto>.Create("Subscription not found.", 400);
+                    return;
+                }
+
+                var effectivePlanId = subscription.IsActive && subscription.PendingPlanId.HasValue
+                    ? subscription.PendingPlanId.Value
+                    : subscription.PlanId;
+
+                var effectivePlan = await _unitOfWork.SubscriptionPlanRepo
+                    .GetByConditionAsync(w => w.Id == effectivePlanId)
+                    .FirstOrDefaultAsync();
+
+                if (effectivePlan == null)
+                {
+                    preparationError = ServiceResponse<RazorpayOrderRequestDto>.Create("Subscription plan not found.", 400);
+                    return;
+                }
+
+                var amount = effectivePlan.Price;
+                if (tenant.Country == CountriesEnum.India)
+                {
+                    // Apply a default tax rate of 18% (represented as 1.18) for subscriptions in India
+                    amount = Math.Round(amount * 1.18m, 2);
+                }
+
+                var existingBilling = await _unitOfWork.BillingDetailRepo
+                    .GetByConditionAsync(w => w.TenantId == _tenantId)
+                    .OrderByDescending(o => o.CreatedOn)
+                    .FirstOrDefaultAsync();
+
+                if (existingBilling == null)
+                {
+                    _logger.LogError("No existing billing details found for tenant: {TenantId}", _tenantId);
+                    preparationError = ServiceResponse<RazorpayOrderRequestDto>.Create("No existing billing details found for the tenant.", 400);
+                    return;
+                }
+
+                var reservation = new BillingHistory
+                {
+                    Id = Guid.NewGuid(),
+                    TenantId = _tenantId,
+                    BillingDetailId = existingBilling.Id,
+                    Currency = effectivePlan.Currency,
+                    Amount = amount,
+                    PricedPlanId = effectivePlan.Id,
+                    PricedAmount = amount,
+                    PricedCurrency = effectivePlan.Currency,
+                    Type = CreditTypesEnum.Subscription,
+                    Quantity = razorpayOrderRequestDto.Credits,
+                    PaymentStatus = PaymentStatusTypesEnum.Created,
+                    SubscriptionId = razorpayOrderRequestDto.SubscriptionId,
+                    CreatedByUserId = _userId,
+                    LastModifiedByUserId = _userId,
+                };
+
+                await _unitOfWork.BillingHistoryRepo.InsertAsync(reservation);
+                if (!await _unitOfWork.SaveAsync())
+                {
+                    throw new InvalidOperationException("Failed to save the subscription order reservation.");
+                }
+
+                reservationEntity = reservation;
+                orderRequest = new OrderRequestDto
+                {
+                    Amount = amount,
+                    Currency = effectivePlan.Currency,
+                    Receipt = $"{razorpayOrderRequestDto.Credits}"
+                };
+            });
+
+            if (preparationError != null)
+                return preparationError;
+            if (orderRequest == null || reservationEntity == null)
+                return serviceResponse;
+
+            var orderResponse = await _orderService.CreateOrderAsync(orderRequest);
+            if (orderResponse.Data == null || orderResponse.StatusCode != 200)
+            {
+                _logger.LogError("Order creation failed. Amount: {Amount}, Currency: {Currency}, Credits: {Credits}, StatusCode: {StatusCode}, Message: {Message}",
+                                 orderRequest.Amount, orderRequest.Currency, razorpayOrderRequestDto.Credits, orderResponse.StatusCode, orderResponse.Message);
+
+                try
+                {
+                    await _unitOfWork.ExecuteInTransactionAsync(async () =>
+                    {
+                        await _unitOfWork.AcquireAdvisoryLockAsync($"tenant-billing:{_tenantId}");
+
+                        _unitOfWork.BillingHistoryRepo.Delete(reservationEntity);
+                        if (!await _unitOfWork.SaveAsync())
+                        {
+                            throw new InvalidOperationException("Failed to delete the subscription order reservation.");
+                        }
+                    });
+                }
+                catch (Exception cleanupEx)
+                {
+                    _logger.LogError(cleanupEx, "Failed to remove the subscription order reservation after Razorpay order creation failed.");
+                }
+
+                serviceResponse.Message = $"Order creation failed: {orderResponse.Message ?? "Please try again."}";
+                return serviceResponse;
+            }
+
+            var razorpayOrderId = orderResponse.Data.Id;
+            try
+            {
+                await _unitOfWork.ExecuteInTransactionAsync(async () =>
+                {
+                    await _unitOfWork.AcquireAdvisoryLockAsync($"tenant-billing:{_tenantId}");
+                    reservationEntity.RazorpayOrderId = razorpayOrderId;
+                    reservationEntity.LastModifiedByUserId = _userId;
+                    _unitOfWork.BillingHistoryRepo.Update(reservationEntity);
+                    if (!await _unitOfWork.SaveAsync())
+                    {
+                        throw new InvalidOperationException("Failed to attach the Razorpay order ID to the subscription order reservation.");
+                    }
+                });
+            }
+            catch (Exception attachEx)
+            {
+                _logger.LogError(attachEx, "Failed to attach Razorpay Order ID {RazorpayOrderId} to subscription order reservation {ReservationId}.", razorpayOrderId, reservationEntity.Id);
+
+                try
+                {
+                    await _unitOfWork.ExecuteInTransactionAsync(async () =>
+                    {
+                        await _unitOfWork.AcquireAdvisoryLockAsync($"tenant-billing:{_tenantId}");
+                        _unitOfWork.BillingHistoryRepo.Detach(reservationEntity);
+                        var reservationToDelete = await _unitOfWork.BillingHistoryRepo
+                            .GetByConditionAsync(w => w.Id == reservationEntity.Id)
+                            .FirstOrDefaultAsync();
+                        if (reservationToDelete == null)
+                            return;
+
+                        _unitOfWork.BillingHistoryRepo.Delete(reservationToDelete);
+                        if (!await _unitOfWork.SaveAsync())
+                        {
+                            throw new InvalidOperationException("Failed to delete the subscription order reservation after attach failure.");
+                        }
+                    });
+                }
+                catch (Exception cleanupEx)
+                {
+                    _logger.LogError(cleanupEx, "Failed to remove subscription order reservation {ReservationId} after Razorpay Order ID {RazorpayOrderId} attach failure.", reservationEntity.Id, razorpayOrderId);
+                }
+
+                throw;
+            }
+
+            razorpayOrderRequestDto.Amount = orderRequest.Amount;
+            razorpayOrderRequestDto.Currency = orderRequest.Currency;
+            razorpayOrderRequestDto.RazorpayId = razorpayOrderId;
+            serviceResponse.Data = razorpayOrderRequestDto;
+            serviceResponse.StatusCode = 200;
+            serviceResponse.Message = "Top-up request successfully processed.";
+            _logger.LogInformation("Top-up request successfully processed. Razorpay Order ID: {RazorpayOrderId}, Amount: {Amount}",
+                                   razorpayOrderRequestDto.RazorpayId, razorpayOrderRequestDto.Amount);
+            return serviceResponse;
+        }
+
+        private async Task<ServiceResponse<RazorpayOrderRequestDto>> ProcessTopUpAsync(RazorpayOrderRequestDto razorpayOrderRequestDto)
+        {
+            // Initialize service response with default failure message
+            var serviceResponse = new ServiceResponse<RazorpayOrderRequestDto>
+            {
+                Data = null,
+                Message = "Failed to create the top-up request. Please try again."
+            };
+
+            // Fetch tenant information based on tenant ID
+            var tenant = await _unitOfWork.TenantRepo.GetByConditionAsync(w => w.Id == _tenantId).FirstOrDefaultAsync();
+
+            // Check if the tenant was found
+            if (tenant == null)
+            {
+                // Return an error message if the tenant is not found
+                serviceResponse.Message = "Tenant not found";
+                return serviceResponse;
+            }
+
+
+            // Retrieve the tenant's subscription based on the provided tenant ID and ensure the subscription is active.
+            var tenantSubscription = await _unitOfWork.TenantSubscriptionRepo
+                .GetByConditionAsync(w =>
+                    w.TenantId == tenant.Id &&
+                    w.IsActive
+                )
+                .AsNoTracking()
+                .SingleOrDefaultAsync();
+
+            // Check if the subscription is either not found or the next billing date is in the past.
+            if (razorpayOrderRequestDto.Type == CreditTypesEnum.TopUp && (tenantSubscription == null || tenantSubscription.NextBillingDate.Date < DateTimeOffset.UtcNow.Date))
+            {
+                _logger.LogWarning("Subscription not found or next billing date has passed for SubscriptionId: {SubscriptionId}", razorpayOrderRequestDto.SubscriptionId);
+                serviceResponse.Message = "Your subscription has expired. Please renew it before attempting to top up.";
+                return serviceResponse;
+            }
+
+            razorpayOrderRequestDto.SubscriptionId = null;
+
+            // Prepare the order request using the provided top-up details
+            var orderRequest = new OrderRequestDto
+            {
+                Amount = razorpayOrderRequestDto.Amount,
+                Currency = razorpayOrderRequestDto.Currency,
+                Receipt = $"{razorpayOrderRequestDto.Credits}"
+            };
+
+            // Call the OrderService to create an order on Razorpay
+            var orderResponse = await _orderService.CreateOrderAsync(orderRequest);
+
+            // If order creation fails, log failure details and return an error response
+            if (orderResponse.Data == null || orderResponse.StatusCode != 200)
+            {
+                _logger.LogError("Order creation failed. Amount: {Amount}, Currency: {Currency}, Credits: {Credits}, StatusCode: {StatusCode}, Message: {Message}",
+                                 razorpayOrderRequestDto.Amount, razorpayOrderRequestDto.Currency, razorpayOrderRequestDto.Credits, orderResponse.StatusCode, orderResponse.Message);
+
+                // Set error message in the response
+                serviceResponse.Message = $"Order creation failed: {orderResponse.Message ?? "Please try again."}";
+                return serviceResponse;
+            }
+
+            // Update the top-up DTO with the Razorpay Order ID
+            razorpayOrderRequestDto.RazorpayId = orderResponse.Data.Id;
+
+            // Fetch the most recent billing details for the tenant
+            var existingBilling = await _unitOfWork.BillingDetailRepo
+                .GetByConditionAsync(w => w.TenantId == _tenantId)
+                .OrderByDescending(o => o.CreatedOn)
+                .FirstOrDefaultAsync();
+
+            // Check if existingBilling is null
+            if (existingBilling == null)
+            {
+                _logger.LogError("No existing billing details found for tenant: {TenantId}", _tenantId);
+                serviceResponse.Message = "No existing billing details found for the tenant.";
+                return serviceResponse;
+            }
+
+            // Create a new billing detail record for the top-up transaction
+            var billingHistory = new BillingHistory()
+            {
+                TenantId = _tenantId,
+                BillingDetailId = existingBilling.Id,
+                Currency = razorpayOrderRequestDto.Currency,
+                Amount = razorpayOrderRequestDto.Amount,
+                Type = razorpayOrderRequestDto.Type,
+                Quantity = razorpayOrderRequestDto.Credits,
+                PaymentStatus = PaymentStatusTypesEnum.Created,
+                RazorpayOrderId = razorpayOrderRequestDto.RazorpayId,
+                SubscriptionId = razorpayOrderRequestDto.SubscriptionId,
+                CreatedByUserId = _userId,
+                LastModifiedByUserId = _userId,
+            };
+
+            // Insert the billing history into the database
+            await _unitOfWork.BillingHistoryRepo.InsertAsync(billingHistory);
+
+            // Commit the transaction if insertion is successful
+            if (!await _unitOfWork.SaveAsync())
+            {
+                _logger.LogError("Failed to save the top-up transaction for Amount: {Amount}, Currency: {Currency}", razorpayOrderRequestDto.Amount, razorpayOrderRequestDto.Currency);
+                return serviceResponse;
+            }
+
+            // Set success message and response data if everything succeeds
+            serviceResponse.Data = razorpayOrderRequestDto;
+            serviceResponse.StatusCode = 200;
+            serviceResponse.Message = "Top-up request successfully processed.";
+            _logger.LogInformation("Top-up request successfully processed. Razorpay Order ID: {RazorpayOrderId}, Amount: {Amount}",
+                                   razorpayOrderRequestDto.RazorpayId, razorpayOrderRequestDto.Amount);
 
             // Return the service response (success or failure)
             return serviceResponse;

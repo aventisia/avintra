@@ -1,0 +1,36 @@
+meta {
+  name: Cancel frequency on a subscription not owned by the tenant
+  type: http
+  seq: 15
+}
+
+put {
+  url: {{ACCOUNTS_API_BASE_URL}}/tenant-subscriptions/frequency/cancel
+  body: json
+  auth: bearer
+}
+
+auth:bearer {
+  token: {{ACCESS_TOKEN}}
+}
+
+body:json {
+  {
+    "subscriptionId": "{{FREQ_FOREIGN_SUBSCRIPTION_ID_VALUE}}"
+  }
+}
+
+tests {
+  test("responds with 400", function() {
+    expect(res.getStatus()).to.equal(400);
+  });
+
+  test("refuses the subscription ID outside the caller's tenant", function() {
+    expect(res.getBody()).to.contain("No active subscription found to cancel the scheduled frequency change.");
+  });
+}
+
+docs {
+  > Sends another tenant's subscription ID (or an unowned UUID when `FREQ_FOREIGN_SUBSCRIPTION_ID` is
+  > unset). Cancelling a scheduled change only acts on the caller's own active subscription.
+}

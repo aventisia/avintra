@@ -1,0 +1,36 @@
+meta {
+  name: Cancel frequency blocked by pending subscription payment
+  type: http
+  seq: 9
+}
+
+put {
+  url: {{ACCOUNTS_API_BASE_URL}}/tenant-subscriptions/frequency/cancel
+  body: json
+  auth: bearer
+}
+
+auth:bearer {
+  token: {{ACCESS_TOKEN}}
+}
+
+body:json {
+  {
+    "subscriptionId": "{{FREQ_SUBSCRIPTION_ID}}"
+  }
+}
+
+tests {
+  test("responds with 409", function() {
+    expect(res.getStatus()).to.equal(409);
+  });
+
+  test("explains the pending subscription payment", function() {
+    expect(res.getBody()).to.contain("pending subscription payment");
+  });
+}
+
+docs {
+  > While a subscription payment is still pending, cancelling the scheduled frequency change is
+  > also refused and leaves the pending change untouched.
+}
