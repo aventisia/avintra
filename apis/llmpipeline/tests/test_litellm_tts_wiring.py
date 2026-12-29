@@ -138,6 +138,29 @@ def test_elevenlabs_synthesize_uses_the_sdk_not_litellm(monkeypatch):
     }
 
 
+def test_elevenlabs_synthesize_translates_a_short_voice_name(monkeypatch):
+    voices: list[str] = []
+
+    async def _synthesize(credentials, model, input, voice, speed):
+        voices.append(voice)
+        return b"mp3-bytes"
+
+    monkeypatch.setattr(elevenlabs_sdk, "synthesize", _synthesize)
+    monkeypatch.setattr(
+        litellm_service_module,
+        "resolve_credentials",
+        lambda *args, **kwargs: CredentialResolution(kwargs={"api_key": "el-key"}),
+    )
+
+    asyncio.run(
+        litellm_service.synthesize(
+            "elevenlabs", "eleven_multilingual_v2", input="Hi", voice="alloy", user=_user()
+        )
+    )
+
+    assert voices == ["21m00Tcm4TlvDq8ikWAM"]
+
+
 def test_elevenlabs_synthesize_strips_the_catalog_prefix(monkeypatch):
     captured: dict = {}
 

@@ -522,7 +522,7 @@ class LiteLLMService:
                     credential_resolution.kwargs,
                     strip_catalog_prefix(model, provider),
                     input,
-                    voice,
+                    elevenlabs_sdk.voice_id_for_alias(voice),
                     speed,
                 )
             resp = await litellm.aspeech(**kwargs)
