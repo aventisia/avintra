@@ -3,5 +3,6 @@ Description=Avintra code sandboxes
 
 [Slice]
 MemoryMax=2G
+MemorySwapMax=0
 CPUWeight=50
-TasksMax=1024
+TasksMax=4096

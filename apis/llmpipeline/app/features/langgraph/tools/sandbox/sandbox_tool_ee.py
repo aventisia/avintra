@@ -22,6 +22,7 @@ from app.features.langgraph.tools.sandbox.backend_ee import (
     SandboxError,
     SandboxGone,
     SandboxLimitReached,
+    SandboxQuotaReached,
     SandboxSpec,
     SandboxUnavailable,
     SandboxUserBusy,
@@ -40,6 +41,7 @@ PROCESS_LIMIT_MARKER = re.compile(r"BlockingIOError|Resource temporarily unavail
 PREVIOUS_END_NOTES = {
     "switched": "The files from your earlier runs in this chat were cleared when the user used the sandbox in another of their chats.",
     "reaped": "Your earlier sandbox for this chat was removed after a period of time.",
+    "evicted": "Your earlier sandbox for this chat was removed to make room for other people.",
 }
 DEFAULT_PREVIOUS_END_NOTE = "Your earlier sandbox for this chat stopped working and was replaced."
 
@@ -157,11 +159,14 @@ async def run_python_call(
             "run one at a time. Tell the user to try again once that run finishes, and carry on without running code.",
             True,
         )
+    except SandboxQuotaReached as exc:
+        queue_run_audit(getattr(exc, "audit_entry", None), user=user)
+        return f"{exc} Tell the user, and carry on without running code.", True
     except SandboxLimitReached as exc:
         queue_run_audit(getattr(exc, "audit_entry", None), user=user)
         return (
-            "The code sandbox is busy: the limit of running sandboxes on this server is reached. "
-            "Tell the user it is busy and carry on without running code.",
+            "The code sandbox on this server is busy. "
+            "Tell the user it is busy and to try again shortly, and carry on without running code.",
             True,
         )
     except CodeTooLarge as exc:

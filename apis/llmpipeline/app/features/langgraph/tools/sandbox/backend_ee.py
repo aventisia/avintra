@@ -20,6 +20,10 @@ class SandboxUserBusy(SandboxLimitReached):
     pass
 
 
+class SandboxQuotaReached(SandboxLimitReached):
+    """A per-person or per-workspace limit; its message names the limit and is safe to show."""
+
+
 class PathNotAllowed(SandboxError):
     pass
 
@@ -41,6 +45,7 @@ class SandboxSpec:
     tenant_id: str
     user_id: str
     conversation_id: str
+    fresh: bool = False
 
 
 @dataclass(frozen=True)

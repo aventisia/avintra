@@ -32,6 +32,7 @@ from app.features.langgraph.tools.sandbox.backend_ee import (
     ProducedFile,
     SandboxGone,
     SandboxLimitReached,
+    SandboxQuotaReached,
     SandboxRef,
     SandboxSpec,
     SandboxUnavailable,
@@ -39,6 +40,7 @@ from app.features.langgraph.tools.sandbox.backend_ee import (
 )
 from app.features.langgraph.tools.sandbox.remote_docker_backend_ee import RemoteDockerBackend
 from app.features.langgraph.tools.sandbox.session_key_ee import derive_session_key
+from app.features.langgraph.tools.sandbox.skill_staging_ee import stage_skill_files
 from app.features.langgraph.tools.tool_executor import ToolExecutor
 from app.features.langgraph.tools.tool_loader import load_platform_tools
 from app.features.langgraph.tools.tool_registry import ToolRegistry
@@ -294,6 +296,9 @@ def test_backend_maps_exec_output_and_files():
     [
         (httpx.Response(429, json={"code": "limit_reached"}), SandboxLimitReached),
         (httpx.Response(429, json={"code": "user_busy"}), SandboxUserBusy),
+        (httpx.Response(429, json={"code": "runs_per_minute"}), SandboxQuotaReached),
+        (httpx.Response(429, json={"code": "workspace_runs"}), SandboxQuotaReached),
+        (httpx.Response(429, json={"code": "workspace_daily_seconds"}), SandboxQuotaReached),
         (httpx.Response(503, json={"code": "unavailable"}), SandboxUnavailable),
         (httpx.Response(401, json={"detail": {"code": "unauthorized"}}), SandboxUnavailable),
         (httpx.Response(400, json={"code": "path_not_allowed"}), PathNotAllowed),
@@ -345,7 +350,8 @@ def test_run_python_needs_code(commercial):
 @pytest.mark.parametrize(
     "error,message",
     [
-        (SandboxLimitReached(), "limit of running sandboxes on this server"),
+        (SandboxLimitReached(), "sandbox on this server is busy"),
+        (SandboxQuotaReached("Limit reached: each person can run code 10 times a minute."), "10 times a minute"),
         (SandboxUserBusy(), "running other code for this user"),
         (SandboxUnavailable(), "not available right now"),
         (CodeTooLarge(), "too large"),
@@ -1215,3 +1221,27 @@ def test_a_restore_that_takes_too_long_is_cut_off_and_the_run_still_happens(comm
     report = _run(backend)
     assert backend.executed
     assert any("could not be restored" in note for note in report["notes"])
+
+
+@pytest.mark.parametrize("refusal", [SandboxLimitReached(), SandboxQuotaReached("Limit reached: try again later.")])
+def test_a_refused_skill_unpack_is_not_swallowed(refusal):
+    class Refuses(FakeBackend):
+        async def exec(self, ref, code, timeout_s):
+            raise refusal
+
+    ref = SandboxRef("k" * 64, uuid4().hex, True)
+    with pytest.raises(type(refusal)):
+        asyncio.run(stage_skill_files(Refuses(), ref, {"skill/a.py": b"print(1)"}))
+
+
+@pytest.mark.parametrize("fresh", [False, True])
+def test_backend_asks_for_a_cleared_sandbox_only_when_told(fresh):
+    sent = []
+
+    def answer(request):
+        sent.append(json.loads(request.content)["fresh"])
+        return httpx.Response(200, json={"workspace_id": "w1", "created": True})
+
+    backend = RemoteDockerBackend("http://s", "t", _transport(answer))
+    asyncio.run(backend.create(SandboxSpec("tenant", "user", "conversation", fresh=fresh)))
+    assert sent == [fresh]
