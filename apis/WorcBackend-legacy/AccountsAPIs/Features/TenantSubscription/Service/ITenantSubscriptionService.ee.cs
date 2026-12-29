@@ -93,11 +93,18 @@ public interface ITenantSubscriptionService
     Task<ServiceResponse<TenantSubscriptionDto>> CancelSubscriptionAsync(SubscriptionUpdateRequestDto subscriptionUpdateRequestDto);
 
     /// <summary>
-    /// Updates the tenant's subscription using the provided subscription details.
+    /// Schedules or replaces the billing frequency change for the tenant's active Pro subscription.
     /// </summary>
-    /// <param name="subscriptionUpdateRequestDto">The subscription details, including the subscription ID, status, and other relevant information.</param>
-    /// <returns>A task representing the asynchronous operation, containing the result of the subscription cancellation.</returns>
+    /// <param name="subscriptionUpdateRequestDto">The subscription ID, target plan ID, and target frequency.</param>
+    /// <returns>A task representing the asynchronous operation, containing the updated subscription details.</returns>
     Task<ServiceResponse<TenantSubscriptionDto>> UpdateSubscriptionAsync(SubscriptionUpdateRequestDto subscriptionUpdateRequestDto);
+
+    /// <summary>
+    /// Cancels the scheduled billing frequency change for the tenant's active subscription.
+    /// </summary>
+    /// <param name="subscriptionUpdateRequestDto">The subscription details, including the subscription ID.</param>
+    /// <returns>A task representing the asynchronous operation, containing the updated subscription details.</returns>
+    Task<ServiceResponse<TenantSubscriptionDto>> CancelFrequencyChangeAsync(SubscriptionUpdateRequestDto subscriptionUpdateRequestDto);
 
     /// <summary>
     /// Cancels the tenant's recurring payment based on the provided subscription details.

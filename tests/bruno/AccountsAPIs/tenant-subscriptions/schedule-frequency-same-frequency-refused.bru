@@ -1,0 +1,37 @@
+meta {
+  name: Schedule frequency to the current plan refused
+  type: http
+  seq: 18
+}
+
+put {
+  url: {{ACCOUNTS_API_BASE_URL}}/tenant-subscriptions/frequency
+  body: json
+  auth: bearer
+}
+
+auth:bearer {
+  token: {{ACCESS_TOKEN}}
+}
+
+body:json {
+  {
+    "subscriptionId": "{{FREQ_SUBSCRIPTION_ID}}",
+    "planId": "{{FREQ_CURRENT_PLAN_ID}}",
+    "frequency": "{{FREQ_CURRENT_FREQUENCY}}"
+  }
+}
+
+tests {
+  test("responds with 400", function() {
+    expect(res.getStatus()).to.equal(400);
+  });
+
+  test("refuses a same-frequency target", function() {
+    expect(res.getBody()).to.contain("opposite frequency");
+  });
+}
+
+docs {
+  > Scheduling requires the opposite-frequency Pro plan; the current plan/frequency is refused.
+}

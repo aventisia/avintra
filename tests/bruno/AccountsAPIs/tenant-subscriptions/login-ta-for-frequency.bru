@@ -1,0 +1,49 @@
+meta {
+  name: Login tenant admin for frequency change checks
+  type: http
+  seq: 0
+}
+
+post {
+  url: {{ACCOUNTS_API_BASE_URL}}/auth/login
+  body: json
+  auth: none
+}
+
+body:json {
+  {
+    "email": "{{MY_EMAIL}}",
+    "pwd": "{{MY_PWD}}"
+  }
+}
+
+tests {
+  test("responds with 200", function() {
+    expect(res.getStatus()).to.equal(200);
+  });
+
+  test("returns a session token", function() {
+    const session = res.getBody().data;
+
+    expect(session.accessToken).to.be.a("string");
+    expect(session.accessToken.length).to.be.greaterThan(100);
+  });
+}
+
+script:post-response {
+  if (res.getStatus() == 200 && res.getBody().data?.accessToken) {
+    bru.setVar("ACCESS_TOKEN", res.getBody().data.accessToken);
+  }
+
+  const foreignSubscriptionId = bru.getEnvVar("FREQ_FOREIGN_SUBSCRIPTION_ID");
+  bru.setVar("FREQ_FOREIGN_SUBSCRIPTION_ID_VALUE", foreignSubscriptionId || "00000000-0000-0000-0000-000000000001");
+}
+
+docs {
+  > Precondition for the frequency change checks below. `MY_EMAIL` and `MY_PWD` must belong to a
+  > tenant admin whose tenant is on an active Pro Monthly or Pro Yearly subscription with no pending
+  > subscription payment. A 401/400 here is an environment gap, not a regression.
+  >
+  > Set `FREQ_FOREIGN_SUBSCRIPTION_ID` to another tenant's subscription ID to prove cross-tenant
+  > scoping with a real foreign ID; when unset the checks use an ID the caller does not own.
+}

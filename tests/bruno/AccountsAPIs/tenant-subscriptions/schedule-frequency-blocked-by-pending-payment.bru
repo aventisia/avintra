@@ -1,0 +1,38 @@
+meta {
+  name: Schedule frequency blocked by pending subscription payment
+  type: http
+  seq: 8
+}
+
+put {
+  url: {{ACCOUNTS_API_BASE_URL}}/tenant-subscriptions/frequency
+  body: json
+  auth: bearer
+}
+
+auth:bearer {
+  token: {{ACCESS_TOKEN}}
+}
+
+body:json {
+  {
+    "subscriptionId": "{{FREQ_SUBSCRIPTION_ID}}",
+    "planId": "{{FREQ_TARGET_PLAN_ID}}",
+    "frequency": "{{FREQ_OPPOSITE_FREQUENCY}}"
+  }
+}
+
+tests {
+  test("responds with 409", function() {
+    expect(res.getStatus()).to.equal(409);
+  });
+
+  test("explains the pending subscription payment", function() {
+    expect(res.getBody()).to.contain("pending subscription payment");
+  });
+}
+
+docs {
+  > While a subscription payment is still pending, scheduling a frequency change is refused and
+  > changes nothing. The next request confirms the existing pending choice stayed in place.
+}

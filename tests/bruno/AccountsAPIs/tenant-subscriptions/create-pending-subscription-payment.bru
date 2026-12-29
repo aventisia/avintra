@@ -1,0 +1,48 @@
+meta {
+  name: Create pending subscription payment for frequency block check
+  type: http
+  seq: 7
+}
+
+post {
+  url: {{ACCOUNTS_API_BASE_URL}}/tenant-subscriptions
+  body: json
+  auth: bearer
+}
+
+auth:bearer {
+  token: {{ACCESS_TOKEN}}
+}
+
+body:json {
+  {
+    "planId": "{{FREQ_TARGET_PLAN_ID}}",
+    "frequency": "{{FREQ_OPPOSITE_FREQUENCY}}"
+  }
+}
+
+tests {
+  test("responds with 200", function() {
+    expect(res.getStatus()).to.equal(200);
+  });
+
+  test("creates an inactive initiated subscription payment", function() {
+    const body = res.getBody();
+
+    expect(body.message).to.equal("Tenant subscription created successfully.");
+    expect(body.data.id).to.be.a("string");
+    expect(body.data.isActive).to.equal(false);
+  });
+}
+
+script:post-response {
+  if (res.getStatus() == 200 && res.getBody().data?.id) {
+    bru.setVar("FREQ_PENDING_SUBSCRIPTION_ID", res.getBody().data.id);
+  }
+}
+
+docs {
+  > Creates a separate inactive `Initiated` paid subscription row, matching an upgrade or plan
+  > payment that is still pending. `Delete pending subscription payment` removes the disposable row
+  > again; scheduling and cancelling frequency changes stay blocked until then.
+}

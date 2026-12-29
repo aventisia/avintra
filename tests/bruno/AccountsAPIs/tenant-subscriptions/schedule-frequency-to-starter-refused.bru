@@ -1,0 +1,38 @@
+meta {
+  name: Schedule frequency to a Starter plan refused
+  type: http
+  seq: 17
+}
+
+put {
+  url: {{ACCOUNTS_API_BASE_URL}}/tenant-subscriptions/frequency
+  body: json
+  auth: bearer
+}
+
+auth:bearer {
+  token: {{ACCESS_TOKEN}}
+}
+
+body:json {
+  {
+    "subscriptionId": "{{FREQ_SUBSCRIPTION_ID}}",
+    "planId": "{{FREQ_STARTER_PLAN_ID}}",
+    "frequency": "{{FREQ_CURRENT_FREQUENCY}}"
+  }
+}
+
+tests {
+  test("responds with 400", function() {
+    expect(res.getStatus()).to.equal(400);
+  });
+
+  test("refuses a non-Pro target plan", function() {
+    expect(res.getBody()).to.contain("current Pro plan");
+  });
+}
+
+docs {
+  > A Starter target is never a valid frequency-change destination, even with the caller's
+  > active Pro subscription ID and a matching frequency string.
+}

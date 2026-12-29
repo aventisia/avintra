@@ -117,14 +117,11 @@ const ChoosePlan = ({ isFrequencyChange = false }: { isFrequencyChange?: boolean
     <div className="space-y-5">
       <div className="flex flex-wrap items-center justify-between gap-3">
         {isFrequencyChange ? (
-          planFrequency == "monthly" ? (
-            <p className="flex items-center gap-2 rounded-md bg-warn/10 px-3 py-1.5 text-[12.5px] font-medium text-warn ring-1 ring-warn/25">
-              <InfoIcon className="size-4 shrink-0" />
-              The change to monthly billing will take effect after your current billing cycle ends
-            </p>
-          ) : (
-            <p className="text-[13px] text-ink-2">Switch to yearly billing.</p>
-          )
+          <p className="flex items-center gap-2 rounded-md bg-warn/10 px-3 py-1.5 text-[12.5px] font-medium text-warn ring-1 ring-warn/25">
+            <InfoIcon className="size-4 shrink-0" />
+            The change to {planFrequency} billing will take effect after your current billing cycle
+            ends
+          </p>
         ) : (
           <div className="flex items-center gap-2">
             <Button

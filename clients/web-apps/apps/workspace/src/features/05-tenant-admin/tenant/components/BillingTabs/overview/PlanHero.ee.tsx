@@ -7,6 +7,7 @@ import { CrownSimpleIcon, InfoIcon, RocketLaunchIcon } from "@phosphor-icons/rea
 
 import { formatCurrency } from "@/features/05-tenant-admin/tenant/constants/currency-symbol-map.ee";
 import { PlanDto } from "@/features/05-tenant-admin/tenant/dtos/current-plan-dto.ee";
+import { useCancelFrequencyChangeMutation } from "@/features/05-tenant-admin/tenant/hooks/useCancelFrequencyChangeMutation.ee";
 import { useCancelPlanDialogStore } from "@/features/05-tenant-admin/tenant/store/overview/cancel-plan-dialog-store.ee";
 import { useUpgradePlanDialogStore } from "@/features/05-tenant-admin/tenant/store/overview/upgrade-plan-dialog.store.ee";
 import { getBillingPeriod } from "@/features/05-tenant-admin/tenant/utils/plan-display.util.ee";
@@ -35,6 +36,13 @@ export const PlanHero = ({ plan, isStarterPlan, isPaymentProcessing }: PlanHeroP
   const openCancelDialog = useCancelPlanDialogStore((state) => state.setOpen);
   const openUpgradeDialog = useUpgradePlanDialogStore((state) => state.setOpen);
   const userSession = useUserSessionStore((state) => state.userSession);
+  const { isPending: isCancelFrequencyPending, cancelFrequencyChangeMutation } =
+    useCancelFrequencyChangeMutation();
+  const hasScheduledFrequencyChange = plan.planType === "Pro" && Boolean(plan.pendingFrequency);
+
+  const cancelScheduledFrequencyChange = () => {
+    if (plan.subscriptionId) cancelFrequencyChangeMutation(plan.subscriptionId);
+  };
 
   const openUpgrade = () => {
     if (isStarterPlan && needsDeferredProfile(userSession)) {
@@ -103,6 +111,21 @@ export const PlanHero = ({ plan, isStarterPlan, isPaymentProcessing }: PlanHeroP
                 ]}
               />
             </div>
+            {hasScheduledFrequencyChange && (
+              <p className="mt-2 flex flex-wrap items-center gap-x-2 gap-y-1 text-[12px] text-ink-2">
+                <span>
+                  Switches to {plan.pendingFrequency?.toLowerCase()} on {formatDate(plan.expiredOn)}
+                </span>
+                <button
+                  type="button"
+                  className="font-medium text-primary-text underline-offset-2 hover:underline disabled:cursor-not-allowed disabled:opacity-50"
+                  disabled={isCancelFrequencyPending}
+                  onClick={cancelScheduledFrequencyChange}
+                >
+                  Cancel scheduled change
+                </button>
+              </p>
+            )}
           </div>
         </div>
 
@@ -119,11 +142,7 @@ export const PlanHero = ({ plan, isStarterPlan, isPaymentProcessing }: PlanHeroP
             <Button variant="ghost" onClick={() => openCancelDialog(true)}>
               Cancel plan
             </Button>
-            <Button
-              className="gap-1.5"
-              disabled={isPaymentProcessing}
-              onClick={openUpgrade}
-            >
+            <Button className="gap-1.5" disabled={isPaymentProcessing} onClick={openUpgrade}>
               <RocketLaunchIcon className="size-4" />
               Upgrade
             </Button>

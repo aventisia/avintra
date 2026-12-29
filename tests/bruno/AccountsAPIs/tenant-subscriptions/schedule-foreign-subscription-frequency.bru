@@ -1,0 +1,39 @@
+meta {
+  name: Schedule frequency on a subscription not owned by the tenant
+  type: http
+  seq: 14
+}
+
+put {
+  url: {{ACCOUNTS_API_BASE_URL}}/tenant-subscriptions/frequency
+  body: json
+  auth: bearer
+}
+
+auth:bearer {
+  token: {{ACCESS_TOKEN}}
+}
+
+body:json {
+  {
+    "subscriptionId": "{{FREQ_FOREIGN_SUBSCRIPTION_ID_VALUE}}",
+    "planId": "{{FREQ_TARGET_PLAN_ID}}",
+    "frequency": "{{FREQ_OPPOSITE_FREQUENCY}}"
+  }
+}
+
+tests {
+  test("responds with 400", function() {
+    expect(res.getStatus()).to.equal(400);
+  });
+
+  test("refuses the subscription ID outside the caller's tenant", function() {
+    expect(res.getBody()).to.contain("No active subscription found to update.");
+  });
+}
+
+docs {
+  > Sends another tenant's subscription ID (or an unowned UUID when `FREQ_FOREIGN_SUBSCRIPTION_ID` is
+  > unset). The request only acts on the caller's own active subscription, so it is refused and the
+  > foreign subscription is left unchanged.
+}

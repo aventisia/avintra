@@ -1,0 +1,45 @@
+meta {
+  name: Get current subscription with scheduled frequency change
+  type: http
+  seq: 4
+}
+
+get {
+  url: {{ACCOUNTS_API_BASE_URL}}/tenant-subscriptions/current-plan
+  body: none
+  auth: bearer
+}
+
+auth:bearer {
+  token: {{ACCESS_TOKEN}}
+}
+
+tests {
+  test("responds with 200", function() {
+    expect(res.getStatus()).to.equal(200);
+  });
+
+  test("marks the target frequency as pending and keeps current plan data", function() {
+    const body = res.getBody().data;
+    const plan = body.currentPlan;
+
+    expect(plan.planId).to.equal(bru.getVar("FREQ_CURRENT_PLAN_ID"));
+    expect(plan.frequency).to.equal(bru.getVar("FREQ_CURRENT_FREQUENCY"));
+    expect(plan.price).to.equal(Number(bru.getVar("FREQ_CURRENT_PLAN_PRICE")));
+    expect(plan.feature.maxCredits).to.equal(Number(bru.getVar("FREQ_CURRENT_MAX_CREDITS")));
+    expect(plan.pendingPlanId).to.equal(bru.getVar("FREQ_TARGET_PLAN_ID"));
+    expect(plan.pendingFrequency).to.equal(bru.getVar("FREQ_OPPOSITE_FREQUENCY"));
+  });
+
+  test("quotes the target plan price on the same due date", function() {
+    const body = res.getBody().data;
+
+    expect(body.nextPayment.subscriptionFee).to.equal(Number(bru.getVar("FREQ_TARGET_PRICE")));
+    expect(body.nextPayment.dueDate).to.equal(bru.getVar("FREQ_INITIAL_DUE_DATE"));
+  });
+}
+
+docs {
+  > The scheduled change stays pending while the current plan, limits and due date remain those of
+  > the current frequency. The Next payment quote uses the target plan's price on the same date.
+}

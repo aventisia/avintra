@@ -26,13 +26,6 @@ public class TenantSubscriptionController : BaseApiController
         return ResultHelper(await _tenantSubscriptionService.GetTenantSubscriptionByIdAsync(tenantSubscriptionId));
     }
 
-    // Update a tenant's subscription using the provided subscription details.
-    [HttpPut("frequency")]
-    public async Task<ActionResult<ServiceResponse<TenantSubscriptionDto>>> UpdateSubscription(SubscriptionUpdateRequestDto subscriptionUpdateRequestDto)
-    {
-        return ResultHelper(await _tenantSubscriptionService.UpdateSubscriptionAsync(subscriptionUpdateRequestDto));
-    }
-
     // Creates a new tenant subscription.
     [HttpPost]
     public async Task<ActionResult<ServiceResponse<TenantSubscription>>> CreateTenantSubscription([FromBody] TenantSubscriptionDto tenantSubscriptionDto)
@@ -94,6 +87,24 @@ public class TenantSubscriptionController : BaseApiController
     public async Task<ActionResult<ServiceResponse<TenantSubscriptionDto>>> CancelSubscription(SubscriptionUpdateRequestDto subscriptionUpdateRequestDto)
     {
         return ResultHelper(await _tenantSubscriptionService.CancelSubscriptionAsync(subscriptionUpdateRequestDto));
+    }
+
+    /// <summary>
+    /// Schedules or replaces the billing frequency change for the tenant's active Pro subscription.
+    /// </summary>
+    [HttpPut("frequency")]
+    public async Task<ActionResult<ServiceResponse<TenantSubscriptionDto>>> UpdateSubscription(SubscriptionUpdateRequestDto subscriptionUpdateRequestDto)
+    {
+        return ResultHelper(await _tenantSubscriptionService.UpdateSubscriptionAsync(subscriptionUpdateRequestDto));
+    }
+
+    /// <summary>
+    /// Cancels the scheduled billing frequency change for the tenant's active subscription.
+    /// </summary>
+    [HttpPut("frequency/cancel")]
+    public async Task<ActionResult<ServiceResponse<TenantSubscriptionDto>>> CancelFrequencyChange(SubscriptionUpdateRequestDto subscriptionUpdateRequestDto)
+    {
+        return ResultHelper(await _tenantSubscriptionService.CancelFrequencyChangeAsync(subscriptionUpdateRequestDto));
     }
 
     // Cancels a tenant's recurring payment using the provided subscription details.

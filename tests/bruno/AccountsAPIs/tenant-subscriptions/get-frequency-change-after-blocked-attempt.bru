@@ -1,0 +1,36 @@
+meta {
+  name: Get current subscription after blocked frequency attempts
+  type: http
+  seq: 10
+}
+
+get {
+  url: {{ACCOUNTS_API_BASE_URL}}/tenant-subscriptions/current-plan
+  body: none
+  auth: bearer
+}
+
+auth:bearer {
+  token: {{ACCESS_TOKEN}}
+}
+
+tests {
+  test("responds with 200", function() {
+    expect(res.getStatus()).to.equal(200);
+  });
+
+  test("leaves the scheduled change untouched after blocked attempts", function() {
+    const body = res.getBody().data;
+    const plan = body.currentPlan;
+
+    expect(plan.frequency).to.equal(bru.getVar("FREQ_CURRENT_FREQUENCY"));
+    expect(plan.pendingPlanId).to.equal(bru.getVar("FREQ_TARGET_PLAN_ID"));
+    expect(plan.pendingFrequency).to.equal(bru.getVar("FREQ_OPPOSITE_FREQUENCY"));
+    expect(body.nextPayment.subscriptionFee).to.equal(Number(bru.getVar("FREQ_TARGET_PRICE")));
+  });
+}
+
+docs {
+  > Proves the blocked schedule and cancel attempts changed nothing: the scheduled target and next
+  > payment quote are still present.
+}

@@ -1,0 +1,33 @@
+meta {
+  name: Delete pending subscription payment
+  type: http
+  seq: 11
+}
+
+delete {
+  url: {{ACCOUNTS_API_BASE_URL}}/tenant-subscriptions/{{FREQ_PENDING_SUBSCRIPTION_ID}}
+  body: none
+  auth: bearer
+}
+
+auth:bearer {
+  token: {{ACCESS_TOKEN}}
+}
+
+tests {
+  test("responds with 200", function() {
+    expect(res.getStatus()).to.equal(200);
+  });
+
+  test("removes the disposable pending subscription payment row", function() {
+    const body = res.getBody();
+
+    expect(body.data).to.equal(true);
+    expect(body.message).to.equal("Tenant subscription deleted successfully.");
+  });
+}
+
+docs {
+  > Cleans up the inactive `Initiated` subscription row created for the pending-payment block checks
+  > so the tenant is not left blocked for frequency changes.
+}

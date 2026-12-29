@@ -567,6 +567,15 @@ namespace AccountsAPIs.Data.Migrations
                         .IsRequired()
                         .HasColumnType("text");
 
+                    b.Property<decimal?>("PricedAmount")
+                        .HasColumnType("numeric");
+
+                    b.Property<string>("PricedCurrency")
+                        .HasColumnType("text");
+
+                    b.Property<Guid?>("PricedPlanId")
+                        .HasColumnType("uuid");
+
                     b.Property<int>("Quantity")
                         .HasColumnType("integer");
 
@@ -1628,6 +1637,12 @@ namespace AccountsAPIs.Data.Migrations
 
                     b.Property<DateTimeOffset>("NextBillingDate")
                         .HasColumnType("timestamp with time zone");
+
+                    b.Property<string>("PendingFrequency")
+                        .HasColumnType("text");
+
+                    b.Property<Guid?>("PendingPlanId")
+                        .HasColumnType("uuid");
 
                     b.Property<Guid>("PlanId")
                         .HasColumnType("uuid");

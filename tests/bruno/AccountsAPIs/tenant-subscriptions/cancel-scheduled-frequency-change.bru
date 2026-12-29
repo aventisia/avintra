@@ -1,0 +1,39 @@
+meta {
+  name: Cancel scheduled tenant subscription frequency change
+  type: http
+  seq: 12
+}
+
+put {
+  url: {{ACCOUNTS_API_BASE_URL}}/tenant-subscriptions/frequency/cancel
+  body: json
+  auth: bearer
+}
+
+auth:bearer {
+  token: {{ACCESS_TOKEN}}
+}
+
+body:json {
+  {
+    "subscriptionId": "{{FREQ_SUBSCRIPTION_ID}}"
+  }
+}
+
+tests {
+  test("responds with 200", function() {
+    expect(res.getStatus()).to.equal(200);
+  });
+
+  test("cancels the scheduled change without switching the subscription", function() {
+    const body = res.getBody();
+
+    expect(body.message).to.equal("Scheduled frequency change cancelled.");
+    expect(body.data.frequency).to.equal(bru.getVar("FREQ_CURRENT_FREQUENCY"));
+    expect(body.data.planId).to.equal(bru.getVar("FREQ_CURRENT_PLAN_ID"));
+  });
+}
+
+docs {
+  > Cancels the scheduled frequency change before the cycle ends. Nothing is charged.
+}

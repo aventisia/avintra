@@ -1,0 +1,41 @@
+meta {
+  name: Replace scheduled tenant subscription frequency
+  type: http
+  seq: 5
+}
+
+put {
+  url: {{ACCOUNTS_API_BASE_URL}}/tenant-subscriptions/frequency
+  body: json
+  auth: bearer
+}
+
+auth:bearer {
+  token: {{ACCESS_TOKEN}}
+}
+
+body:json {
+  {
+    "subscriptionId": "{{FREQ_SUBSCRIPTION_ID}}",
+    "planId": "{{FREQ_TARGET_PLAN_ID}}",
+    "frequency": "{{FREQ_OPPOSITE_FREQUENCY}}"
+  }
+}
+
+tests {
+  test("responds with 200", function() {
+    expect(res.getStatus()).to.equal(200);
+  });
+
+  test("replaces the pending choice", function() {
+    const body = res.getBody();
+
+    expect(body.message).to.equal("Billing frequency change scheduled.");
+    expect(body.data.id).to.equal(bru.getVar("FREQ_SUBSCRIPTION_ID"));
+  });
+}
+
+docs {
+  > Confirming the change again before the cycle ends succeeds and replaces the pending choice
+  > instead of creating a second one.
+}

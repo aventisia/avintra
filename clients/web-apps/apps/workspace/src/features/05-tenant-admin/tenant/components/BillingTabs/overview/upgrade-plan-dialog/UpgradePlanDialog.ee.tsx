@@ -6,7 +6,10 @@ import { CardDialog } from "@/components/card-dialog/CardDialog";
 import { CardDialogButton } from "@/components/card-dialog/CardDialogButton";
 import { StatusLine } from "@/components/card-dialog/StatusLine";
 import { insertCreditTopUp } from "@/features/05-tenant-admin/tenant/apis/credit-top-up-apis.ee";
-import { upgradePlan } from "@/features/05-tenant-admin/tenant/apis/tenant-subscription-apis.ee";
+import {
+  updateSubscription,
+  upgradePlan,
+} from "@/features/05-tenant-admin/tenant/apis/tenant-subscription-apis.ee";
 import { useUpgradePlanDialogStore } from "@/features/05-tenant-admin/tenant/store/overview/upgrade-plan-dialog.store.ee";
 
 import DeploymentOptions from "./DeploymentOptions.ee";
@@ -22,7 +25,9 @@ const UpgradePlanDialog = () => {
   const isInitiatingPayment =
     useIsMutating({
       predicate: ({ options }) =>
-        options.mutationFn === upgradePlan || options.mutationFn === insertCreditTopUp,
+        options.mutationFn === upgradePlan ||
+        options.mutationFn === insertCreditTopUp ||
+        options.mutationFn === updateSubscription,
     }) > 0;
   const { Icon, title } =
     chosenPlan === "Credits" || chosenPlan === "FrequencyChange"
@@ -48,9 +53,17 @@ const UpgradePlanDialog = () => {
       footer={
         <>
           {isInitiatingPayment ? (
-            <StatusLine tone="pending">Initiating payment</StatusLine>
+            <StatusLine tone="pending">
+              {chosenPlan === "FrequencyChange" ? "Scheduling change" : "Initiating payment"}
+            </StatusLine>
           ) : (
-            chosenPlan && <StatusLine tone="idle">Payment opens in a secure checkout</StatusLine>
+            chosenPlan && (
+              <StatusLine tone="idle">
+                {chosenPlan === "FrequencyChange"
+                  ? "No payment is taken now"
+                  : "Payment opens in a secure checkout"}
+              </StatusLine>
+            )
           )}
           <CardDialogButton
             className="ml-auto"
