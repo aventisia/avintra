@@ -31,6 +31,7 @@ const MachineSelectorField = ({
 }: MachineSelectorFieldProps) => {
   const { control } = useFormContext<FieldValues>();
   const { field } = useController({ control, name });
+  const isDisabled = Boolean(disabled) || field.disabled;
   const watchedFlowVersionId = useWatch({
     control,
     name: (dependsOn ?? DEFAULT_DEPENDS_ON) as FieldPath<FieldValues>,
@@ -63,7 +64,10 @@ const MachineSelectorField = ({
       selectedItem={selectedMachine}
       // IMPORTANT NOTE: the search returns the machine Id as the option value, while this field
       // stores the machine name that the job contract expects, so only the label is written back.
-      onSelect={(item) => field.onChange(item?.label ?? "")}
+      onSelect={(item) => {
+        if (isDisabled) return;
+        field.onChange(item?.label ?? "");
+      }}
       getItemId={(item) => item.value}
       getItemLabel={(item) => item.label}
       renderItem={(item) => (
@@ -72,7 +76,7 @@ const MachineSelectorField = ({
           <span className="text-muted-foreground">{item.description ?? "Offline"}</span>
         </span>
       )}
-      disabled={disabled}
+      disabled={isDisabled}
     />
   );
 };

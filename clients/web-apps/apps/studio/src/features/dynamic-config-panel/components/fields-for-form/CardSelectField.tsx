@@ -31,6 +31,7 @@ export function CardSelectField({
 }: CardSelectFieldProps) {
   const { control } = useFormContext();
   const { field } = useController({ name, control });
+  const isDisabled = Boolean(disabled) || field.disabled;
 
   return (
     <FormField
@@ -38,7 +39,12 @@ export function CardSelectField({
       name={name}
       render={() => (
         <FormItem className="space-y-0">
-          {label && <FormLabelExt size={size} {...{ label, disabled, isRequired, description }} />}
+          {label && (
+            <FormLabelExt
+              size={size}
+              {...{ label, disabled: isDisabled, isRequired, description }}
+            />
+          )}
           <div
             role="radiogroup"
             aria-label={label ?? name}
@@ -52,12 +58,15 @@ export function CardSelectField({
                   type="button"
                   role="radio"
                   aria-checked={selected}
-                  disabled={disabled}
-                  onClick={() => field.onChange(option.value)}
+                  disabled={isDisabled}
+                  onClick={() => {
+                    if (isDisabled) return;
+                    field.onChange(option.value);
+                  }}
                   className={cn(
                     "flex items-center gap-2.5 rounded-md border px-3 py-2.5 text-left transition-colors",
                     selected ? "border-primary" : "border-border hover:border-muted-foreground/50",
-                    disabled && "cursor-not-allowed opacity-50",
+                    isDisabled && "cursor-not-allowed opacity-50",
                   )}
                 >
                   <span className="min-w-0 flex-1">

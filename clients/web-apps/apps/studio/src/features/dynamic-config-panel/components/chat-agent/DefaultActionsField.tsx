@@ -2,28 +2,35 @@ import { Input } from "@avplatform/ui";
 import { Button } from "@avplatform/ui/buttons";
 import { PlusIcon, TrashIcon } from "@phosphor-icons/react";
 import { type KeyboardEvent, useRef, useState } from "react";
-import { useController } from "react-hook-form";
+import { useController, useFormContext } from "react-hook-form";
 
 /** Starter suggestions as rows, with an add row beneath. */
 export const DefaultActionsField = ({ name }: { name: string }) => {
   const { field } = useController({ name });
+  const { formState } = useFormContext();
+  const readOnly = formState.disabled || field.disabled;
   const [draft, setDraft] = useState("");
   const inputRef = useRef<HTMLInputElement>(null);
 
   const actions: string[] = Array.isArray(field.value) ? field.value : [];
   const action = draft.trim();
   const isDuplicate = actions.includes(action);
-  const canAdd = action !== "" && !isDuplicate;
+  const canAdd = !readOnly && action !== "" && !isDuplicate;
 
   const addAction = () => {
-    if (!canAdd) return;
+    if (readOnly || !canAdd) return;
     field.onChange([...actions, action]);
     setDraft("");
     inputRef.current?.focus();
   };
 
+  const removeAction = (item: string) => {
+    if (readOnly) return;
+    field.onChange(actions.filter((other) => other !== item));
+  };
+
   const addOnEnter = (event: KeyboardEvent<HTMLInputElement>) => {
-    if (event.key !== "Enter") return;
+    if (readOnly || event.key !== "Enter") return;
     event.preventDefault();
     addAction();
   };
@@ -44,7 +51,8 @@ export const DefaultActionsField = ({ name }: { name: string }) => {
                   variant="ghost"
                   size="icon6"
                   aria-label={`Remove ${item}`}
-                  onClick={() => field.onChange(actions.filter((other) => other !== item))}
+                  onClick={() => removeAction(item)}
+                  disabled={readOnly}
                   className="text-muted-foreground hover:bg-bad/10 hover:text-bad"
                 >
                   <TrashIcon aria-hidden="true" className="size-3.5" />
@@ -62,11 +70,15 @@ export const DefaultActionsField = ({ name }: { name: string }) => {
             ref={inputRef}
             fieldSize="sm"
             value={draft}
-            onChange={(event) => setDraft(event.target.value)}
+            onChange={(event) => {
+              if (readOnly) return;
+              setDraft(event.target.value);
+            }}
             onKeyDown={addOnEnter}
             placeholder="Track my order"
             aria-label="New action"
             aria-invalid={isDuplicate}
+            disabled={readOnly}
           />
           <Button type="button" variant="outline" size="sm" disabled={!canAdd} onClick={addAction}>
             <PlusIcon aria-hidden="true" className="mr-1 size-3.5" />

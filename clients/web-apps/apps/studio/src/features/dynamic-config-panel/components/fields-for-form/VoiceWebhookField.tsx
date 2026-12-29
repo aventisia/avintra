@@ -43,7 +43,8 @@ export const VoiceWebhookSecretField = ({
   size = "sm",
 }: VoiceWebhookSecretFieldProps) => {
   const [showSecret, setShowSecret] = useState(false);
-  const { control } = useFormContext();
+  const { control, formState } = useFormContext();
+  const isDisabled = Boolean(disabled) || formState.disabled;
 
   return (
     <FormField
@@ -51,14 +52,14 @@ export const VoiceWebhookSecretField = ({
       name={name}
       render={({ field }) => (
         <FormItem className="space-y-0">
-          {label && <FormLabelExt size={size} {...{ label, disabled, description }} />}
+          {label && <FormLabelExt size={size} {...{ label, disabled: isDisabled, description }} />}
           <div className="flex items-center gap-2">
             <Input
               {...field}
               value={typeof field.value === "string" ? field.value : ""}
               type={showSecret ? "text" : "password"}
               placeholder={placeholder}
-              disabled={disabled}
+              disabled={isDisabled}
               fieldSize={size}
             />
             <Button
@@ -66,7 +67,7 @@ export const VoiceWebhookSecretField = ({
               variant="ghost"
               size="icon7"
               onClick={() => setShowSecret((current) => !current)}
-              disabled={disabled}
+              disabled={isDisabled}
               aria-label={showSecret ? "Hide signing secret" : "Show signing secret"}
               aria-pressed={showSecret}
             >
@@ -115,7 +116,8 @@ export const VoiceWebhookField = ({
   urlPlaceholder,
   secretPlaceholder,
 }: VoiceWebhookFieldProps) => {
-  const { control } = useFormContext();
+  const { control, formState } = useFormContext();
+  const isDisabled = Boolean(disabled) || formState.disabled;
 
   return (
     <>
@@ -127,7 +129,12 @@ export const VoiceWebhookField = ({
             {urlLabel && (
               <FormLabelExt
                 size={size}
-                {...{ label: urlLabel, disabled, isRequired: true, description: urlDescription }}
+                {...{
+                  label: urlLabel,
+                  disabled: isDisabled,
+                  isRequired: true,
+                  description: urlDescription,
+                }}
               />
             )}
             <Input
@@ -135,7 +142,7 @@ export const VoiceWebhookField = ({
               type="text"
               inputMode="url"
               placeholder={urlPlaceholder ?? DEFAULT_URL_PLACEHOLDER}
-              disabled={disabled}
+              disabled={isDisabled}
               fieldSize={size}
             />
             <FormMessage size={size} />
@@ -147,7 +154,7 @@ export const VoiceWebhookField = ({
         label={secretLabel}
         description={secretDescription}
         placeholder={secretPlaceholder}
-        disabled={disabled}
+        disabled={isDisabled}
         size={size}
       />
     </>

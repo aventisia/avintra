@@ -80,7 +80,8 @@ const withFallbackType = (
 
 /** Handover tab stage: the ordered escalation destinations a caller can be transferred to. */
 export const VoiceEscalationStage = () => {
-  const { setValue } = useFormContext();
+  const { setValue, formState } = useFormContext();
+  const readOnly = formState.disabled;
   const { field: enabledField } = useController({ name: VOICE_FIELDS.escalationEnabled });
   const { field: rulesField } = useController({ name: VOICE_FIELDS.escalationRules });
   const enabled = enabledField.value === true;
@@ -107,6 +108,7 @@ export const VoiceEscalationStage = () => {
   );
 
   const writeRules = (next: VoiceEscalationRule[]) => {
+    if (readOnly) return;
     rulesField.onChange(next);
     const first = next[0];
     setValue(
@@ -141,7 +143,7 @@ export const VoiceEscalationStage = () => {
       type="button"
       variant="outline"
       size="sm"
-      disabled={!canAddRule}
+      disabled={readOnly || !canAddRule}
       onClick={() => writeRules([...rules, createEscalationRule(rules)])}
     >
       {canAddRule && <PlusIcon aria-hidden="true" className="mr-1.5 size-3.5" />}
@@ -163,7 +165,11 @@ export const VoiceEscalationStage = () => {
           <Switch
             size="sm"
             checked={enabled}
-            onCheckedChange={enabledField.onChange}
+            onCheckedChange={(checked) => {
+              if (readOnly) return;
+              enabledField.onChange(checked);
+            }}
+            disabled={readOnly}
             aria-label="Enable escalation"
           />
         </span>
@@ -192,6 +198,7 @@ export const VoiceEscalationStage = () => {
                   onChange={(next) => updateRule(index, next)}
                   onMove={(offset) => moveRule(index, offset)}
                   onRemove={() => writeRules(rules.filter((_, position) => position !== index))}
+                  disabled={readOnly}
                 />
               ))}
             </ol>
@@ -199,8 +206,8 @@ export const VoiceEscalationStage = () => {
           </>
         )}
 
-        <EscalationFallbackFields />
-        <LastFallbackFields />
+        <EscalationFallbackFields disabled={readOnly} />
+        <LastFallbackFields disabled={readOnly} />
       </div>
     </VoiceStage>
   );
@@ -215,6 +222,7 @@ type EscalationSwitchRowProps = {
   checked: boolean;
   onCheckedChange: (checked: boolean) => void;
   switchLabel: string;
+  disabled?: boolean;
   /** Fields shown under the row while the switch is on. */
   children?: ReactNode;
 };
@@ -226,6 +234,7 @@ const EscalationSwitchRow = ({
   checked,
   onCheckedChange,
   switchLabel,
+  disabled,
   children,
 }: EscalationSwitchRowProps) => (
   <div className="space-y-2 rounded-md border border-line bg-surface px-3 py-2">
@@ -238,7 +247,11 @@ const EscalationSwitchRow = ({
       <Switch
         size="sm"
         checked={checked}
-        onCheckedChange={onCheckedChange}
+        onCheckedChange={(next) => {
+          if (disabled) return;
+          onCheckedChange(next);
+        }}
+        disabled={disabled}
         aria-label={switchLabel}
       />
     </div>
@@ -253,6 +266,7 @@ type RuleEditorProps = {
   onChange: (rule: VoiceEscalationRule) => void;
   onMove: (offset: number) => void;
   onRemove: () => void;
+  disabled?: boolean;
 };
 
 const VoiceEscalationRuleEditor = ({
@@ -262,6 +276,7 @@ const VoiceEscalationRuleEditor = ({
   onChange,
   onMove,
   onRemove,
+  disabled,
 }: RuleEditorProps) => {
   const id = useId();
   const errors = getEscalationRuleErrors(rule);
@@ -278,7 +293,7 @@ const VoiceEscalationRuleEditor = ({
             variant="ghost"
             size="xs"
             aria-label={`Move rule ${index + 1} up`}
-            disabled={index === 0}
+            disabled={disabled || index === 0}
             onClick={() => onMove(-1)}
           >
             <ArrowUpIcon aria-hidden="true" className="size-3.5" />
@@ -288,7 +303,7 @@ const VoiceEscalationRuleEditor = ({
             variant="ghost"
             size="xs"
             aria-label={`Move rule ${index + 1} down`}
-            disabled={index === count - 1}
+            disabled={disabled || index === count - 1}
             onClick={() => onMove(1)}
           >
             <ArrowDownIcon aria-hidden="true" className="size-3.5" />
@@ -298,6 +313,7 @@ const VoiceEscalationRuleEditor = ({
             variant="ghost"
             size="xs"
             aria-label={`Remove rule ${index + 1}`}
+            disabled={disabled}
             onClick={onRemove}
           >
             <TrashIcon aria-hidden="true" className="size-3.5" />
@@ -313,6 +329,7 @@ const VoiceEscalationRuleEditor = ({
             value={rule.label}
             maxLength={VOICE_ESCALATION_LIMITS.maxLabelLength}
             placeholder="Billing"
+            disabled={disabled}
             aria-invalid={Boolean(errors.label)}
             onChange={(event) => onChange({ ...rule, label: event.target.value })}
           />
@@ -320,11 +337,17 @@ const VoiceEscalationRuleEditor = ({
         <VoiceField id={`${id}-type`} label="Destination">
           <Select
             value={rule.type}
-            onValueChange={(value) =>
-              onChange(withDestinationType(rule, value === "sip" ? "sip" : "phone"))
-            }
+            onValueChange={(value) => {
+              if (disabled) return;
+              onChange(withDestinationType(rule, value === "sip" ? "sip" : "phone"));
+            }}
           >
-            <SelectTrigger id={`${id}-type`} size="sm" aria-label="Destination type">
+            <SelectTrigger
+              id={`${id}-type`}
+              size="sm"
+              aria-label="Destination type"
+              disabled={disabled}
+            >
               <SelectValue />
             </SelectTrigger>
             <SelectContent>
@@ -342,6 +365,7 @@ const VoiceEscalationRuleEditor = ({
           value={rule.condition}
           maxLength={VOICE_ESCALATION_LIMITS.maxConditionLength}
           placeholder="Caller asks about invoices, payments, or refunds"
+          disabled={disabled}
           aria-invalid={Boolean(errors.condition)}
           onChange={(event) => onChange({ ...rule, condition: event.target.value })}
         />
@@ -355,6 +379,7 @@ const VoiceEscalationRuleEditor = ({
             : { type: "phone", phone: rule.phone ?? { number: "" } }
         }
         errors={errors}
+        disabled={disabled}
         onChange={(destination) =>
           onChange({
             ...rule,
@@ -367,6 +392,7 @@ const VoiceEscalationRuleEditor = ({
       <FallbackDestination
         idPrefix={id}
         rule={rule}
+        disabled={disabled}
         onChange={(destination) => onChange({ ...rule, fallbackDestination: destination })}
       />
     </li>
@@ -378,9 +404,16 @@ type DestinationFieldsProps = {
   destination: VoiceEscalationDestination;
   errors: VoiceEscalationRuleErrors;
   onChange: (destination: VoiceEscalationDestination) => void;
+  disabled?: boolean;
 };
 
-const DestinationFields = ({ idPrefix, destination, errors, onChange }: DestinationFieldsProps) => {
+const DestinationFields = ({
+  idPrefix,
+  destination,
+  errors,
+  onChange,
+  disabled,
+}: DestinationFieldsProps) => {
   if (destination.type === "sip") {
     const sip = destination.sip ?? { ...EMPTY_SIP };
     const preview = resolveSipCallTo(sip);
@@ -393,6 +426,7 @@ const DestinationFields = ({ idPrefix, destination, errors, onChange }: Destinat
             <Select
               value={sip.targetType}
               onValueChange={(value) => {
+                if (disabled) return;
                 const targetType = value as VoiceSipTargetType;
                 onChange({
                   type: "sip",
@@ -404,7 +438,12 @@ const DestinationFields = ({ idPrefix, destination, errors, onChange }: Destinat
                 });
               }}
             >
-              <SelectTrigger id={`${idPrefix}-sip-type`} size="sm" aria-label="SIP target type">
+              <SelectTrigger
+                id={`${idPrefix}-sip-type`}
+                size="sm"
+                aria-label="SIP target type"
+                disabled={disabled}
+              >
                 <SelectValue />
               </SelectTrigger>
               <SelectContent>
@@ -426,6 +465,7 @@ const DestinationFields = ({ idPrefix, destination, errors, onChange }: Destinat
               fieldSize="sm"
               value={sip.targetValue}
               placeholder={isUri ? "sip:7001@acme.sip.twilio.com" : "7001"}
+              disabled={disabled}
               aria-invalid={Boolean(errors.sipTargetValue)}
               onChange={(event) =>
                 onChange({ type: "sip", sip: { ...sip, targetValue: event.target.value } })
@@ -445,7 +485,7 @@ const DestinationFields = ({ idPrefix, destination, errors, onChange }: Destinat
               fieldSize="sm"
               value={sip.sipDomain}
               placeholder="acme.sip.twilio.com"
-              disabled={isUri}
+              disabled={disabled || isUri}
               aria-invalid={Boolean(errors.sipDomain)}
               onChange={(event) =>
                 onChange({ type: "sip", sip: { ...sip, sipDomain: event.target.value } })
@@ -460,6 +500,7 @@ const DestinationFields = ({ idPrefix, destination, errors, onChange }: Destinat
                 value={sip.dtmf}
                 placeholder="wwww7001#"
                 maxLength={VOICE_ESCALATION_LIMITS.maxDtmfLength}
+                disabled={disabled}
                 aria-invalid={Boolean(errors.dtmf)}
                 onChange={(event) =>
                   onChange({ type: "sip", sip: { ...sip, dtmf: event.target.value } })
@@ -492,6 +533,7 @@ const DestinationFields = ({ idPrefix, destination, errors, onChange }: Destinat
         value={number}
         placeholder="+60123456789"
         inputMode="tel"
+        disabled={disabled}
         aria-invalid={Boolean(errors.number)}
         onChange={(event) => onChange({ type: "phone", phone: { number: event.target.value } })}
       />
@@ -502,10 +544,12 @@ const DestinationFields = ({ idPrefix, destination, errors, onChange }: Destinat
 const FallbackDestination = ({
   idPrefix,
   rule,
+  disabled,
   onChange,
 }: {
   idPrefix: string;
   rule: VoiceEscalationRule;
+  disabled?: boolean;
   onChange: (destination: VoiceEscalationDestination | undefined) => void;
 }) => {
   const fallback = rule.fallbackDestination;
@@ -522,20 +566,23 @@ const FallbackDestination = ({
         onChange(checked ? emptyDestination(defaultFallbackType) : undefined)
       }
       switchLabel="Add a fallback destination"
+      disabled={disabled}
     >
       {fallback && (
         <div className="space-y-2">
           <VoiceField id={`${idPrefix}-fallback-type`} label="Type">
             <Select
               value={fallback.type}
-              onValueChange={(value) =>
-                onChange(withFallbackType(fallback, value === "sip" ? "sip" : "phone"))
-              }
+              onValueChange={(value) => {
+                if (disabled) return;
+                onChange(withFallbackType(fallback, value === "sip" ? "sip" : "phone"));
+              }}
             >
               <SelectTrigger
                 id={`${idPrefix}-fallback-type`}
                 size="sm"
                 aria-label="Fallback destination type"
+                disabled={disabled}
               >
                 <SelectValue />
               </SelectTrigger>
@@ -549,6 +596,7 @@ const FallbackDestination = ({
             idPrefix={`${idPrefix}-fallback`}
             destination={fallback}
             errors={fallbackErrors}
+            disabled={disabled}
             onChange={onChange}
           />
         </div>
@@ -557,7 +605,7 @@ const FallbackDestination = ({
   );
 };
 
-const EscalationFallbackFields = () => {
+const EscalationFallbackFields = ({ disabled }: { disabled?: boolean }) => {
   const { field: fallbackField } = useController({ name: VOICE_FIELDS.escalationFallback });
   const { field: messageField } = useController({ name: VOICE_FIELDS.escalationFallbackMessage });
   const fallback = typeof fallbackField.value === "string" ? fallbackField.value : "reprompt";
@@ -566,8 +614,19 @@ const EscalationFallbackFields = () => {
   return (
     <div className="grid gap-2 sm:grid-cols-2">
       <VoiceField id={`${id}-fallback`} label="If nobody answers">
-        <Select value={fallback} onValueChange={fallbackField.onChange}>
-          <SelectTrigger id={`${id}-fallback`} size="sm" aria-label="Spoken fallback">
+        <Select
+          value={fallback}
+          onValueChange={(value) => {
+            if (disabled) return;
+            fallbackField.onChange(value);
+          }}
+        >
+          <SelectTrigger
+            id={`${id}-fallback`}
+            size="sm"
+            aria-label="Spoken fallback"
+            disabled={disabled}
+          >
             <SelectValue />
           </SelectTrigger>
           <SelectContent>
@@ -585,6 +644,7 @@ const EscalationFallbackFields = () => {
             value={typeof messageField.value === "string" ? messageField.value : ""}
             maxLength={VOICE_ESCALATION_LIMITS.maxFallbackMessageLength}
             placeholder="A team member will call you back shortly."
+            disabled={disabled}
             onChange={messageField.onChange}
           />
         </VoiceField>
@@ -593,7 +653,7 @@ const EscalationFallbackFields = () => {
   );
 };
 
-const LastFallbackFields = () => {
+const LastFallbackFields = ({ disabled }: { disabled?: boolean }) => {
   const { field: enabledField } = useController({
     name: VOICE_FIELDS.escalationLastFallbackEnabled,
   });
@@ -609,8 +669,12 @@ const LastFallbackFields = () => {
       help="When every destination fails, the agent emails a support case to this address. Select the Send Email tool on the Tools tab so it can send."
       hint="Needs the Send Email tool"
       checked={enabled}
-      onCheckedChange={enabledField.onChange}
+      onCheckedChange={(checked) => {
+        if (disabled) return;
+        enabledField.onChange(checked);
+      }}
       switchLabel="Enable last fallback"
+      disabled={disabled}
     >
       <VoiceField id={`${id}-last-fallback-email`} label="Support team email" error={errors.email}>
         <Input
@@ -620,6 +684,7 @@ const LastFallbackFields = () => {
           value={email}
           maxLength={VOICE_ESCALATION_LIMITS.maxLastFallbackEmailLength}
           placeholder="example@company.com"
+          disabled={disabled}
           aria-invalid={Boolean(errors.email)}
           onChange={(event) => emailField.onChange(event.target.value)}
         />

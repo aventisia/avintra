@@ -36,6 +36,7 @@ export const VoiceOutputFields = ({
   emptyMessage,
 }: VoiceOutputFieldsProps) => {
   const { watch, formState } = useFormContext();
+  const readOnly = formState.disabled;
   const fields = VOICE_OUTPUT_FIELDS[mode];
   const language = watch(fields.language) as string | undefined;
   const selectedVoice = watch(fields.voice) as string | undefined;
@@ -165,13 +166,14 @@ export const VoiceOutputFields = ({
           label="Voice language"
           placeholder="Select a language"
           description="Only helps you choose a voice. It does not set the language of the call."
+          disabled={readOnly}
         />
         <div className="space-y-1.5">
           <VoicePickerField
             name={fields.voice}
             voices={catalog.voices}
             preview={showPreview ? preview : undefined}
-            disabled={voicePickerDisabled}
+            disabled={readOnly || voicePickerDisabled}
             placeholder={voicePlaceholder}
           />
           {!catalog.selectedLanguage || !catalog.isLanguageOffered ? (
@@ -194,6 +196,7 @@ export const VoiceOutputFields = ({
             min={0.7}
             max={1.2}
             step={0.1}
+            disabled={readOnly}
             formatValue={(value) => `${value.toFixed(1)}×`}
           />
         )}

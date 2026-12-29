@@ -40,7 +40,8 @@ const ConfigPanelRichTextField = ({
   disabled,
   richTextIf,
 }: ConfigPanelRichTextFieldProps) => {
-  const { control, getValues } = useFormContext<FieldValues>();
+  const { control, getValues, formState } = useFormContext<FieldValues>();
+  const isDisabled = Boolean(disabled) || formState.disabled;
   const formValues: Record<string, unknown> = useWatch({ control });
   const [mode, setMode] = React.useState<EditorMode>(() =>
     survivesVisualEditing(asString(getValues(name))) ? "visual" : "markup",
@@ -54,7 +55,7 @@ const ConfigPanelRichTextField = ({
   if (richTextIf && !meetsRenderIfConditions(richTextIf, formValues)) {
     return (
       <ConfigPanelAutosizeTextareaField
-        {...{ name, label, isRequired, description, disabled }}
+        {...{ name, label, isRequired, description, disabled: isDisabled }}
         minHeight={0}
       />
     );
@@ -64,52 +65,64 @@ const ConfigPanelRichTextField = ({
     <FormField
       control={control}
       name={name}
-      render={({ field }) => (
-        <FormItem>
-          <div className="flex items-center gap-2">
-            {label && <FormLabelExt {...{ label, disabled, isRequired, description }} />}
-            <div className="flex items-center rounded-md border border-input p-px">
-              {(["visual", "markup"] as const).map((option) => {
-                const toggle = (
-                  <Toggle
-                    key={option}
-                    size="sm"
-                    className="h-5 min-w-0 px-1.5 text-xs capitalize"
-                    pressed={mode === option}
-                    disabled={option === "visual" && !canEditVisually}
-                    onPressedChange={() => setMode(option)}
-                  >
-                    {option}
-                  </Toggle>
-                );
-                return option === "visual" && !canEditVisually ? (
-                  <Tooltip
-                    key={option}
-                    content="This markup uses formatting the visual editor would drop"
-                  >
-                    <span>{toggle}</span>
-                  </Tooltip>
-                ) : (
-                  toggle
-                );
-              })}
+      render={({ field }) => {
+        const fieldDisabled = isDisabled || field.disabled;
+        return (
+          <FormItem>
+            <div className="flex items-center gap-2">
+              {label && (
+                <FormLabelExt {...{ label, disabled: fieldDisabled, isRequired, description }} />
+              )}
+              <div className="flex items-center rounded-md border border-input p-px">
+                {(["visual", "markup"] as const).map((option) => {
+                  const toggle = (
+                    <Toggle
+                      key={option}
+                      size="sm"
+                      className="h-5 min-w-0 px-1.5 text-xs capitalize"
+                      pressed={mode === option}
+                      disabled={(option === "visual" && !canEditVisually) || fieldDisabled}
+                      onPressedChange={() => {
+                        if (fieldDisabled) return;
+                        setMode(option);
+                      }}
+                    >
+                      {option}
+                    </Toggle>
+                  );
+                  return option === "visual" && !canEditVisually ? (
+                    <Tooltip
+                      key={option}
+                      content="This markup uses formatting the visual editor would drop"
+                    >
+                      <span>{toggle}</span>
+                    </Tooltip>
+                  ) : (
+                    toggle
+                  );
+                })}
+              </div>
             </div>
-          </div>
-          {mode === "visual" ? (
-            <>
-              <RichTextEditor
-                field={field}
-                label={label}
-                disabled={disabled}
-                onUnsupportedValue={switchToMarkup}
+            {mode === "visual" ? (
+              <>
+                <RichTextEditor
+                  field={field}
+                  label={label}
+                  disabled={fieldDisabled}
+                  onUnsupportedValue={switchToMarkup}
+                />
+                <FormMessage />
+              </>
+            ) : (
+              <ConfigPanelAutosizeTextareaField
+                name={name}
+                disabled={fieldDisabled}
+                minHeight={0}
               />
-              <FormMessage />
-            </>
-          ) : (
-            <ConfigPanelAutosizeTextareaField name={name} disabled={disabled} minHeight={0} />
-          )}
-        </FormItem>
-      )}
+            )}
+          </FormItem>
+        );
+      }}
     />
   );
 };

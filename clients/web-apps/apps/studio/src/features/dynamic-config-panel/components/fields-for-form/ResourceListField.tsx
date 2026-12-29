@@ -46,6 +46,7 @@ export const ResourceListField = ({ name, ...listProps }: ResourceListFieldProps
   return (
     <ResourceList
       {...listProps}
+      disabled={Boolean(listProps.disabled) || field.disabled}
       selected={Array.isArray(field.value) ? field.value : []}
       onChange={field.onChange}
     />
@@ -72,12 +73,19 @@ export const ResourceList = ({
   const optionByValue = new Map(options.map((option) => [option.value, option]));
 
   const toggle = (value: string) => {
+    if (disabled) return;
     if (selected.includes(value)) onChange(selected.filter((id) => id !== value));
     else if (!isFull) onChange([...selected, value]);
   };
 
   const picker = (
-    <Popover open={isOpen} onOpenChange={setIsOpen}>
+    <Popover
+      open={disabled ? false : isOpen}
+      onOpenChange={(next) => {
+        if (disabled) return;
+        setIsOpen(next);
+      }}
+    >
       <PopoverTrigger asChild>
         <Button
           type="button"

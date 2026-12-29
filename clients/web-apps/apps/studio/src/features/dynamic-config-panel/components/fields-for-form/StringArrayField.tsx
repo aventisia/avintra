@@ -37,16 +37,19 @@ export function StringArrayField({
   const [inputValue, setInputValue] = useState("");
   const inputRef = useRef<HTMLInputElement>(null);
 
-  const { control, setValue } = useFormContext();
+  const { control, setValue, formState } = useFormContext();
+  const isDisabled = Boolean(disabled) || formState.disabled;
 
   // Reads the field value as a plain string[]
   const items: string[] = useWatch({ control, name }) ?? [];
 
   function setItems(next: string[]) {
+    if (isDisabled) return;
     setValue(name, next, { shouldValidate: true, shouldDirty: true });
   }
 
   function tryAdd(raw: string) {
+    if (isDisabled) return;
     const val = raw.trim();
     if (!val) return;
     if (items.includes(val)) {
@@ -59,6 +62,7 @@ export function StringArrayField({
   }
 
   function handleKeyDown(e: KeyboardEvent<HTMLInputElement>) {
+    if (isDisabled) return;
     if (e.key === "Enter") {
       e.preventDefault();
       tryAdd(inputValue);
@@ -66,6 +70,7 @@ export function StringArrayField({
   }
 
   function removeItem(index: number) {
+    if (isDisabled) return;
     setItems(items.filter((_, i) => i !== index));
   }
 
@@ -77,7 +82,10 @@ export function StringArrayField({
         render={() => (
           <FormItem className="space-y-0">
             {label && (
-              <FormLabelExt size={size} {...{ label, disabled, isRequired, description }} />
+              <FormLabelExt
+                size={size}
+                {...{ label, disabled: isDisabled, isRequired, description }}
+              />
             )}
 
             {/* Input row */}
@@ -88,7 +96,7 @@ export function StringArrayField({
                 onChange={(e) => setInputValue(e.target.value)}
                 onKeyDown={handleKeyDown}
                 placeholder={placeholder}
-                disabled={disabled}
+                disabled={isDisabled}
                 aria-label="New"
                 fieldSize={size}
               />
@@ -96,7 +104,7 @@ export function StringArrayField({
                 type="button"
                 size="icon7"
                 onClick={() => tryAdd(inputValue)}
-                disabled={disabled}
+                disabled={isDisabled}
               >
                 <PlusIcon className="h-3.5 w-3.5" />
               </Button>
@@ -137,6 +145,7 @@ export function StringArrayField({
                 onClick={() => removeItem(index)}
                 variant={"caution"}
                 size={"icon5"}
+                disabled={isDisabled}
               >
                 <XIcon className="h-3.5 w-3.5" />
               </Button>

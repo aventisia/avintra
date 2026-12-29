@@ -1,7 +1,6 @@
 import { IconTile } from "@avplatform/ui/icon-tile";
 import { applyFlowInputsToVariables } from "@avplatform/ui/utils";
 import { ArrowsLeftRightIcon } from "@phosphor-icons/react";
-import { useViewport } from "@xyflow/react";
 import { useEffect, useId, useRef } from "react";
 import { useShallow } from "zustand/react/shallow";
 
@@ -53,15 +52,15 @@ export const InputOutputCard = ({ onClose }: InputOutputCardProps) => {
     })),
   );
 
-  const { nodes, edges, setInputOutputObject } = useReactFlowExtStore(
+  const { nodes, edges, viewport, setInputOutputObject } = useReactFlowExtStore(
     useShallow((state) => ({
       nodes: state.nodes,
       edges: state.edges,
+      viewport: state.viewport,
       setInputOutputObject: state.setInputOutputObject,
     })),
   );
 
-  const viewportState = useViewport();
   const { mutate: updateInputOutput } = useUpdateInputOutput();
 
   const { isDirty, isSubmitted, isValid } = form.formState;
@@ -83,7 +82,7 @@ export const InputOutputCard = ({ onClose }: InputOutputCardProps) => {
 
     updateInputOutput({
       id: currentFlow.id,
-      reactFlowObject: JSON.stringify({ nodes, edges, viewport: viewportState }),
+      reactFlowObject: JSON.stringify({ nodes, edges, viewport }),
       versionId: currentFlow.versionId,
       inputOutputObject: JSON.stringify(refinedData),
     });

@@ -28,9 +28,10 @@ public interface ICollaborationStore
     Task<LockDto?> TryAcquireLockAsync(LockDto lockDto);
 
     /// <summary>
-    /// Extends the TTL of a lock held by the given user.
+    /// Extends the TTL of a lock held by the given user and returns the refreshed lock,
+    /// or null when the lock is missing, expired, or held by someone else.
     /// </summary>
-    Task<bool> RefreshLockAsync(string lockKey, string holderUserId);
+    Task<LockDto?> RefreshLockAsync(string lockKey, string holderUserId);
 
     /// <summary>
     /// Releases a lock if held by the given user.

@@ -52,6 +52,8 @@ type ModelConfigFieldProps = {
   hideGroup?: boolean;
   /** Lays the provider, model, and credential pickers out side by side when the panel is wide. */
   inline?: boolean;
+  /** Disables every model control (read-only history). */
+  disabled?: boolean;
 };
 
 const PROVIDER_MAP: Record<string, string> = {
@@ -79,10 +81,12 @@ const ModelConfigField = ({
   hideVoiceConfig = false,
   hideGroup = false,
   inline = false,
+  disabled = false,
 }: ModelConfigFieldProps) => {
   const [isInitialized, setIsInitialized] = useState(false);
 
-  const { control, setValue, watch } = useFormContext();
+  const { control, setValue, watch, formState } = useFormContext();
+  const readOnly = disabled || formState.disabled;
   const nodeKey = name.replace("__ModelConfig__", "");
 
   const isStt = specialty === "stt" || nodeKey === "SpeechToText";
@@ -232,11 +236,12 @@ const ModelConfigField = ({
   // conversation model so other model configs are untouched.
   const reasoningEffortValue = watch(fieldNames.reasoning_effort);
   useEffect(() => {
+    if (readOnly) return;
     if (name !== "__ModelConfig__Conversation") return;
     if (reasoningEffortValue == null || reasoningEffortValue === "") {
       setValue(fieldNames.reasoning_effort, "medium", { shouldDirty: false });
     }
-  }, [name, reasoningEffortValue, setValue, fieldNames]);
+  }, [readOnly, name, reasoningEffortValue, setValue, fieldNames]);
 
   const currentProviderHasEnabledModels = useMemo(() => {
     if (!showByok) return true;
@@ -308,20 +313,21 @@ const ModelConfigField = ({
   }, []);
 
   useEffect(() => {
-    if (!isInitialized) return;
+    if (readOnly || !isInitialized) return;
     if (prevProvider.current === providerValue) return;
 
     prevProvider.current = providerValue;
 
     setValue(fieldNames.credential_name, "", { shouldDirty: true });
     setValue(fieldNames.model, "", { shouldDirty: true });
-  }, [providerValue, isInitialized, setValue, fieldNames]);
+  }, [readOnly, providerValue, isInitialized, setValue, fieldNames]);
 
   useEffect(() => {
-    if (!isInitialized || !showByok || isLoading || isError) return;
+    if (readOnly || !isInitialized || !showByok || isLoading || isError) return;
     if (isProviderEnabled(providerValue)) return;
     setValue(fieldNames.provider, "", { shouldDirty: true });
   }, [
+    readOnly,
     isInitialized,
     showByok,
     isLoading,
@@ -424,6 +430,7 @@ const ModelConfigField = ({
   ]);
 
   const pickModel = (key: string | null) => {
+    if (readOnly) return;
     const picked = key ? decodeModelKey(key) : null;
     if (!picked) return;
     if (picked.provider !== providerValue) {
@@ -444,6 +451,7 @@ const ModelConfigField = ({
           name={fieldNames.is_json_output}
           label="Is JSON output"
           description="Output results in JSON format."
+          disabled={readOnly}
         />
       )}
 
@@ -453,6 +461,7 @@ const ModelConfigField = ({
         label={inline ? "Max output tokens" : "Max output token"}
         fieldSize="sm"
         description="Maximum number of tokens the model may generate in its reply. Leave empty to use the model default; values must be greater than 0 (0 is invalid)."
+        disabled={readOnly}
       />
 
       <SelectField
@@ -465,6 +474,7 @@ const ModelConfigField = ({
         ]}
         label="Reasoning effort"
         description="Controls how much internal reasoning the model performs before answering. Higher effort can improve accuracy on complex tasks at the cost of speed and tokens. Not supported by all models."
+        disabled={readOnly}
       />
     </>
   );
@@ -513,7 +523,9 @@ const ModelConfigField = ({
             size="sm"
             aria-label="Bring your own API key"
             checked={showByok}
+            disabled={readOnly}
             onCheckedChange={(checked) => {
+              if (readOnly) return;
               setByokView(checked);
               setValue(fieldNames.credential_name, "", { shouldDirty: true });
               setValue(fieldNames.model, "", { shouldDirty: true });
@@ -544,7 +556,7 @@ const ModelConfigField = ({
                         className={cn(className, BUNDLED_ICON_DARK_BG_CLASS, "dark:p-px")}
                       />
                     )}
-                    disabled={!isInitialized || isProviderPickerDisabled}
+                    disabled={readOnly || !isInitialized || isProviderPickerDisabled}
                     placeholder={isLoading ? "Loading models..." : "Select a model"}
                     ariaLabel="Model"
                     invalid={Boolean(fieldState.error)}
@@ -570,7 +582,7 @@ const ModelConfigField = ({
                   name={fieldNames.provider}
                   selectOptions={filteredProviders}
                   label="Model provider"
-                  disabled={isProviderPickerDisabled}
+                  disabled={readOnly || isProviderPickerDisabled}
                 />
               </div>
             </div>
@@ -583,7 +595,10 @@ const ModelConfigField = ({
               placeholder={providerValue ? undefined : "Pick a provider first"}
               isLoading={isLoading}
               disabled={
-                !isInitialized || !providerValue || (isSpeechSpecialty && !hasEnabledSpeechModels)
+                readOnly ||
+                !isInitialized ||
+                !providerValue ||
+                (isSpeechSpecialty && !hasEnabledSpeechModels)
               }
             />
           </>
@@ -596,7 +611,7 @@ const ModelConfigField = ({
             className={inline ? "h-8" : undefined}
             label={inline ? "Credential" : `${currentProviderLabel ?? ""} Credentials`}
             modelProvider={providerValue}
-            disabled={!modelField.value}
+            disabled={readOnly || !modelField.value}
           />
         )}
       </div>

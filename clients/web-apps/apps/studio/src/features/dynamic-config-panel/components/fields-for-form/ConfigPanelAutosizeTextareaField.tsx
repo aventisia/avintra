@@ -48,6 +48,7 @@ const ConfigPanelAutosizeTextareaField = ({
     name,
     control,
   });
+  const isDisabled = Boolean(disabled) || textareaField.disabled;
 
   // Set caret position on blur
   const handleCaretChange = (e: React.SyntheticEvent<HTMLTextAreaElement>) => {
@@ -55,37 +56,44 @@ const ConfigPanelAutosizeTextareaField = ({
   };
 
   // Insert the selected variable into the textarea at the caret position
-  useVariableInsertion(name, (token) => {
-    const pos = caretRef.current;
+  useVariableInsertion(
+    name,
+    (token) => {
+      if (isDisabled) return;
+      const pos = caretRef.current;
 
-    if (textareaField.value === undefined) {
-      textareaField.onChange(token);
-    } else {
-      textareaField.onChange(
-        textareaField.value.slice(0, pos) + token + textareaField.value.slice(pos),
-      );
-    }
+      if (textareaField.value === undefined) {
+        textareaField.onChange(token);
+      } else {
+        textareaField.onChange(
+          textareaField.value.slice(0, pos) + token + textareaField.value.slice(pos),
+        );
+      }
 
-    // TODO: Restore focus and move caret after inserted text
-    // requestAnimationFrame(() => {
-    //   el.focus();
-    //   const caretEnd = pos + token.length;
-    //   el.setSelectionRange(caretEnd, caretEnd);
-    // });
-  });
+      // TODO: Restore focus and move caret after inserted text
+      // requestAnimationFrame(() => {
+      //   el.focus();
+      //   const caretEnd = pos + token.length;
+      //   el.setSelectionRange(caretEnd, caretEnd);
+      // });
+    },
+    !isDisabled,
+  );
 
   // Render the AutosizeTextareaField component
   return (
     <VariableSelectorWrapper inputUniqueName={name}>
       <div className="group relative">
-        {!hideVariablesTrigger && (
+        {!hideVariablesTrigger && !isDisabled && (
           <VariablesTrigger name={name} className={label ? "top-0" : "-top-5"} />
         )}
         <FormField
           {...{ name, textareaField }}
           render={({ field }) => (
             <FormItem>
-              {label && <FormLabelExt {...{ label, disabled, isRequired, description }} />}
+              {label && (
+                <FormLabelExt {...{ label, disabled: isDisabled, isRequired, description }} />
+              )}
 
               <FormControl>
                 <AutosizeTextarea
@@ -93,8 +101,8 @@ const ConfigPanelAutosizeTextareaField = ({
                   minHeight={minHeight}
                   maxHeight={maxHeight}
                   className={cn("h-8", className)}
-                  disabled={disabled}
                   {...field}
+                  disabled={isDisabled}
                   onBlur={(e) => {
                     field.onBlur();
                     handleCaretChange(e);

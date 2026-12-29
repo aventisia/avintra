@@ -26,13 +26,15 @@ export const VoiceRedactionCategoriesField = ({
   isRequired,
   size = "sm",
 }: VoiceRedactionCategoriesFieldProps) => {
-  const { control, setValue } = useFormContext();
+  const { control, setValue, formState } = useFormContext();
+  const isDisabled = Boolean(disabled) || formState.disabled;
   const value = useWatch({ control, name });
   const names: string[] = Array.isArray(value)
     ? value.flatMap((category) => (typeof category?.name === "string" ? [category.name] : []))
     : [];
 
   const updateNames = (next: string[]) => {
+    if (isDisabled) return;
     const categories = next.map((tag) => ({ name: tag.trim() })).filter((tag) => tag.name);
     setValue(name, categories, { shouldDirty: true, shouldTouch: true, shouldValidate: true });
   };
@@ -43,7 +45,12 @@ export const VoiceRedactionCategoriesField = ({
       name={name}
       render={() => (
         <FormItem className="space-y-2">
-          {label && <FormLabelExt size={size} {...{ label, disabled, isRequired, description }} />}
+          {label && (
+            <FormLabelExt
+              size={size}
+              {...{ label, disabled: isDisabled, isRequired, description }}
+            />
+          )}
 
           <TagInput
             value={names}
@@ -51,7 +58,7 @@ export const VoiceRedactionCategoriesField = ({
             separators={[","]}
             placeholder="Type a category and press Enter, e.g. Employee ID"
             maxLength={MAX_REDACTION_NAME_LENGTH}
-            disabled={disabled}
+            disabled={isDisabled}
             fieldSize={size}
           />
 

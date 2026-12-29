@@ -69,6 +69,7 @@ const PersonaPromptAction = ({
   const isImprove = [goal, role, instructions].some((value) => value.trim().length > 0);
 
   useEffect(() => {
+    if (disabled || isAgentHistory) return;
     if (typeof data?.data !== "string" || data.data.trim().length === 0) return;
 
     const sections = splitVoiceAgentPromptSections(data.data);
@@ -81,10 +82,10 @@ const PersonaPromptAction = ({
     setValue(fields.goal, sections.goal, { shouldDirty: true });
     setValue(fields.role, sections.role, { shouldDirty: true });
     setValue(fields.instructions, sections.instructions, { shouldDirty: true });
-  }, [data, fields, setValue]);
+  }, [disabled, isAgentHistory, data, fields, setValue]);
 
   const handleClick = () => {
-    if (isPending) return;
+    if (disabled || isPending || isAgentHistory) return;
 
     mutate({
       refType: "Agent",

@@ -104,7 +104,8 @@ export const VoiceFeaturesTab = () => {
     [featuresFields],
   );
 
-  const { watch } = useFormContext();
+  const { watch, formState } = useFormContext();
+  const rootDisabled = formState.disabled;
   const pronunciationNote = usePronunciationProviderNote();
 
   if (!nodeName || nodeName !== VOICE_AGENT_NODE_NAME || featuresFields.length === 0) return null;
@@ -138,7 +139,14 @@ export const VoiceFeaturesTab = () => {
     const field = fieldByName.get(name);
     if (!field) return null;
 
-    return <RenderField key={field.name} {...field} disabled={field.disabled || disabled} force />;
+    return (
+      <RenderField
+        key={field.name}
+        {...field}
+        disabled={field.disabled || disabled || rootDisabled}
+        force
+      />
+    );
   };
 
   return (
@@ -158,7 +166,7 @@ export const VoiceFeaturesTab = () => {
       >
         <VoiceVariablesField
           name="__Variables__Voice"
-          disabled={!variablesEnabled}
+          disabled={!variablesEnabled || rootDisabled}
           label={fieldByName.get("__Variables__Voice")?.label}
           description={fieldByName.get("__Variables__Voice")?.description}
           size="sm"
@@ -181,7 +189,7 @@ export const VoiceFeaturesTab = () => {
         }
       >
         <VoiceWebhookField
-          disabled={!webhookEnabled}
+          disabled={!webhookEnabled || rootDisabled}
           size="sm"
           urlLabel={fieldByName.get("__TranscriptWebhookUrl__Voice")?.label}
           urlDescription={fieldByName.get("__TranscriptWebhookUrl__Voice")?.description}
@@ -278,7 +286,7 @@ export const VoiceFeaturesTab = () => {
       >
         <VoicePronunciationField
           name={PRONUNCIATION_FIELD_NAME}
-          disabled={!pronunciationEnabled}
+          disabled={!pronunciationEnabled || rootDisabled}
           size="sm"
         />
         {pronunciationNote && <p className="text-2xs text-muted-foreground">{pronunciationNote}</p>}
