@@ -77,15 +77,33 @@ def test_tool_dicts_per_provider():
     assert web_search_tool("openrouter") == {"type": "openrouter:web_search"}
 
 
-def test_gemini_search_binds_only_google_search_when_function_tools_are_selected():
-    function_tool = SimpleNamespace(name="navigate")
+def test_gemini_search_replaces_the_tools_every_home_turn_has():
+    function_tools = [
+        SimpleNamespace(name=name)
+        for name in ("workspace_navigate", "run_python", "save_automation")
+    ]
     bound, prompt = asyncio.run(
-        _run_node(_request(provider="googlegemini", model="gemini-3.8-flash"), [function_tool])
+        _run_node(_request(provider="googlegemini", model="gemini-3.8-flash"), function_tools)
     )
 
     assert bound == [{"google_search": {}}]
     assert WEB_SEARCH_INSTRUCTION in prompt
     assert "You have access to the following tools" not in prompt
+
+
+@pytest.mark.parametrize("picked", ["gmail.messages.send", "run_skill_script"])
+def test_gemini_turn_keeps_its_tools_instead_of_searching_when_one_was_picked(picked):
+    function_tools = [
+        SimpleNamespace(name=name, description="Does a thing.")
+        for name in ("workspace_navigate", picked)
+    ]
+    bound, prompt = asyncio.run(
+        _run_node(_request(provider="googlegemini", model="gemini-3.8-flash"), function_tools)
+    )
+
+    assert bound == function_tools
+    assert WEB_SEARCH_INSTRUCTION not in prompt
+    assert picked in prompt
 
 
 @pytest.mark.parametrize(
@@ -358,6 +376,19 @@ def test_xai_effort_is_sent_only_to_supported_models():
     agent_model = _xai_model("grok-4.7", web_search=False, action="AgentExecution")
     payload = agent_model._get_request_payload([HumanMessage("hi")])
     assert "reasoning_effort" not in (payload.get("extra_body") or {})
+
+
+@pytest.mark.parametrize("web_search", [False, True])
+def test_xai_high_effort_becomes_medium_on_grok_4_3(web_search):
+    from langchain_core.messages import HumanMessage
+
+    model = _xai_model("grok-4.3", web_search=web_search)
+    payload = model._get_request_payload([HumanMessage("hi")])
+
+    if web_search:
+        assert payload["reasoning"] == {"effort": "medium"}
+    else:
+        assert payload["extra_body"] == {"reasoning_effort": "medium"}
 
 
 def test_xai_requires_a_workspace_credential():
