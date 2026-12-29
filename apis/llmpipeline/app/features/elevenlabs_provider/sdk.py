@@ -1,6 +1,7 @@
 # ElevenLabs speech and catalog calls for the platform, served by the official ElevenLabs library.
 from __future__ import annotations
 
+import re
 from collections.abc import AsyncGenerator, Mapping
 from contextlib import aclosing
 from typing import Any, NamedTuple
@@ -20,6 +21,20 @@ _RETRY_OFF = {"max_retries": 0}
 # IMPORTANT NOTE: the SDK buffers streaming audio into 1024-byte chunks unless chunk_size is None, which delays the first chunk of a voice reply.
 _STREAM_REQUEST_OPTIONS = {"max_retries": 0, "chunk_size": None}
 _MAX_ERROR_CHARS = 500
+_VOICE_ID_PATTERN = re.compile(r"[A-Za-z0-9_-]+")
+# IMPORTANT NOTE: callers of the v2 speech route may send these short names, which LiteLLM used to translate.
+_VOICE_ALIASES = {
+    "alloy": "21m00Tcm4TlvDq8ikWAM",
+    "amber": "5Q0t7uMcjvnagumLfvZi",
+    "ash": "AZnzlk1XvdvUeBnXmlld",
+    "august": "D38z5RcWu1voky8WS1ja",
+    "blue": "2EiwWnXFnvU5JabPnv8n",
+    "coral": "9BWtsMINqrJLrRacOk9x",
+    "lily": "EXAVITQu4vr4xnSDxMaL",
+    "onyx": "29vD33N1CtxCmqQRPOHJ",
+    "sage": "CwhRBWXzGAHq8TQ4Fs17",
+    "verse": "CYw3kZ02Hs0563khs1Fj",
+}
 
 
 class ElevenLabsCallError(Exception):
@@ -134,13 +149,17 @@ def call_error(error: Exception, api_key: str | None) -> ElevenLabsCallError:
     return ElevenLabsCallError(readable_error(error, api_key), getattr(error, "status_code", None))
 
 
-def _client(
-    api_key: str,
-    credentials: Mapping[str, Any],
-    timeout: float | httpx.Timeout,
-    http_client: httpx.AsyncClient | None,
-) -> AsyncElevenLabs:
-    return build_client(api_key, credentials.get("api_base"), timeout, http_client)
+def voice_id_for_alias(voice: str) -> str:
+    """Return the ElevenLabs voice id behind a short voice name, or the value unchanged."""
+    name = voice.strip()
+    return _VOICE_ALIASES.get(name.lower(), name)
+
+
+def _checked_voice_id(voice: str) -> str:
+    # IMPORTANT NOTE: the SDK puts the voice id into the URL path unescaped, so "../" would reach another endpoint.
+    if not _VOICE_ID_PATTERN.fullmatch(voice):
+        raise ElevenLabsCallError("Invalid ElevenLabs voice ID.", 400)
+    return voice
 
 
 async def transcribe(
@@ -154,7 +173,7 @@ async def transcribe(
 ):
     api_key = str(credentials.get("api_key") or "")
     try:
-        client = _client(api_key, credentials, timeout, http_client)
+        client = build_client(api_key, credentials.get("api_base"), timeout, http_client)
         kwargs: dict[str, Any] = {
             "model_id": model,
             "file": file,
@@ -180,9 +199,9 @@ async def synthesize(
 ) -> bytes:
     api_key = str(credentials.get("api_key") or "")
     try:
-        client = _client(api_key, credentials, timeout, http_client)
+        client = build_client(api_key, credentials.get("api_base"), timeout, http_client)
         kwargs: dict[str, Any] = {
-            "voice_id": voice,
+            "voice_id": _checked_voice_id(voice),
             "text": text,
             "model_id": model,
             "voice_settings": {"speed": speed},
@@ -213,9 +232,9 @@ async def stream_speech(
 ) -> AsyncGenerator[bytes, None]:
     api_key = str(credentials.get("api_key") or "")
     try:
-        client = _client(api_key, credentials, timeout, http_client)
+        client = build_client(api_key, credentials.get("api_base"), timeout, http_client)
         kwargs: dict[str, Any] = {
-            "voice_id": voice,
+            "voice_id": _checked_voice_id(voice),
             "text": text,
             "model_id": model,
             "voice_settings": {"speed": speed},
@@ -239,7 +258,7 @@ async def list_voices(
 ) -> list[VoiceRecord]:
     api_key = str(credentials.get("api_key") or "")
     try:
-        client = _client(api_key, credentials, timeout, http_client)
+        client = build_client(api_key, credentials.get("api_base"), timeout, http_client)
         response = await client.voices.get_all(request_options=_RETRY_OFF)
     except Exception as error:
         raise call_error(error, api_key) from None
@@ -268,7 +287,7 @@ async def list_models(
 ) -> list[ModelRecord]:
     api_key = str(credentials.get("api_key") or "")
     try:
-        client = _client(api_key, credentials, timeout, http_client)
+        client = build_client(api_key, credentials.get("api_base"), timeout, http_client)
         items = await client.models.list(request_options=_RETRY_OFF)
     except Exception as error:
         raise call_error(error, api_key) from None

@@ -43,7 +43,6 @@ async def synthesize_tts(
     try:
         _trim_credential_name(req)
 
-        # All TTS providers (including ElevenLabs) go through LiteLLM.
         provider = LiteLLMTTSProvider()
         return await provider.synthesize(req, _user)
     except HTTPException:
