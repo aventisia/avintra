@@ -8,16 +8,7 @@ import time
 from dataclasses import dataclass, field as dataclass_field
 from typing import Any
 
-from fastapi import HTTPException
-from jsonschema import SchemaError
-from jsonschema.validators import validator_for
-from langchain_core.messages import (
-    AIMessage,
-    BaseMessage,
-    HumanMessage,
-    SystemMessage,
-    ToolMessage,
-)
+from langchain_core.messages import BaseMessage, ToolMessage
 
 from app.core.config import settings
 from app.core.database import get_db_session_context
@@ -25,6 +16,21 @@ from app.core.logger import logger
 from app.features.auth.authenticated_user import User
 from app.features.langgraph.nodes.tool_node import _normalize_tool_calls
 from app.features.langgraph.services.model_factory import create_chat_model
+from app.features.langgraph.services.text_ai_finish_reason import (
+    finish_reason_of,
+    status_for_finish_reason,
+)
+from app.features.langgraph.services.text_ai_json_output import (
+    bind_json_output,
+    build_structured_model,
+    parse_json_schema,
+    with_json_instruction,
+)
+from app.features.langgraph.services.text_ai_messages import (
+    build_text_ai_messages,
+    message_text,
+)
+from app.features.langgraph.services.text_ai_usage import usage_totals
 from app.features.langgraph.tools.tool_config_utils import field
 from app.features.langgraph.tools.tool_executor import (
     TOOL_STATUS_ERROR,
@@ -36,11 +42,6 @@ from app.features.langgraph.tools.tool_resolver import resolve_configured_tools
 from app.features.litellm.core.provider_registry import normalize_provider
 from app.features.llm_providers.llm_providers_schemas import LLMRequest
 from app.features.llm_providers.llm_providers_utils import extract_json_from_llm_response
-from app.utils.file_converter_utils import (
-    data_uri_mime,
-    file_input_filename,
-    file_to_base64,
-)
 
 MAX_TEXT_AI_TOOL_ROUNDS = 5
 SUPPORTED_TEXT_AI_TOOL_PROVIDERS = frozenset(
@@ -129,210 +130,6 @@ def _sanitized_request(request: LLMRequest) -> LLMRequest:
     )
 
 
-def _file_block(file_input: str) -> dict | None:
-    data_uri = file_to_base64(file_input)
-    if not data_uri or "," not in data_uri:
-        return None
-    mime_type = data_uri_mime(data_uri)
-    encoded = data_uri.split(",", 1)[1]
-    if mime_type.startswith("image/"):
-        return {"type": "image", "base64": encoded, "mime_type": mime_type}
-    return {
-        "type": "file",
-        "base64": encoded,
-        "mime_type": mime_type,
-        "filename": file_input_filename(file_input, default="file"),
-    }
-
-
-def build_text_ai_messages(request: LLMRequest) -> list[BaseMessage]:
-    messages: list[BaseMessage] = []
-    if isinstance(request.input, str):
-        messages.append(HumanMessage(content=request.input))
-    else:
-        for message in request.input:
-            role = field(message, "role", "user")
-            content = field(message, "content", "")
-            if role in ("system", "developer"):
-                messages.append(SystemMessage(content=content))
-            elif role in ("assistant", "model"):
-                messages.append(AIMessage(content=content))
-            else:
-                messages.append(HumanMessage(content=content))
-
-    if request.files:
-        blocks = [
-            block
-            for file_input in request.files
-            if (block := _file_block(file_input)) is not None
-        ]
-        if blocks:
-            last_human = next(
-                (message for message in reversed(messages) if isinstance(message, HumanMessage)),
-                None,
-            )
-            if last_human is None:
-                messages.append(HumanMessage(content=blocks))
-            elif isinstance(last_human.content, str):
-                last_human.content = [{"type": "text", "text": last_human.content}, *blocks]
-            elif isinstance(last_human.content, list):
-                last_human.content = [*last_human.content, *blocks]
-            else:
-                last_human.content = [*blocks]
-    return messages
-
-
-def _safe_int(value: Any) -> int:
-    try:
-        return max(int(value or 0), 0)
-    except (TypeError, ValueError):
-        return 0
-
-
-def _usage_totals(message: BaseMessage, provider: str) -> tuple[int, int, int, int, int]:
-    usage = getattr(message, "usage_metadata", None) or {}
-    metadata = getattr(message, "response_metadata", None) or {}
-    token_usage = metadata.get("token_usage") or metadata.get("usage") or {}
-
-    input_tokens = _safe_int(usage.get("input_tokens")) or _safe_int(
-        token_usage.get("prompt_tokens") or token_usage.get("input_tokens")
-    )
-    output_tokens = _safe_int(usage.get("output_tokens")) or _safe_int(
-        token_usage.get("completion_tokens") or token_usage.get("output_tokens")
-    )
-    input_details = (
-        usage.get("input_token_details")
-        or token_usage.get("input_token_details")
-        or token_usage.get("prompt_tokens_details")
-        or {}
-    )
-    output_details = (
-        usage.get("output_token_details")
-        or token_usage.get("output_token_details")
-        or token_usage.get("completion_tokens_details")
-        or {}
-    )
-    cached_tokens = _safe_int(input_details.get("cache_read")) or _safe_int(
-        input_details.get("cached_tokens")
-    )
-    cache_write_tokens = _safe_int(
-        input_details.get("ephemeral_5m_input_tokens")
-    ) + _safe_int(input_details.get("ephemeral_1h_input_tokens"))
-    if not cache_write_tokens:
-        cache_write_tokens = _safe_int(input_details.get("cache_creation")) or _safe_int(
-            input_details.get("cache_write_tokens")
-        )
-    # IMPORTANT NOTE: Anthropic's LangChain usage metadata adds cache reads and
-    # writes into input_tokens, while its API and credit ledger bill base input,
-    # cache reads and cache writes separately.
-    if normalize_provider(provider) == "anthropic":
-        input_tokens = max(input_tokens - cached_tokens - cache_write_tokens, 0)
-    reasoning_tokens = _safe_int(output_details.get("reasoning")) or _safe_int(
-        output_details.get("reasoning_tokens")
-    )
-    return (
-        input_tokens,
-        output_tokens,
-        cached_tokens,
-        cache_write_tokens,
-        reasoning_tokens,
-    )
-
-
-def _message_text(message: BaseMessage) -> str:
-    content = getattr(message, "content", "")
-    if isinstance(content, str):
-        return content
-    if isinstance(content, list):
-        parts: list[str] = []
-        for part in content:
-            if isinstance(part, dict):
-                if part.get("type") in ("text", "output_text", "input_text") or "text" in part:
-                    parts.append(str(part.get("text", "")))
-            elif isinstance(part, str):
-                parts.append(part)
-        return "".join(parts)
-    return str(content or "")
-
-
-_FINISH_REASON_ALIASES: dict[str, str] = {
-    "stop": "stop",
-    "completed": "stop",
-    "end_turn": "stop",
-    "stop_sequence": "stop",
-    "length": "length",
-    "max_tokens": "length",
-    "max_output_tokens": "length",
-    "max_tokens_reached": "length",
-    "tool_call": "tool_call",
-    "tool_calls": "tool_call",
-    "function_call": "tool_call",
-    "tool_use": "tool_call",
-    "content_filter": "content_filter",
-    "safety": "content_filter",
-    "recitation": "content_filter",
-    "language": "content_filter",
-    "blocklist": "content_filter",
-    "prohibited_content": "content_filter",
-    "spii": "content_filter",
-    "image_safety": "content_filter",
-    "image_prohibited_content": "content_filter",
-    "image_recitation": "content_filter",
-    "refusal": "refusal",
-    "refused": "refusal",
-    "context_exceeded": "context_exceeded",
-    "model_context_window_exceeded": "context_exceeded",
-    "pause_turn": "pause_turn",
-    "error": "error",
-    "failed": "error",
-    "malformed_function_call": "error",
-    "unexpected_tool_call": "error",
-    "too_many_tool_calls": "error",
-    "missing_thought_signature": "error",
-    "no_image": "error",
-    "image_other": "error",
-    "other": "error",
-}
-
-
-def _map_finish_reason(reason: Any, *, keep_normalized_other: bool = False) -> str | None:
-    if reason is None:
-        return None
-    value = str(reason).strip()
-    if not value:
-        return None
-    lowered = value.lower()
-    if keep_normalized_other and lowered == "other":
-        return "other"
-    return _FINISH_REASON_ALIASES.get(lowered, value)
-
-
-def _finish_reason(message: BaseMessage) -> str | None:
-    metadata = getattr(message, "response_metadata", None) or {}
-    reason = metadata.get("finish_reason") or metadata.get("stop_reason")
-    if reason is None:
-        token_usage = metadata.get("token_usage") or {}
-        reason = token_usage.get("finish_reason")
-    mapped = _map_finish_reason(reason)
-    if mapped == "pause_turn":
-        return mapped
-    normalized = _map_finish_reason(
-        metadata.get("normalized_finish_reason"), keep_normalized_other=True
-    )
-    if normalized and (normalized != "other" or not mapped):
-        return normalized
-    return mapped
-
-
-def _status_for_finish_reason(reason: str | None) -> str:
-    mapped = _map_finish_reason(reason, keep_normalized_other=True) or reason
-    if mapped in ("length", "pause_turn", "context_exceeded"):
-        return "incomplete"
-    if mapped in ("content_filter", "refusal", "error"):
-        return "failed"
-    return "completed"
-
-
 def _tool_content(message: BaseMessage) -> str:
     content = getattr(message, "content", "")
     if isinstance(content, str):
@@ -346,106 +143,12 @@ def _tool_outcome_status(message: BaseMessage) -> str:
     return getattr(message, "status", None) or "success"
 
 
-def _with_json_instruction(messages: list[BaseMessage]) -> list[BaseMessage]:
-    instruction = "Return your response in valid JSON format."
-    for index, message in enumerate(messages):
-        if isinstance(message, SystemMessage) and isinstance(message.content, str):
-            updated = message.model_copy(
-                update={"content": f"{message.content}\n{instruction}"}
-            )
-            return [*messages[:index], updated, *messages[index + 1 :]]
-    return [SystemMessage(content=instruction), *messages]
-
-
-def _json_output_bind_kwargs(
-    base_model: Any, provider: str, *, has_tools: bool
-) -> dict[str, Any]:
-    canonical = normalize_provider(provider)
-    if canonical == "openai":
-        uses_responses_api = getattr(base_model, "_use_responses_api", None)
-        payload = {"tools": [{"type": "function"}]} if has_tools else {}
-        if callable(uses_responses_api) and uses_responses_api(payload):
-            return {"response_format": {"type": "json_object"}}
-        # IMPORTANT NOTE: ChatOpenAI routes a top-level response_format through the
-        # SDK's structured-output parser, which rejects non-strict function tools;
-        # pass JSON mode through extra_body on Chat Completions instead.
-        extra_body = dict(getattr(base_model, "extra_body", None) or {})
-        extra_body["response_format"] = {"type": "json_object"}
-        return {"extra_body": extra_body}
-    if canonical == "openrouter":
-        return {"response_format": {"type": "json_object"}}
-    # IMPORTANT NOTE: Gemini rejects response_mime_type=application/json in a
-    # request that also carries function declarations, so tools stay prompt-guided.
-    if canonical == "gemini" and not has_tools:
-        return {"response_mime_type": "application/json"}
-    return {}
-
-
-def _bind_json_output(model, provider: str, *, base_model: Any = None, has_tools: bool = False):
-    kwargs = _json_output_bind_kwargs(
-        base_model or model, provider, has_tools=has_tools
-    )
-    return model.bind(**kwargs) if kwargs else model
-
-
-def _parse_json_schema(request: LLMRequest) -> dict | None:
-    schema = request.json_schema
-    if schema is None:
-        return None
-    if isinstance(schema, str):
-        schema = schema.strip()
-        if not schema:
-            return None
-        try:
-            parsed = json.loads(schema)
-        except Exception as exc:
-            raise HTTPException(
-                status_code=400,
-                detail="The provided json_schema is not valid JSON.",
-            ) from exc
-        schema = parsed
-    if not isinstance(schema, dict) or not schema:
-        return None
-    schema = dict(schema)
-    # IMPORTANT NOTE: LangChain's provider schema converters expect a top-level
-    # title for a JSON-schema dict; the Chat AI graph supplies the same default.
-    schema.setdefault("title", "StructuredResponse")
-    try:
-        validator_for(schema).check_schema(schema)
-    except SchemaError as exc:
-        raise HTTPException(
-            status_code=400,
-            detail="The provided json_schema is not a valid JSON schema.",
-        ) from exc
-    return schema
-
-
-def _build_structured_model(model: Any, provider: str, schema: dict[str, Any]) -> Any:
-    if normalize_provider(provider) == "openai":
-        # IMPORTANT NOTE: ChatOpenAI's strict path converts a JSON schema to a
-        # function schema, which requires root properties and makes optional
-        # properties required. Send the raw schema non-strict, matching the v2
-        # no-tools OpenAI path.
-        return model.with_structured_output(
-            schema={"name": "StructuredResponse", "schema": schema, "strict": False},
-            method="json_schema",
-            strict=False,
-            include_raw=True,
-        )
-    return model.with_structured_output(
-        schema=schema,
-        method="json_schema",
-        strict=True,
-        include_raw=True,
-    )
-
-
 async def run_text_ai_tools(request: LLMRequest, user: User) -> TextAIToolResult:
     """Run one non-streaming Text AI request with its configured automatic tools."""
 
     start = time.perf_counter()
     sanitized = _sanitized_request(request)
-    schema = _parse_json_schema(sanitized)
+    schema = parse_json_schema(sanitized)
 
     registry = ToolRegistry()
     load_platform_tools(registry)
@@ -460,15 +163,15 @@ async def run_text_ai_tools(request: LLMRequest, user: User) -> TextAIToolResult
     )
     messages = await asyncio.to_thread(build_text_ai_messages, sanitized)
     structured_model = (
-        _build_structured_model(model, sanitized.provider, schema)
+        build_structured_model(model, sanitized.provider, schema)
         if schema is not None
         else None
     )
     if schema is None and sanitized.is_json_output:
-        messages = _with_json_instruction(messages)
+        messages = with_json_instruction(messages)
     loop_model = model.bind_tools(tools) if tools else model
     if schema is None and sanitized.is_json_output:
-        loop_model = _bind_json_output(
+        loop_model = bind_json_output(
             loop_model,
             sanitized.provider,
             base_model=model,
@@ -487,7 +190,7 @@ async def run_text_ai_tools(request: LLMRequest, user: User) -> TextAIToolResult
     def add_usage(message: BaseMessage) -> None:
         nonlocal input_tokens, input_cached_tokens, cache_write_tokens
         nonlocal output_tokens, output_reasoning_tokens
-        in_tok, out_tok, cached_tok, cache_write_tok, reasoning_tok = _usage_totals(
+        in_tok, out_tok, cached_tok, cache_write_tok, reasoning_tok = usage_totals(
             message, sanitized.provider
         )
         input_tokens += in_tok
@@ -505,13 +208,13 @@ async def run_text_ai_tools(request: LLMRequest, user: User) -> TextAIToolResult
             for round_index in range(MAX_TEXT_AI_TOOL_ROUNDS):
                 ai_message = await loop_model.ainvoke(messages)
                 add_usage(ai_message)
-                finish_reason = _finish_reason(ai_message)
+                finish_reason = finish_reason_of(ai_message)
                 tool_calls = list(getattr(ai_message, "tool_calls", None) or [])
                 if not tool_calls:
-                    final_text = _message_text(ai_message)
+                    final_text = message_text(ai_message)
                     break
                 if round_index == MAX_TEXT_AI_TOOL_ROUNDS - 1:
-                    final_text = _message_text(ai_message)
+                    final_text = message_text(ai_message)
                     capped_without_answer = not final_text.strip()
                     break
 
@@ -566,14 +269,14 @@ async def run_text_ai_tools(request: LLMRequest, user: User) -> TextAIToolResult
             )
             if isinstance(raw_message, BaseMessage):
                 add_usage(raw_message)
-                finish_reason = _finish_reason(raw_message) or finish_reason
+                finish_reason = finish_reason_of(raw_message) or finish_reason
             parsed = (
                 structured_result.get("parsed")
                 if isinstance(structured_result, dict)
                 else None
             )
             if parsed is None:
-                parsed = extract_json_from_llm_response(_message_text(raw_message))
+                parsed = extract_json_from_llm_response(message_text(raw_message))
             output: Any = parsed
         elif sanitized.is_json_output:
             output = extract_json_from_llm_response(final_text)
@@ -596,7 +299,7 @@ async def run_text_ai_tools(request: LLMRequest, user: User) -> TextAIToolResult
             raise TextAIToolRunError(partial_result, exc) from exc
         raise
 
-    status = _status_for_finish_reason(finish_reason)
+    status = status_for_finish_reason(finish_reason)
     if capped_without_answer and structured_model is None and status == "completed":
         status = "incomplete"
     return TextAIToolResult(
