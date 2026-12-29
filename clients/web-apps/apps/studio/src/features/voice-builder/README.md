@@ -46,9 +46,13 @@ pipeline TTS runs on platform credentials when none is set. Once a provider,
 model, and any required realtime credential are selected, Studio loads the
 languages for that combination from the platform catalog. The voice picker
 stays disabled until a language is selected; picking a language loads only the
-voices offered for it. ElevenLabs loads model languages and account voices
-live for the selected credential; OpenAI, Azure, and Gemini return the server's
-saved provider tables without resolving credentials or calling the provider.
+voices offered for it. ElevenLabs and Gemini list languages or voices live for
+the selected credential; OpenAI and Azure publish no list, so the server keeps
+their tables per model and mode. Every provider needs a usable credential.
+ElevenLabs voices match a language by their label or verified languages, and a
+voice with neither is offered for every language. Gemini's speech voices are
+offered for every language; its library and custom voices need a Gemini 3.8 TTS
+model.
 The "Voice language" field only helps pick a voice: the preview and the call never send it. Speed is
 hidden for Gemini realtime, which ignores it. When no model is enabled for the
 tenant, only the model field's "No … models are enabled" hint shows.
