@@ -9,10 +9,10 @@ import { PlanFrequency } from "../types/plan-type.ee";
 export const useChargeSummary = (
   plan?: SubscriptionPlanDTO | undefined,
   planFrequency?: PlanFrequency,
+  billingCountry?: string,
 ) => {
-  const { billingCountry, topUp, currency } = useUpgradePlanDialogStore(
+  const { topUp, currency } = useUpgradePlanDialogStore(
     useShallow((state) => ({
-      billingCountry: state.billingCountry,
       topUp: state.topUp,
       currency: state.currency,
     })),
