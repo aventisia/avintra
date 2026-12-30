@@ -4,17 +4,37 @@ meta {
   seq: 1
 }
 
-get {
+post {
   url: {{ACCOUNTS_API_BASE_URL}}/top-up
   body: json
-  auth: inherit
+  auth: bearer
+}
+
+auth:bearer {
+  token: {{ACCESS_TOKEN}}
 }
 
 body:json {
   {
+    "type": "TopUp",
     "amount": 1,
     "currency": "INR",
-    "credits": 500,
-    "includeTax": true
+    "credits": 1000,
+    "includeTax": false
   }
+}
+
+tests {
+  test("responds with 200", function() {
+    expect(res.getStatus()).to.equal(200);
+  });
+
+  test("charges the server price instead of the amount sent", function() {
+    expect([180, 212.4]).to.include(res.getBody().data.amount);
+  });
+}
+
+docs {
+  > Needs Razorpay test keys and an active, unexpired subscription. 1,000 credits cost INR 180, or
+  > INR 212.40 with tax for a tenant in India. The unpaid order is failed by the cleanup job after 24h.
 }

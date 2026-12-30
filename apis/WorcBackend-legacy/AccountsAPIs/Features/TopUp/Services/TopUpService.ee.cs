@@ -289,6 +289,19 @@ namespace AccountsAPIs.Services
 
             razorpayOrderRequestDto.SubscriptionId = null;
 
+            // IMPORTANT NOTE: the client's amount is never charged; credits are priced on the server.
+            if (!TopUpHelpers.TryCalculateAmount(
+                    razorpayOrderRequestDto.Credits,
+                    razorpayOrderRequestDto.Currency,
+                    tenant.Country == CountriesEnum.India,
+                    out var amount))
+            {
+                serviceResponse.Message = "Credits must be a multiple of 500, paid in USD, INR, EUR, or GBP.";
+                return serviceResponse;
+            }
+
+            razorpayOrderRequestDto.Amount = amount;
+
             // Prepare the order request using the provided top-up details
             var orderRequest = new OrderRequestDto
             {
