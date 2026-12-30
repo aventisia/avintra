@@ -100,7 +100,7 @@ export const StudioViewSwitch = () => {
   const agentViews = isAutomationAgent
     ? [
         { label: "Build", path: BUILD_PATH, isActive: !isAgentHistory && !isExecutionLog },
-        { label: "Conversations", path: EXECUTION_LOG_PATH, isActive: isExecutionLog },
+        { label: "Runs", path: EXECUTION_LOG_PATH, isActive: isExecutionLog },
       ]
     : [
         { label: "Build", path: BUILD_PATH, isActive: !isAgentHistory && !isAgentConversations },
