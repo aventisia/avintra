@@ -26,6 +26,7 @@ import { useCreateVaultCredential } from "../../hooks/useCreateVaultCredential.h
 import { useDynamicConfigPanelStore } from "../../stores/dcp-store";
 import {
   getVaultCredentialBrandIcon,
+  isApplicationAccessField,
   resolveVaultCredentialType,
 } from "../../utils/vault-credential.util";
 
@@ -71,10 +72,11 @@ const VaultCredentialSelectField = ({
   const [isLoading, setLoading] = useState<boolean>(true);
   const requestIdRef = useRef(0);
 
-  const credentialType = resolveVaultCredentialType(
-    name.includes("credential_name") ? modelProvider : name.replace("__CredentialName__", ""),
-    nodeName,
-  );
+  const fieldProvider = name.includes("credential_name")
+    ? modelProvider
+    : name.replace("__CredentialName__", "");
+  const credentialType = resolveVaultCredentialType(fieldProvider, nodeName);
+  const applicationAccess = isApplicationAccessField(fieldProvider);
 
   const flowId = useCurrentFlowStore((state) => state.currentFlow.id);
 
@@ -91,7 +93,7 @@ const VaultCredentialSelectField = ({
     const requestId = ++requestIdRef.current;
     setLoading(true);
 
-    getVaultCredentialSelectOptions(credentialType, flowId)
+    getVaultCredentialSelectOptions(credentialType, flowId, applicationAccess)
       .then((data) => {
         if (requestId !== requestIdRef.current) return;
         setSelectOptions(data?.data ?? []);
@@ -103,7 +105,7 @@ const VaultCredentialSelectField = ({
         setSelectOptions([]);
         setLoading(false);
       });
-  }, [credentialType, disabled, flowId]);
+  }, [applicationAccess, credentialType, disabled, flowId]);
 
   useEffect(() => {
     loadOptions();
@@ -145,7 +147,9 @@ const VaultCredentialSelectField = ({
                 options={selectOptions}
                 onCreate={() => {
                   if (isDisabled) return;
-                  createVaultCredential(credentialType);
+                  createVaultCredential(
+                    applicationAccess ? "Microsoft365Application" : credentialType,
+                  );
                 }}
                 onRefresh={loadOptions}
                 isLoading={isLoading}

@@ -12,7 +12,7 @@ public interface IVaultCredentialService
     Task<ServiceResponse<TrueFalseResultDto>> IsVaultCredentialNameAvailableAsync(CheckAvailabilityDto checkAvailabilityDto);
 
     /// <summary>Retrieves vault credentials as selectable options, limited to those the given agent may use.</summary>
-    Task<ServiceResponse<IEnumerable<SelectOption>>> GetSelectableVaultCredentialOptionsAsync(VaultCredentialTypesEnum? type, Guid? flowId = null);
+    Task<ServiceResponse<IEnumerable<SelectOption>>> GetSelectableVaultCredentialOptionsAsync(VaultCredentialTypesEnum? type, Guid? flowId = null, bool applicationAccess = false);
 
     /// <summary>Retrieves a vault credential by its ID.</summary>
     Task<ServiceResponse<VaultCredentialDto>> GetVaultCredentialByIdAsync(Guid vaultCredentialId);
@@ -85,8 +85,8 @@ public interface IVaultCredentialService
     /// <summary>Retrieves the Corsair OAuth connection status for a vault credential.</summary>
     Task<ServiceResponse<CorsairConnectionStatus>> GetOAuthConnectionStatusAsync(Guid vaultCredentialId);
 
-    /// <summary>Tests a Corsair vault credential connection.</summary>
-    Task<ServiceResponse<CorsairCredentialTestResult>> TestCorsairCredentialAsync(Guid vaultCredentialId);
+    /// <summary>Tests a vault credential connection.</summary>
+    Task<ServiceResponse<CorsairCredentialTestResult>> TestCredentialConnectionAsync(Guid vaultCredentialId);
 
     /// <summary>Mirrors a stored vault credential to the Corsair sidecar.</summary>
     /// <param name="vaultCredentialId">The ID of the credential to mirror.</param>

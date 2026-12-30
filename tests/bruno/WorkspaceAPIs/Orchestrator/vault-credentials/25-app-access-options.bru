@@ -1,0 +1,24 @@
+meta {
+  name: Application access options
+  type: http
+  seq: 25
+}
+
+get {
+  url: {{WORKSPACE_API_BASE_URL}}/vault-credential/option-to-select?type=Outlook&applicationAccess=true
+  body: none
+  auth: bearer
+}
+
+auth:bearer {
+  token: {{ACCESS_TOKEN}}
+}
+
+tests {
+  test("lists the new type and older credentials with a tenant ID only", function() {
+    const names = res.getBody().data.map((option) => option.value);
+    expect(names).to.include(bru.getVar("appAccessName"));
+    expect(names).to.include(bru.getVar("olderOutlookName"));
+    expect(names).to.not.include(bru.getVar("tenantlessOutlookName"));
+  });
+}

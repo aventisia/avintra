@@ -24,6 +24,7 @@ const curatedNameByEnumValue: Record<string, string> = {
   [VaultCredentialAppsEnum.Bedrock]: "bedrock_aws_access_key",
   [VaultCredentialAppsEnum.Mistral]: "mistral_api_key",
   [VaultCredentialAppsEnum.Excel]: "excel_credentials",
+  [VaultCredentialAppsEnum.Microsoft365Application]: "microsoft365_application",
 
   // --- Individual LiteLLM provider types (generated) ---
   [VaultCredentialAppsEnum.A2a]: "a2a_credentials",

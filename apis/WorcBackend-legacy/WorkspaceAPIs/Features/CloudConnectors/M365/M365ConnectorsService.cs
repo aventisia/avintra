@@ -70,20 +70,21 @@ public class M365ConnectorsService : IM365ConnectorsService
                 return (null, CredentialResolution.ToLogMessage(CredentialResolutionReason.Unavailable, credentialName));
             }
 
-            // Step 5: A rejected client secret comes back as 401/403 with the AAD error text
+            // Step 5: A rejected client secret or tenant id comes back as 400/401/403 with the AAD error text
             var tokenResponse = jsonDocument.RootElement;
             if (tokenResponse.TryGetProperty("statusCode", out var statusElement) &&
                 statusElement.TryGetInt32(out var statusCode) &&
-                statusCode is 401 or 403)
+                statusCode is 400 or 401 or 403)
             {
                 _logger.LogWarning("The token endpoint rejected M365 credential {CredentialName} with status {Status}.", CloudConnectorLogRedactor.SanitizeForLog(credentialName), statusCode);
                 var reason = tokenResponse.TryGetProperty("error", out var errorElement)
                     ? errorElement.ValueKind == JsonValueKind.String ? errorElement.GetString() : errorElement.ToString()
                     : null;
+                var aadError = Regex.Match(reason ?? string.Empty, @"AADSTS\d+.*?(?= Trace ID|[\r\n]|$)");
                 return (null, CredentialResolution.ToLogMessage(
                     CredentialResolutionReason.RejectedUpstream,
                     credentialName,
-                    CloudConnectorLogRedactor.RedactProviderReason(reason, clientSecret)));
+                    CloudConnectorLogRedactor.RedactProviderReason(aadError.Success ? aadError.Value.TrimEnd('.') : reason, clientSecret)));
             }
 
             // Step 6: Extract access token

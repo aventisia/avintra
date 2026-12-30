@@ -16,6 +16,7 @@ public class VaultCredentialService : IVaultCredentialService
     private readonly IResourceFlowAccessService _resourceFlowAccessService;
     private readonly ICurrentTenantService _currentTenantService;
     private readonly IUserManagementGuardService _userManagementGuardService;
+    private readonly IM365ConnectorsService _m365ConnectorsService;
     private const string TenantCredentialTypeNotAllowedMessage = "Tenant-level credentials support AI model provider types only.";
     private const string UserScopeCredentialNameIndex = "IX_vault_Credentials_TenantId_CreatedByUserId_Name_UserScope";
     private const string TenantOAuthAppIndex = "IX_vault_Credentials_TenantId_Type_TenantOAuthApp";
@@ -31,7 +32,8 @@ public class VaultCredentialService : IVaultCredentialService
         IUserManagementGuardService userManagementGuardService,
         ICorsairSidecarService corsairSidecarService,
         EnvironmentConfig environmentConfig,
-        CorsairConfigRepository corsairConfigRepository
+        CorsairConfigRepository corsairConfigRepository,
+        IM365ConnectorsService m365ConnectorsService
     )
     {
         _unitOfWork = unitOfWork;
@@ -40,6 +42,7 @@ public class VaultCredentialService : IVaultCredentialService
         _corsairSidecarService = corsairSidecarService;
         _environmentConfig = environmentConfig;
         _corsairConfigRepository = corsairConfigRepository;
+        _m365ConnectorsService = m365ConnectorsService;
 
         _userId = Guid.Parse(httpContextAccessor.HttpContext?.User?.FindFirstValue("uid") ?? Guid.Empty.ToString());
         _resourceUserAccessService = resourceUserAccessService;
@@ -189,7 +192,7 @@ public class VaultCredentialService : IVaultCredentialService
         return serviceResponse;
     }
 
-    public async Task<ServiceResponse<IEnumerable<SelectOption>>> GetSelectableVaultCredentialOptionsAsync(VaultCredentialTypesEnum? type, Guid? flowId = null)
+    public async Task<ServiceResponse<IEnumerable<SelectOption>>> GetSelectableVaultCredentialOptionsAsync(VaultCredentialTypesEnum? type, Guid? flowId = null, bool applicationAccess = false)
     {
         var serviceResponse = new ServiceResponse<IEnumerable<SelectOption>>
         {
@@ -213,14 +216,17 @@ public class VaultCredentialService : IVaultCredentialService
             var limitToAgent = flowId.HasValue;
             var assignedSecretIds = await _resourceFlowAccessService.GetAssignedResourceIdsForFlowAsync(ResourceTypeEnum.VaultCredential, flowId);
 
-            var accessibleSecrets = await _unitOfWork.VaultCredentialRepo
+            var secretsQuery = _unitOfWork.VaultCredentialRepo
                 .GetByConditionAsync(w =>
                     w.EnvType == _currentTenantService.CurrentEnvType &&
-                    (!type.HasValue || w.Type == type) &&
+                    (!type.HasValue || w.Type == type || (applicationAccess && w.Type == VaultCredentialTypesEnum.Microsoft365Application)) &&
                     (w.IsTenantWideAccess || w.CreatedByUserId == _userId || accessibleSecretIds.Contains(w.Id)) &&
                     (!limitToAgent || !w.IsResourceAccessRestricted || assignedSecretIds.Contains(w.Id))
-                )
-                .ToListAsync();
+                );
+
+            var accessibleSecrets = applicationAccess
+                ? (await secretsQuery.Include(w => w.EncryptedKeyValues).ToListAsync()).Where(HasDirectoryTenantId).ToList()
+                : await secretsQuery.ToListAsync();
 
             serviceResponse.Data = accessibleSecrets.Adapt<IEnumerable<SelectOption>>();
             serviceResponse.StatusCode = 200;
@@ -760,7 +766,7 @@ public class VaultCredentialService : IVaultCredentialService
                 }
 
                 var keysToDelete = existingKeyValues?
-                    .Where(e => e != null && !incomingKeys.ContainsKey(e.Name))
+                    .Where(e => e != null && !incomingKeys.ContainsKey(e.Name) && !IsTenantIdField(e.Name))
                     .ToList() ?? new List<EncryptedKeyValue>();
 
                 if (keysToDelete.Any())
@@ -1961,7 +1967,7 @@ public class VaultCredentialService : IVaultCredentialService
         return UpdateObjectProperties(data, decryptedMap);
     }
 
-    public async Task<ServiceResponse<CorsairCredentialTestResult>> TestCorsairCredentialAsync(Guid vaultCredentialId)
+    public async Task<ServiceResponse<CorsairCredentialTestResult>> TestCredentialConnectionAsync(Guid vaultCredentialId)
     {
         var serviceResponse = new ServiceResponse<CorsairCredentialTestResult>
         {
@@ -1975,6 +1981,25 @@ public class VaultCredentialService : IVaultCredentialService
         if (vaultCredential == null)
         {
             serviceResponse.Message = "Credential not found.";
+            return serviceResponse;
+        }
+
+        if (vaultCredential.Type == VaultCredentialTypesEnum.Microsoft365Application)
+        {
+            if (vaultCredential.EnvType != _currentTenantService.CurrentEnvType)
+            {
+                serviceResponse.Message = "Credential not found.";
+                return serviceResponse;
+            }
+
+            var (accessToken, failure) = await _m365ConnectorsService.TryGetM365AccessTokenAsync(vaultCredential.Name);
+            serviceResponse.Data = new CorsairCredentialTestResult
+            {
+                Status = accessToken is null ? "Failed" : "Connected",
+                Reason = failure
+            };
+            serviceResponse.StatusCode = 200;
+            serviceResponse.Message = "Connection test completed.";
             return serviceResponse;
         }
 
@@ -2173,6 +2198,9 @@ public class VaultCredentialService : IVaultCredentialService
 
         switch (type)
         {
+            case VaultCredentialTypesEnum.Microsoft365Application:
+                return ValidateMicrosoftApplicationData(rawJson, jsonOptions);
+
             case VaultCredentialTypesEnum.OpenAI:
                 {
                     var openAiCredentials = System.Text.Json.JsonSerializer.Deserialize<OpenAICredentialsDto>(rawJson, jsonOptions);
@@ -4814,6 +4842,15 @@ public class VaultCredentialService : IVaultCredentialService
         return validationResult;
     }
 
+    // IMPORTANT NOTE: older M365 and SharePoint saves encrypted the tenant id and left it blank in Data.
+    private static bool HasDirectoryTenantId(VaultCredential credential) =>
+        (credential.EncryptedKeyValues?.Any(secret => IsTenantIdField(secret.Name)) ?? false) ||
+        (JsonNode.Parse(credential.Data) is JsonObject fields &&
+            fields.Any(field => IsTenantIdField(field.Key) && !string.IsNullOrWhiteSpace(field.Value?.ToString())));
+
+    private static bool IsTenantIdField(string name) =>
+        string.Equals(name, "AzureTenantId", StringComparison.OrdinalIgnoreCase);
+
     private static bool IsMicrosoftOAuthCredentialType(VaultCredentialTypesEnum type) =>
         type is VaultCredentialTypesEnum.Outlook
             or VaultCredentialTypesEnum.Teams
@@ -4839,6 +4876,27 @@ public class VaultCredentialService : IVaultCredentialService
         credentials.ClientSecret = string.Empty;
         validationResult.SanitizedDataJson = System.Text.Json.JsonSerializer.Serialize(credentials, jsonOptions);
         return validationResult;
+    }
+
+    private VaultCredentialValidationResult ValidateMicrosoftApplicationData(string rawJson, JsonSerializerOptions jsonOptions)
+    {
+        var credentials = System.Text.Json.JsonSerializer.Deserialize<M365CredentialsDto>(rawJson, jsonOptions);
+        var tenantId = credentials?.AzureTenantId?.Trim();
+        if (credentials is null ||
+            string.IsNullOrWhiteSpace(credentials.ClientId) ||
+            string.IsNullOrWhiteSpace(credentials.ClientSecret) ||
+            Uri.CheckHostName(tenantId) == UriHostNameType.Unknown)
+        {
+            return new VaultCredentialValidationResult
+            {
+                Remark = "Client ID, client secret and a valid directory (tenant) ID are required."
+            };
+        }
+
+        credentials.AzureTenantId = tenantId!;
+        credentials.ClientId = credentials.ClientId.Trim();
+        credentials.ClientSecret = credentials.ClientSecret.Trim();
+        return ValidateMicrosoftOAuthData(System.Text.Json.JsonSerializer.Serialize(credentials, jsonOptions), jsonOptions);
     }
 
     private VaultCredentialValidationResult ValidateGeneratedCorsairData(string rawJson, JsonSerializerOptions jsonOptions)
