@@ -1,0 +1,25 @@
+meta {
+  name: Assign machine to agent
+  type: http
+  seq: 6
+}
+
+post {
+  url: {{WORKSPACE_API_BASE_URL}}/agent/{{JOB_VERSION_FLOW_VERSION_ID}}/assign-machines
+  body: json
+  auth: bearer
+}
+
+auth:bearer {
+  token: {{JOB_VERSION_TOKEN}}
+}
+
+body:json {
+  ["{{JOB_VERSION_MACHINE_ID}}"]
+}
+
+tests {
+  test("machine is assigned", function() {
+    expect(res.getStatus()).to.equal(200);
+  });
+}

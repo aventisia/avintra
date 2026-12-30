@@ -1,0 +1,33 @@
+meta {
+  name: Send hub handshake
+  type: http
+  seq: 9
+}
+
+post {
+  url: {{WORKSPACE_API_BASE_URL}}/orchestrator-hub?id={{JOB_VERSION_HUB_ID}}&osId=bruno-job-version-machine&username=bruno.job.version
+  body: text
+  auth: bearer
+}
+
+auth:bearer {
+  token: {{JOB_VERSION_MACHINE_JWT}}
+}
+
+headers {
+  Content-Type: text/plain
+}
+
+body:text {
+  message
+}
+
+script:pre-request {
+  req.setBody('{"protocol":"json","version":1}\u001e');
+}
+
+tests {
+  test("handshake is accepted", function() {
+    expect(res.getStatus()).to.equal(200);
+  });
+}

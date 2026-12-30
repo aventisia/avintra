@@ -1,0 +1,41 @@
+meta {
+  name: Login as MY user
+  type: http
+  seq: 0
+}
+
+post {
+  url: {{ACCOUNTS_API_BASE_URL}}/auth/login
+  body: json
+  auth: none
+}
+
+body:json {
+  {
+    "email": "{{MY_EMAIL}}",
+    "pwd": "{{MY_PWD}}"
+  }
+}
+
+script:post-response {
+  const token = res.getBody()?.data?.accessToken;
+  if (res.getStatus() == 200 && token) {
+    bru.setGlobalEnvVar("JOB_VERSION_TOKEN", token);
+    const payload = JSON.parse(Buffer.from(token.split(".")[1], "base64").toString("utf8"));
+    bru.setGlobalEnvVar("JOB_VERSION_USER_ID", payload.uid);
+  }
+}
+
+tests {
+  test("login succeeds", function() {
+    expect(res.getStatus()).to.equal(200);
+  });
+}
+
+docs {
+  > A job records the runner version when it starts. This folder stands in for the runner over
+  > SignalR long polling, so run it in order and in one go: the server drops the connection after
+  > a few idle seconds.
+  >
+  > Needs `MY_EMAIL`/`MY_PWD` for a user with the OM and TD roles.
+}

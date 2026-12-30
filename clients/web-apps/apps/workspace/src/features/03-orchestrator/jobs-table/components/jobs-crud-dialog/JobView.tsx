@@ -45,6 +45,7 @@ import { getFlowTypeLabel } from "@/features/01-build/flows-table/utils/flow-typ
 
 import { getJob } from "../../apis/jobs-table-apis";
 import type { JobRecordDto } from "../../dtos/job-record-dto";
+import { formatExecutionLocation } from "../../utils/format-execution-location.util";
 import { formatSecondsToCompactDuration } from "../../utils/format-time-utils";
 
 const getTimeline = (job: JobRecordDto) => {
@@ -174,7 +175,11 @@ export const JobView = ({ rowId }: JobViewProps) => {
             label="Credits consumed"
             value={job.creditsConsumed?.toLocaleString(undefined, { maximumFractionDigits: 2 })}
           />
-          <RecordFact Icon={MapPinIcon} label="Execution location" value={job.executionLocation} />
+          <RecordFact
+            Icon={MapPinIcon}
+            label="Execution location"
+            value={formatExecutionLocation(job)}
+          />
           <RecordFact Icon={ArrowsClockwiseIcon} label="Retries" value={String(job.retryCount)} />
           <RecordFact
             Icon={UserCircleIcon}

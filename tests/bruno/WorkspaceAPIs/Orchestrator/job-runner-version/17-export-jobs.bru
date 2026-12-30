@@ -1,0 +1,31 @@
+meta {
+  name: Export jobs by execution location
+  type: http
+  seq: 17
+}
+
+post {
+  url: {{WORKSPACE_API_BASE_URL}}/job/export
+  body: json
+  auth: bearer
+}
+
+auth:bearer {
+  token: {{JOB_VERSION_TOKEN}}
+}
+
+body:json {
+  {
+    "executionLocations": ["{{JOB_VERSION_MACHINE_NAME}}"]
+  }
+}
+
+tests {
+  test("export filtered by machine name includes the job and its runner version", function() {
+    expect(res.getStatus()).to.equal(200);
+    const csv = String(res.getBody());
+    expect(csv).to.include("Runner Version");
+    expect(csv).to.include(bru.getGlobalEnvVar("JOB_VERSION_JOB_ID"));
+    expect(csv).to.include("0.2.36");
+  });
+}

@@ -85,6 +85,8 @@ try {
     $publishProcess = Start-Process -FilePath "dotnet" -ArgumentList @(
         "publish", $Csproj,
         "-c", "Release",
+        "-p:Version=$Version",
+        "-p:InformationalVersion=$Version",
         "-r", $Runtime,
         "--self-contained", "true",
         "-o", $PublishDir

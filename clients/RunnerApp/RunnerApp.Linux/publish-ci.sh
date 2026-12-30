@@ -90,6 +90,8 @@ trap 'rm -rf "$PUBLISH_DIR"' EXIT
 
 dotnet publish "$CSPROJ" \
   -c Release \
+  -p:Version="$VERSION" \
+  -p:InformationalVersion="$VERSION" \
   -r "$RUNTIME" \
   --self-contained false \
   -p:PublishSingleFile=true \

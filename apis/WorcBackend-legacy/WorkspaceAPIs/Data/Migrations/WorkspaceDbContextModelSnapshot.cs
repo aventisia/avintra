@@ -1347,6 +1347,10 @@ namespace WorkspaceAPIs.Data.Migrations
                     b.Property<int>("RetryCount")
                         .HasColumnType("integer");
 
+                    b.Property<string>("RunnerVersion")
+                        .HasMaxLength(64)
+                        .HasColumnType("character varying(64)");
+
                     b.Property<Guid>("SourceJobId")
                         .HasColumnType("uuid");
 

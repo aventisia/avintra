@@ -11,6 +11,7 @@ import { getRowActionsColumn } from "@/utils/get-row-actions-column.util";
 import {
   JobRowActions,
   JobsTableRowDto,
+  formatExecutionLocation,
   formatSecondsToCompactDuration,
   getColumnName,
   statusVariant,
@@ -185,7 +186,8 @@ export const jobsTableColumns: ColumnDef<JobsTableRowDto>[] = [
   },
 
   {
-    accessorKey: "executionLocation",
+    id: "executionLocation",
+    accessorFn: formatExecutionLocation,
     meta: { label: getColumnName("executionLocation") },
     header: renderHeader("executionLocation"),
     cell: ({ row }) => (

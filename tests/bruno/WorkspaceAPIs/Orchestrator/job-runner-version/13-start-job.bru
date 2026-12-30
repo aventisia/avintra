@@ -1,0 +1,23 @@
+meta {
+  name: Start job
+  type: http
+  seq: 13
+}
+
+post {
+  url: {{WORKSPACE_API_BASE_URL}}/execution/job/{{JOB_VERSION_JOB_ID}}/start
+  body: none
+  auth: bearer
+}
+
+auth:bearer {
+  token: {{JOB_VERSION_MACHINE_JWT}}
+}
+
+tests {
+  test("start records the runner version", function() {
+    expect(res.getStatus()).to.equal(200);
+    expect(res.getBody().data.runnerVersion).to.equal("0.2.36");
+    expect(res.getBody().data.executionLocation).to.equal(bru.getGlobalEnvVar("JOB_VERSION_MACHINE_NAME"));
+  });
+}

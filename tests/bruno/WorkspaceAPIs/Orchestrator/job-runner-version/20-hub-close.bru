@@ -1,0 +1,21 @@
+meta {
+  name: Close hub connection
+  type: http
+  seq: 20
+}
+
+delete {
+  url: {{WORKSPACE_API_BASE_URL}}/orchestrator-hub?id={{JOB_VERSION_HUB_ID}}&osId=bruno-job-version-machine&username=bruno.job.version
+  body: none
+  auth: bearer
+}
+
+auth:bearer {
+  token: {{JOB_VERSION_MACHINE_JWT}}
+}
+
+tests {
+  test("connection is closed", function() {
+    expect(res.getStatus()).to.equal(202);
+  });
+}

@@ -1,0 +1,33 @@
+meta {
+  name: Check in with a newer runner
+  type: http
+  seq: 14
+}
+
+post {
+  url: {{WORKSPACE_API_BASE_URL}}/machine-auth/validate
+  body: json
+  auth: bearer
+}
+
+auth:bearer {
+  token: {{JOB_VERSION_MACHINE_JWT}}
+}
+
+body:json {
+  {
+    "operatingSystem": "Windows",
+    "osID": "bruno-job-version-machine",
+    "hostname": "bruno-job-version-host",
+    "username": "bruno.job.version",
+    "serviceAccountUsername": "bruno.job.version",
+    "linkedUserAccountId": "{{JOB_VERSION_USER_ID}}",
+    "runnerVersion": "0.2.37"
+  }
+}
+
+tests {
+  test("newer version is accepted", function() {
+    expect(res.getStatus()).to.equal(200);
+  });
+}

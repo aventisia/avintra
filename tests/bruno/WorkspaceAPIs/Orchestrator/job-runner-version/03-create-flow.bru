@@ -1,0 +1,36 @@
+meta {
+  name: Create agent
+  type: http
+  seq: 3
+}
+
+post {
+  url: {{WORKSPACE_API_BASE_URL}}/flow
+  body: json
+  auth: bearer
+}
+
+auth:bearer {
+  token: {{JOB_VERSION_TOKEN}}
+}
+
+body:json {
+  {
+    "type": "Agent",
+    "name": "Job runner version fixture {{$randomInt}} {{$timestamp}}",
+    "description": "Created to verify the runner version recorded on a job."
+  }
+}
+
+script:post-response {
+  if (res.getStatus() == 200) {
+    bru.setGlobalEnvVar("JOB_VERSION_FLOW_ID", res.getBody().data.id);
+    bru.setGlobalEnvVar("JOB_VERSION_FLOW_NAME", res.getBody().data.name);
+  }
+}
+
+tests {
+  test("agent is created", function() {
+    expect(res.getStatus()).to.equal(200);
+  });
+}

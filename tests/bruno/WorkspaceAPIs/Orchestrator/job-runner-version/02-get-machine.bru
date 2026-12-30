@@ -1,0 +1,27 @@
+meta {
+  name: Get machine name
+  type: http
+  seq: 2
+}
+
+get {
+  url: {{WORKSPACE_API_BASE_URL}}/machine/{{JOB_VERSION_MACHINE_ID}}
+  body: none
+  auth: bearer
+}
+
+auth:bearer {
+  token: {{JOB_VERSION_TOKEN}}
+}
+
+script:post-response {
+  if (res.getStatus() == 200) {
+    bru.setGlobalEnvVar("JOB_VERSION_MACHINE_NAME", res.getBody().data.name);
+  }
+}
+
+tests {
+  test("machine is returned", function() {
+    expect(res.getStatus()).to.equal(200);
+  });
+}

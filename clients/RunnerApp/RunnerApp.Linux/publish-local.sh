@@ -84,6 +84,8 @@ echo "Publishing RunnerApp ($RUNTIME, self-contained) v$VERSION ..."
 
 dotnet publish "$CSPROJ" \
   -c Release \
+  -p:Version="$VERSION" \
+  -p:InformationalVersion="$VERSION" \
   -r "$RUNTIME" \
   --self-contained true \
   -p:PublishSingleFile=true \

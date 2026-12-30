@@ -75,7 +75,6 @@ public class JobsExecutorService : IJobsExecutorService
             }
 
             var isDesktopAppOrigin = JobsAssignmentHelpers.IsDesktopAppLocation(jobDetails.ExecutedOn);
-            string? executionMachineName;
 
             if (!isDesktopAppOrigin && (jobDetails.MachineId == null || jobDetails.MachineId == Guid.Empty))
             {
@@ -103,32 +102,18 @@ public class JobsExecutorService : IJobsExecutorService
                     return;
                 }
 
-                executionMachineName = targetMachine.ClientName ?? targetMachine.ClientId.ToString();
                 jobDetails.MachineId = targetMachine.ClientId;
-                jobDetails.ExecutedOn = await BuildMachineExecutionLocationAsync(targetMachine.ClientId, executionMachineName, jobDetails.TenantId);
+                jobDetails.ExecutedOn = targetMachine.ClientName ?? targetMachine.ClientId.ToString();
 
-                _logger.LogInformation("Job {JobId} assigned to machine {MachineName}.", jobDetails.Id, executionMachineName);
+                _logger.LogInformation("Job {JobId} assigned to machine {MachineName}.", jobDetails.Id, jobDetails.ExecutedOn);
             }
             else if (!isDesktopAppOrigin)
             {
                 var boundMachine = await _clientStatusStore.GetClientByIdAsync(jobDetails.MachineId!.Value);
                 if (boundMachine?.ClientName is string boundMachineName && !string.IsNullOrWhiteSpace(boundMachineName))
-                {
-                    executionMachineName = boundMachineName;
-                    var existingMachineName = JobsTableHelpers.GetMachineNameFromExecutionLocation(jobDetails.ExecutedOn);
-                    if (!JobsTableHelpers.HasMachineExecutionLocationVersion(jobDetails.ExecutedOn)
-                        || !string.Equals(existingMachineName, boundMachineName, StringComparison.OrdinalIgnoreCase))
-                        jobDetails.ExecutedOn = await BuildMachineExecutionLocationAsync(jobDetails.MachineId.Value, boundMachineName, jobDetails.TenantId);
-                }
+                    jobDetails.ExecutedOn = boundMachineName;
                 else
-                {
-                    executionMachineName = JobsTableHelpers.GetMachineNameFromExecutionLocation(jobDetails.ExecutedOn) ?? jobDetails.MachineId.Value.ToString();
                     _logger.LogInformation("Job {JobId} is bound to machine {MachineId}.", jobDetails.Id, jobDetails.MachineId);
-                }
-            }
-            else
-            {
-                executionMachineName = jobDetails.ExecutedOn;
             }
 
             // Create an ExecutionCommandDto to trigger the job execution
@@ -137,7 +122,7 @@ public class JobsExecutorService : IJobsExecutorService
                 JobId = jobDetails.Id,
                 Command = ExecutionCommandTypesEnum.Initiate,
                 AgentId = jobDetails.FlowVersionId,
-                MachineName = executionMachineName,
+                MachineName = jobDetails.ExecutedOn,
                 TenantId = jobDetails.TenantId
             };
 
@@ -316,13 +301,8 @@ public class JobsExecutorService : IJobsExecutorService
                         .OrderBy(o => o.CreatedOn)
                         .FirstOrDefaultAsync();
 
-                    var chainedMachineName = machineName ?? clientDataStore.ClientName ?? machineClientId.ToString();
-                    var chainedClaimed = false;
-                    if (chainedJob != null)
-                    {
-                        var chainedExecutionLocation = await BuildMachineExecutionLocationAsync(machineClientId, chainedMachineName, executionCommandDto.TenantId);
-                        chainedClaimed = await ClaimJobForMachineAsync(chainedJob.Id, machineClientId, chainedExecutionLocation) == 1;
-                    }
+                    var chainedClaimed = chainedJob != null
+                        && await ClaimJobForMachineAsync(chainedJob.Id, machineClientId, machineName) == 1;
 
                     // If a job is found and this dispatch wins the claim, bind it to the machine and update status
                     if (chainedClaimed)
@@ -339,7 +319,7 @@ public class JobsExecutorService : IJobsExecutorService
                             JobId = chainedJob!.Id,
                             Command = ExecutionCommandTypesEnum.Initiate,
                             AgentId = chainedJob!.FlowVersionId,
-                            MachineName = chainedMachineName,
+                            MachineName = machineName,
                             TenantId = executionCommandDto.TenantId
                         };
 
@@ -457,11 +437,10 @@ public class JobsExecutorService : IJobsExecutorService
 
                     var machineId = targetMachine.ClientId;
                     var machineName = targetMachine.ClientName ?? machineId.ToString();
-                    var executionLocation = await BuildMachineExecutionLocationAsync(machineId, machineName, tenantId);
 
                     // IMPORTANT NOTE: claim the job before reserving the marker or sending anything. Exactly one
                     // dispatcher observes one affected row; every other dispatcher must leave the job alone.
-                    if (await ClaimJobForMachineAsync(job.Id, machineId, executionLocation) != 1)
+                    if (await ClaimJobForMachineAsync(job.Id, machineId, machineName) != 1)
                     {
                         _logger.LogWarning("Scheduled job {JobId} was already claimed by another dispatcher; skipping.", job.Id);
                         continue;
@@ -501,25 +480,14 @@ public class JobsExecutorService : IJobsExecutorService
         }
     }
 
-    private async Task<string> BuildMachineExecutionLocationAsync(Guid machineId, string machineName, Guid tenantId)
-    {
-        var machine = await _workspaceInternalDbContext.Machine
-            .AsNoTracking()
-            .Where(machine => machine.Id == machineId && machine.TenantId == tenantId)
-            .Select(machine => new { machine.Name, machine.RunnerVersion })
-            .FirstOrDefaultAsync();
-
-        return JobsTableHelpers.BuildMachineExecutionLocation(machine?.Name ?? machineName, machine?.RunnerVersion);
-    }
-
-    private Task<int> ClaimJobForMachineAsync(Guid jobId, Guid machineId, string? executionLocation)
+    private Task<int> ClaimJobForMachineAsync(Guid jobId, Guid machineId, string? machineName)
         => _workspaceInternalDbContext.Jobs
             .Where(w => w.Id == jobId
                 && w.Status == JobStatusEnum.Created
                 && (w.MachineId == null || w.MachineId == Guid.Empty || w.MachineId == machineId))
             .ExecuteUpdateAsync(setters => setters
                 .SetProperty(w => w.MachineId, machineId)
-                .SetProperty(w => w.ExecutedOn, executionLocation)
+                .SetProperty(w => w.ExecutedOn, machineName)
                 .SetProperty(w => w.ClaimedOn, DateTimeOffset.UtcNow));
 
     private Task<int> UnassignJobHeldByMachineAsync(Guid jobId, Guid machineId)
@@ -546,7 +514,7 @@ public class JobsExecutorService : IJobsExecutorService
                 .SetProperty(w => w.Remark, CreditGateService.InsufficientCreditsRemark));
     }
 
-    private Task<int> PersistManualAssignmentAsync(Guid jobId, Guid? machineId, string? executionLocation)
+    private Task<int> PersistManualAssignmentAsync(Guid jobId, Guid? machineId, string? executedOn)
     {
         if (PendingJobClaimHelpers.IsUnassignedMachineId(machineId))
         {
@@ -554,7 +522,7 @@ public class JobsExecutorService : IJobsExecutorService
                 .Where(w => w.Id == jobId
                     && w.Status == JobStatusEnum.Created)
                 .ExecuteUpdateAsync(setters => setters
-                    .SetProperty(w => w.ExecutedOn, executionLocation));
+                    .SetProperty(w => w.ExecutedOn, executedOn));
         }
 
         return _workspaceInternalDbContext.Jobs
@@ -563,7 +531,7 @@ public class JobsExecutorService : IJobsExecutorService
                 && (w.MachineId == null || w.MachineId == Guid.Empty || w.MachineId == machineId))
             .ExecuteUpdateAsync(setters => setters
                 .SetProperty(w => w.MachineId, machineId)
-                .SetProperty(w => w.ExecutedOn, executionLocation)
+                .SetProperty(w => w.ExecutedOn, executedOn)
                 .SetProperty(w => w.ClaimedOn, DateTimeOffset.UtcNow));
     }
 

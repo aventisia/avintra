@@ -44,6 +44,9 @@ export interface JobsTableRowDto {
   /** The environment or platform where the job is executed. */
   executionLocation: string;
 
+  /** The runner version the job started on (max length 64). */
+  runnerVersion?: string;
+
   /** Remarks or additional information related to the job execution or status. */
   remarks?: string;
 
