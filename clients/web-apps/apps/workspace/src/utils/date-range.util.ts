@@ -1,6 +1,9 @@
 import { format, isValid, parseISO } from "date-fns";
 
-import type { DateRange } from "..";
+export type DateRange = {
+  from: Date | undefined;
+  to?: Date | undefined;
+};
 
 export const DATE_FORMAT = "yyyy-MM-dd";
 

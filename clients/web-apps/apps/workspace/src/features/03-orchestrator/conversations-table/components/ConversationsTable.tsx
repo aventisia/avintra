@@ -8,6 +8,8 @@ import {
 } from "@avplatform/ui/table-cn";
 import { useState } from "react";
 
+import { DateRangeFilter } from "@/components/DateRangeFilter";
+
 import {
   CONVERSATIONS_INITIAL_STATE,
   CONVERSATIONS_PAGE_SIZE_OPTIONS,
@@ -15,10 +17,10 @@ import {
   TABLE_KEY,
 } from "../constants";
 import { useFetchConversationsList } from "../hooks/useFetchConversationsList";
+import { useDateRangePickerStore } from "../stores/date-range-store";
 import { ChannelFilter, ChannelFilterValue } from "./ChannelFilter";
 import { ConversationsStats } from "./ConversationsStats";
 import { conversationsTableColumns } from "./ConversationsTableColumns";
-import { DateRangeFilter } from "./DateRangeFilter";
 
 const PAGINATION_PROPS = { pageSizeOptions: CONVERSATIONS_PAGE_SIZE_OPTIONS };
 
@@ -32,6 +34,7 @@ export const ConversationsTable = () => {
   useDocumentTitle(TABLE_HEADING);
 
   const [channel, setChannel] = useState<ChannelFilterValue>("all");
+  const { dateRange, setDateRange } = useDateRangePickerStore();
 
   // Fetch conversations data
   const { data } = useFetchConversationsList(channel === "all" ? undefined : channel);
@@ -61,7 +64,7 @@ export const ConversationsTable = () => {
             {/* Channel and date-range filters beside the search */}
             <TableCNToolbar table={table} searchPlaceholder="Search...">
               <ChannelFilter value={channel} onChange={setChannel} />
-              <DateRangeFilter />
+              <DateRangeFilter dateRange={dateRange} setDateRange={setDateRange} />
             </TableCNToolbar>
 
             {/* Statistics strip reads the fetched data, not the table instance */}

@@ -26,8 +26,9 @@ import {
 import { useCallback, useEffect, useState } from "react";
 import { useSearchParams } from "react-router-dom";
 
+import { DateRangeFilter } from "@/components/DateRangeFilter";
+
 import {
-  DateRangeFilter,
   HISTORY_JOB_STATUSES,
   JOBS_INITIAL_STATE,
   JOBS_PAGE_SIZE_OPTIONS,
@@ -37,6 +38,7 @@ import {
   TABLE_HEADING,
   TABLE_KEY,
   jobsTableColumns,
+  useDateRangePickerStore,
   useFetchJobsList,
 } from "..";
 
@@ -57,6 +59,7 @@ const PAGINATION_PROPS = {
  * @returns The rendered JobsTable component.
  */
 export const JobsTable = () => {
+  const { dateRange, setDateRange } = useDateRangePickerStore();
   const [searchParams, setSearchParams] = useSearchParams();
   const tabParam = searchParams.get("t");
   const defaultTab = "History";
@@ -159,7 +162,7 @@ export const JobsTable = () => {
           >
             {/* Search beside the date-range filter and the History-only export */}
             <TableCNToolbar table={table} searchPlaceholder="Search agent, version or status...">
-              <DateRangeFilter />
+              <DateRangeFilter dateRange={dateRange} setDateRange={setDateRange} />
               {tabValue === "History" && (
                 <Button
                   variant="outline"
