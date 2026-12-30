@@ -20,7 +20,7 @@ from app.features.langgraph.tools.sandbox.sandbox_tool_ee import (
     DEFAULT_TIMEOUT_S,
     MAX_TIMEOUT_S,
     run_python_call,
-    sandbox_offered,
+    home_chat_sandbox_offered,
 )
 from app.features.langgraph.tools.sandbox.skill_staging_ee import unpack_code, zip_files
 from app.features.llm_providers.llm_providers_schemas import LLMRequest
@@ -78,7 +78,7 @@ async def run_skill_script_call(
     *,
     script_skill_names: Collection[str],
 ) -> tuple[str, bool]:
-    if not sandbox_offered(request) or not isinstance(user, User):
+    if not home_chat_sandbox_offered(request) or not isinstance(user, User):
         return "The code sandbox is not available for this conversation.", True
 
     wanted_skill = str(args.get("skill_name") or "").strip()
@@ -151,6 +151,7 @@ async def run_skill_script_call(
         backend,
         attachments=attachments,
         files={archive_path: await asyncio.to_thread(zip_files, files)},
+        own_process=True,
     )
 
 

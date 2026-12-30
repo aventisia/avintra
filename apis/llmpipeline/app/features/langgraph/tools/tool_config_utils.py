@@ -21,6 +21,10 @@ APPROVAL_HUMAN = "human"
 TOOL_SOURCE_CUSTOM = "custom"
 TOOL_SOURCE_PLATFORM = "platform"
 
+# IMPORTANT NOTE: the entry name is reserved; no stored tool is loaded for it, because access checks skip it.
+RUN_PYTHON_CONFIG_TOOL = "builtin.run_python"
+RUN_PYTHON_TOOL_NAME = "run_python"
+
 
 def field(obj: Any, name: str, default: Any = None) -> Any:
     """Read ``name`` from a pydantic-style object or a plain dict.
@@ -58,6 +62,7 @@ def platform_candidate_entries(tool_config: list[Any] | None) -> list[Any]:
         config
         for config in tool_config or []
         if explicit_tool_source(config) in (None, TOOL_SOURCE_PLATFORM)
+        and field(config, "tool", "") != RUN_PYTHON_CONFIG_TOOL
     ]
 
 
@@ -81,7 +86,9 @@ def iter_tool_config_action_entries(tool_config: list[Any] | None):
             action_name = field(action, "action", "")
             if not (tool and action_name):
                 continue
-            if "." in tool:
+            if tool == RUN_PYTHON_CONFIG_TOOL:
+                normalized = RUN_PYTHON_TOOL_NAME
+            elif "." in tool:
                 normalized = f"{tool}.{action_name}"
             elif "." in action_name:
                 # Dotted actions identify Corsair tools. Studio sends the seeded
@@ -126,9 +133,16 @@ def configured_tool_roots(
         if exclude_source and tool_source(config) == exclude_source:
             continue
         tool = (field(config, "tool", "") or "").strip()
-        if tool and tool not in roots:
+        if tool and tool != RUN_PYTHON_CONFIG_TOOL and tool not in roots:
             roots.append(tool)
     return roots
+
+
+def has_run_python_action(tool_config: list[Any] | None) -> bool:
+    return any(
+        field(config, "tool", "") == RUN_PYTHON_CONFIG_TOOL and field(config, "actions", [])
+        for config in tool_config or []
+    )
 
 
 def expand_tool_config(tool_config: list[Any]) -> list[str]:

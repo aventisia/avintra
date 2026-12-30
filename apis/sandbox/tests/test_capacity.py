@@ -51,7 +51,7 @@ async def run(manager, key, code="pass"):
 def gate_runs(runtime) -> asyncio.Event:
     gate = asyncio.Event()
 
-    async def held(*args):
+    async def held(*args, **_):
         await gate.wait()
         return exec_output()
 
@@ -152,7 +152,7 @@ async def test_a_workspace_out_of_daily_time_is_refused_until_midnight_utc(runti
     await manager.create(KEY_A, context("a"))
     await manager.create(KEY_B, context("b", tenant="t2"))
 
-    async def long_run(*args):
+    async def long_run(*args, **_):
         clock.now += 14400
         return exec_output()
 

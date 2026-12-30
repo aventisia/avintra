@@ -333,6 +333,26 @@ public static class ChatAgentGraphHelpers
             .ToList();
     }
 
+    /// <summary>
+    /// Whether the Chat AI node's tools include the built-in "Run Python" action.
+    /// </summary>
+    public static bool ChatAgentRunsPython(string? reactFlowObject)
+    {
+        var chatNode = TryParseFlow(reactFlowObject)?.Nodes?.FirstOrDefault(node =>
+            string.Equals(node.Type, "aiNode", StringComparison.OrdinalIgnoreCase) &&
+            string.Equals(node.Data?.Name, ChatAgentNodeName, StringComparison.OrdinalIgnoreCase));
+        var value = new[] { "__ToolsConfig__Conversation", "__ToolsConfig__" }
+            .Select(key => chatNode?.Data?.Inputs?.FirstOrDefault(item =>
+                string.Equals(item.Key, key, StringComparison.OrdinalIgnoreCase) && item.Value is not null)?.Value)
+            .FirstOrDefault(found => found is not null);
+
+        return value is not null
+            && ResourceFlowAccessHelpers.TryGetToolsArray(System.Text.Json.JsonSerializer.SerializeToNode(value), out var tools)
+            && tools!.OfType<System.Text.Json.Nodes.JsonObject>().Any(tool =>
+                tool["tool"]?.ToString() == ResourceFlowAccessHelpers.RunPythonToolEntry &&
+                tool["actions"] is System.Text.Json.Nodes.JsonArray { Count: > 0 });
+    }
+
     private static string? ReadStringProperty(System.Text.Json.JsonElement element, string name) =>
         element.TryGetProperty(name, out var value) &&
         value.ValueKind == System.Text.Json.JsonValueKind.String

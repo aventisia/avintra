@@ -1,6 +1,8 @@
 import asyncio
 import json
 import posixpath
+import re
+import secrets
 import uuid
 from contextlib import contextmanager, suppress
 from dataclasses import dataclass, field, replace
@@ -23,13 +25,51 @@ CODE_USER = "10001:10001"
 KEEPER_USER = "10002:10002"
 MAX_PATH_LENGTH = 512
 SIGNAL_EXIT_CODE_FLOOR = 128
+TIMEOUT_EXIT_CODE = 137
 SANDBOX_MEMORY_BYTES = 1024 * 1024 * 1024
+MARKER_STATUS = rb"(\d{1,3})\n"
+MARKER_STATUS_BYTES = 4
 
 # IMPORTANT NOTE: python -I ignores PYTHONPATH and the user site, and does not put the script directory on sys.path,
 # so a file planted next to the script cannot shadow a module; PACKAGE_DIR is added back for packages the code installed.
 PYTHON_BOOTSTRAP = (
     f"import runpy, sys; sys.path.append('{PACKAGE_DIR}'); runpy.run_path(sys.argv[1], run_name='__main__')"
 )
+
+# IMPORTANT NOTE: the kept interpreter reads its next run from stdin, so the code it runs gets /dev/null as stdin.
+# Each run ends with a marker holding a per-run nonce on both streams, which is how its output is told apart.
+KERNEL_BOOTSTRAP = f"""
+import importlib, os, sys, traceback, types
+sys.path.append('{PACKAGE_DIR}')
+control = os.fdopen(os.dup(0), 'rb')
+os.dup2(os.open(os.devnull, os.O_RDONLY), 0)
+main = sys.modules['__main__'] = types.ModuleType('__main__')
+while line := control.readline():
+    nonce, path = line.decode().split()
+    status = 0
+    sys.argv, main.__file__ = [path], path
+    importlib.invalidate_caches()
+    try:
+        with open(path, 'rb') as source:
+            program = compile(source.read(), path, 'exec')
+        exec(program, main.__dict__)
+    except SystemExit as stop:
+        if isinstance(stop.code, int):
+            status = stop.code & 0xFF
+        elif stop.code is not None:
+            status = 1
+            print(stop.code, file=sys.stderr)
+    except BaseException as error:
+        status = 1
+        traceback.print_exception(type(error), error, error.__traceback__.tb_next)
+    sys.stdout, sys.stderr = sys.__stdout__, sys.__stderr__
+    for stream, descriptor in ((sys.stdout, 1), (sys.stderr, 2)):
+        try:
+            stream.flush()
+        except (OSError, ValueError):
+            pass
+        os.write(descriptor, f'\\0{{nonce}} {{status}}\\n'.encode())
+"""
 
 CLEAR_WORKSPACE_SCRIPT = (
     f"find {WORKSPACE} -mindepth 1 -maxdepth 1 -exec rm -rf -- {{}} + "
@@ -133,6 +173,44 @@ class CappedBuffer:
             self.truncated = True
 
 
+@dataclass
+class FramedStream:
+    """One output stream of a run in the kept interpreter: what comes before the run's end marker."""
+
+    marker: bytes
+    buffer: CappedBuffer
+    pending: bytearray = field(default_factory=bytearray)
+    status: int | None = None
+
+    def add(self, chunk: bytes) -> None:
+        # IMPORTANT NOTE: the code can read the run's nonce and print the marker itself, so only a well-formed status
+        # counts, and nothing may make this hold more than a marker's length of output.
+        if self.status is not None:
+            return
+        self.pending.extend(chunk)
+        end = re.search(re.escape(self.marker) + MARKER_STATUS, self.pending)
+        if end:
+            self.status = int(end[1])
+            safe = end.start()
+        else:
+            safe = len(self.pending) - len(self.marker) - MARKER_STATUS_BYTES + 1
+        if safe > 0:
+            self.buffer.add(bytes(self.pending[:safe]))
+            del self.pending[:safe]
+
+    def output(self) -> bytes:
+        if self.status is None:
+            self.buffer.add(bytes(self.pending))
+            self.pending.clear()
+        return bytes(self.buffer.data)
+
+
+@dataclass(frozen=True)
+class Kernel:
+    execution: object
+    stream: object
+
+
 @dataclass(frozen=True)
 class ExecOutput:
     stdout: bytes
@@ -169,8 +247,11 @@ class DockerRuntime:
     def __init__(self, settings: Settings, docker: aiodocker.Docker | None = None) -> None:
         self._settings = settings
         self._docker = docker or aiodocker.Docker(url=settings.docker_host)
+        self._kernels: dict[str, Kernel] = {}
 
     async def close(self) -> None:
+        for container_id in list(self._kernels):
+            await self._close_kernel(container_id)
         await self._docker.close()
 
     async def available_runtimes(self) -> list[str]:
@@ -215,6 +296,7 @@ class DockerRuntime:
         return ContainerState(running=bool(state.get("Running")), oom_killed=bool(state.get("OOMKilled")))
 
     async def remove(self, container_id: str) -> None:
+        await self._close_kernel(container_id)
         try:
             with docker_errors():
                 await self._docker.containers.container(container_id).delete(force=True)
@@ -222,7 +304,9 @@ class DockerRuntime:
             if "No such container" not in str(error):
                 raise
 
-    async def run_python(self, container_id: str, code: str, timeout_s: int, run_number: int) -> ExecOutput:
+    async def run_python(
+        self, container_id: str, code: str, timeout_s: int, run_number: int, *, keep: bool = False
+    ) -> ExecOutput:
         script_path = f"{RUN_DIR}/{run_number}.py"
         code_bytes = code.encode("utf-8")
         prepare = (
@@ -232,12 +316,88 @@ class DockerRuntime:
         written = await self._exec(container_id, ["sh", "-c", prepare, "sh", str(len(code_bytes)), script_path], stdin=code_bytes)
         if written.exit_code != 0:
             raise SandboxUnavailable("could not place the code in the sandbox")
+        if keep:
+            return await self._run_in_kernel(container_id, script_path, timeout_s)
         command = ["timeout", "-s", "KILL", str(timeout_s), "python", "-I", "-u", "-c", PYTHON_BOOTSTRAP, script_path]
         output = await self._exec(container_id, command, max_output=self._settings.max_output_bytes, stop_at_limit=True)
         if output.output_limit_hit:
             with suppress(SandboxUnavailable):
                 await self.kill_code_processes(container_id)
         return output
+
+    async def has_variables(self, container_id: str) -> bool:
+        """Whether the sandbox's kept interpreter is still alive."""
+        kernel = self._kernels.get(container_id)
+        if kernel is None:
+            return False
+        try:
+            with docker_errors():
+                running = (await kernel.execution.inspect()).get("Running")
+        except SandboxUnavailable:
+            running = False
+        if not running:
+            await self._close_kernel(container_id)
+        return bool(running)
+
+    async def _run_in_kernel(self, container_id: str, script_path: str, timeout_s: int) -> ExecOutput:
+        nonce = secrets.token_hex(16)
+        limit = self._settings.max_output_bytes
+        stdout = FramedStream(f"\0{nonce} ".encode(), CappedBuffer(limit))
+        stderr = FramedStream(f"\0{nonce} ".encode(), CappedBuffer(limit))
+        limit_hit = timed_out = finished = False
+        kernel = None
+        try:
+            async with asyncio.timeout(timeout_s):
+                with docker_errors():
+                    kernel = self._kernels.get(container_id) or await self._start_kernel(container_id)
+                    await kernel.stream.write_in(f"{nonce} {script_path}\n".encode())
+                    while stdout.status is None or stderr.status is None:
+                        message = await kernel.stream.read_out()
+                        if message is None:
+                            break
+                        (stdout if message.stream == 1 else stderr).add(message.data)
+                        if stdout.buffer.truncated or stderr.buffer.truncated:
+                            limit_hit = True
+                            break
+            finished = stdout.status is not None and stderr.status is not None and not limit_hit
+        except TimeoutError:
+            timed_out = True
+        finally:
+            # IMPORTANT NOTE: an interpreter whose run did not end cleanly would mix its output into the next run.
+            if not finished:
+                with suppress(SandboxUnavailable):
+                    if timed_out or limit_hit:
+                        await self.kill_code_processes(container_id)
+                    else:
+                        await self._close_kernel(container_id)
+        if limit_hit:
+            exit_code = None
+        elif timed_out:
+            exit_code = TIMEOUT_EXIT_CODE
+        elif finished:
+            exit_code = stdout.status
+        else:
+            exit_code = None
+            with suppress(SandboxUnavailable), docker_errors():
+                exit_code = await self._exit_code(kernel.execution)
+        return ExecOutput(
+            stdout.output(), stderr.output(), stdout.buffer.truncated, stderr.buffer.truncated, exit_code, limit_hit
+        )
+
+    async def _start_kernel(self, container_id: str) -> Kernel:
+        container = self._docker.containers.container(container_id)
+        execution = await container.exec(
+            cmd=["python", "-I", "-u", "-c", KERNEL_BOOTSTRAP], stdin=True, user=CODE_USER, workdir=WORKSPACE
+        )
+        kernel = Kernel(execution, execution.start(detach=False))
+        self._kernels[container_id] = kernel
+        return kernel
+
+    async def _close_kernel(self, container_id: str) -> None:
+        kernel = self._kernels.pop(container_id, None)
+        if kernel is not None:
+            with suppress(SandboxUnavailable), docker_errors():
+                await kernel.stream.close()
 
     async def list_new_outputs(self, container_id: str) -> list[tuple[str, int]]:
         command = ["find", OUTPUTS, "-type", "f", "-newer", RUN_MARKER, "-printf", "%P\\0%s\\0"]
@@ -253,6 +413,7 @@ class DockerRuntime:
         return files[: self._settings.max_output_files]
 
     async def kill_code_processes(self, container_id: str) -> None:
+        await self._close_kernel(container_id)
         await self._exec(container_id, ["sh", "-c", "kill -9 -1"])
 
     async def clear_workspace(self, container_id: str) -> None:

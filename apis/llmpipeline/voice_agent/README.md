@@ -275,6 +275,14 @@ found.` with a successful tool record. The TTS first segment may also cut at a
 clause boundary from 8 characters instead of 12, so audio starts on a short
 lead-in.
 
+## Running code
+
+An agent with the Run Python action runs code (Commercial and Enterprise, sandbox on) only on a browser call by a
+signed-in person (`voice_source` `Studio`), in that person's sandbox. Widget and phone calls run under the API key
+creator's or an admin's identity, so they never do. A call runs code without asking, keeps none of the files or
+variables, and removes its sandbox when it ends (unless another chat of the person has taken it over). Every run is in
+the Code audit; `POST code-audit/entries` accepts the worker's credential for this.
+
 ## Escalation to a person
 
 `__EscalationRules__Voice` reaches the worker already resolved and validated: an ordered

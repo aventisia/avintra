@@ -66,6 +66,7 @@ class ExecBody(BaseModel):
     code: str
     workspace_id: str = Field(min_length=1, max_length=64)
     timeout_s: int = 60
+    keep_variables: bool | None = None
 
 
 class RunContext(BaseModel):
@@ -111,7 +112,9 @@ async def exec_code(session_key: SessionKey, body: ExecBody, request: Request):
     settings: Settings = request.app.state.settings
     if len(body.code.encode("utf-8")) > settings.max_code_bytes:
         return _code_too_large()
-    report = await manager_of(request).exec(session_key, body.workspace_id, body.code, _clamped(body.timeout_s, settings))
+    report = await manager_of(request).exec(
+        session_key, body.workspace_id, body.code, _clamped(body.timeout_s, settings), body.keep_variables
+    )
     return asdict(report)
 
 
@@ -157,8 +160,10 @@ async def read_file(
 
 
 @router.delete("/{session_key}")
-async def destroy_sandbox(session_key: SessionKey, request: Request):
-    return {"destroyed": await manager_of(request).destroy(session_key)}
+async def destroy_sandbox(
+    session_key: SessionKey, request: Request, workspace_id: str | None = Query(None, min_length=1, max_length=64)
+):
+    return {"destroyed": await manager_of(request).destroy(session_key, workspace_id)}
 
 
 def create_app(settings: Settings | None = None, runtime: DockerRuntime | None = None) -> FastAPI:

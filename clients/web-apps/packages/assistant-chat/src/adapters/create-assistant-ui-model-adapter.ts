@@ -53,6 +53,8 @@ export type CreateAssistantUIModelAdapterParams = {
   getExtraHeaders?: () => Record<string, string>;
   /** The model picked for this turn; absent falls back to the flow's node config. */
   getModelSelection?: () => ChatModelSelection | null;
+  /** Read on every send; keeps the variables of this chat's Python runs. */
+  getKeepVariables?: () => boolean;
   /** Pages the landing chat may send the user to, read on every send. */
   getDestinations?: () => readonly ChatDestination[];
   /**
@@ -200,6 +202,7 @@ export const createAssistantUIModelAdapter = ({
   isTempChat = false,
   getExtraHeaders,
   getModelSelection,
+  getKeepVariables,
   getDestinations,
   getKeepUserTurns,
   getConnectorTurn,
@@ -412,6 +415,7 @@ export const createAssistantUIModelAdapter = ({
                     credentialName: modelSelection?.credentialName,
                     reasoningEffort: modelSelection?.reasoningEffort,
                     webSearch: modelSelection?.webSearch,
+                    keepVariables: getKeepVariables?.(),
                     destinations: getDestinations?.(),
                     keepUserTurns: getKeepUserTurns?.(
                       options.messages.filter((message) => message.role === "user").length - 1,

@@ -334,6 +334,7 @@ public class AssistChatService : IAssistChatService
                 ModelId = model,
                 DefaultActions = defaultActions,
                 Skills = skills,
+                RunsPython = ChatAgentGraphHelpers.ChatAgentRunsPython(flowVersion.ReactFlowObject),
             };
 
             serviceResponse.Data = chatAgent;

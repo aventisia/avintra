@@ -48,6 +48,7 @@ class VoiceJobClaims:
     email: str = ""
     dispatched_at_ms: int | None = None
     voice_source: str = "Studio"
+    signed_in_browser_call: bool = False
     variables: dict[str, str] = field(default_factory=dict)
 
 
@@ -72,6 +73,8 @@ def parse_job_metadata(raw: str) -> VoiceJobClaims:
         recording_enabled=_recording_enabled(payload),
         dispatched_at_ms=_optional_int(payload, "dispatched_at_ms"),
         voice_source=_optional_text(payload, "voice_source") or "Studio",
+        # IMPORTANT NOTE: fails closed; dispatch metadata without a source must not count as a signed-in person.
+        signed_in_browser_call=_optional_text(payload, "voice_source") == "Studio",
         variables=_variables(payload),
     )
 

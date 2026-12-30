@@ -34,6 +34,7 @@ from livekit.plugins import silero
 
 from app.core.config import env, livekit_server_ws_url, settings
 from app.core.logger import logger
+from app.features.langgraph.tools.sandbox.sandbox_tool_ee import MAX_TIMEOUT_S
 
 from .events import milliseconds
 from .metadata import VoiceSessionRejected, parse_job_metadata, validate_job
@@ -358,6 +359,9 @@ def worker_options() -> WorkerOptions:
         request_fnc=review_job_request,
         prewarm_fnc=prewarm,
         agent_name=settings.LIVEKIT_AGENT_NAME,
+        # IMPORTANT NOTE: after a hang-up the job still waits for code that is running, to audit it and remove its
+        # sandbox; LiveKit's 10s default would kill the process first.
+        shutdown_process_timeout=MAX_TIMEOUT_S + 60,
         ws_url=ws_url,
         api_key=settings.LIVEKIT_API_KEY,
         api_secret=settings.LIVEKIT_API_SECRET,

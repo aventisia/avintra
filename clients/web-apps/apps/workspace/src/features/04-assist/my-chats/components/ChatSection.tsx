@@ -1,7 +1,13 @@
-import { ChatSession, ChatWelcome, toSuggestedActionStarters } from "@avplatform/chat";
+import {
+  ChatKeepVariablesToggle,
+  ChatSession,
+  ChatWelcome,
+  toSuggestedActionStarters,
+} from "@avplatform/chat";
 import { Separator } from "@avplatform/ui";
 import { Badge } from "@avplatform/ui/badge";
 import { Button } from "@avplatform/ui/buttons";
+import { useSandboxAvailability } from "@avplatform/ui/hooks";
 import { useUserSessionStore } from "@avplatform/ui/stores";
 import { Tooltip } from "@avplatform/ui/tooltip";
 import { ArchiveIcon, ArrowLeftIcon, NotePencilIcon } from "@phosphor-icons/react";
@@ -10,6 +16,7 @@ import { useNavigate, useParams } from "react-router-dom";
 import { useShallow } from "zustand/react/shallow";
 
 import { workspaceChatSessionHost } from "@/features/04-assist/workspace-chat/utils/workspace-chat-session-host.util";
+import { useHomeChatAgent, useKeepVariables } from "@/features/home-chat";
 import { useIsMobile } from "@/hooks/useIsMobile";
 
 import { EXTERNAL_CHATS_BASE } from "../constants/external-chats-route.constant";
@@ -99,6 +106,11 @@ export default function ChatSection({ mode = "page" }: { mode?: LayoutMode }) {
     return [{ role: "assistant" as const, content: introduction }];
   }, [flowData?.firstSpeaker, flowData?.voiceIntroduction]);
 
+  const { agent } = useHomeChatAgent(flowVersionId);
+  const { isAvailable: isSandboxAvailable } = useSandboxAvailability();
+  const { keepVariables, setKeepVariables, keepForCreatedChat } = useKeepVariables(conversationId);
+  const canKeepVariables = isSandboxAvailable && !!agent?.runsPython;
+
   /**
    * Navigate to a fresh conversation thread.
    * Removing the conversation ID must also reset the assistant runtime.
@@ -115,6 +127,7 @@ export default function ChatSection({ mode = "page" }: { mode?: LayoutMode }) {
    * Handle a newly allocated conversation.
    */
   const handleAllocation = (newId: string) => {
+    keepForCreatedChat(newId);
     markAllocated(newId);
     navigate(`${EXTERNAL_CHATS_BASE}/${flowVersionId}/${newId}`, {
       replace: true,
@@ -195,6 +208,7 @@ export default function ChatSection({ mode = "page" }: { mode?: LayoutMode }) {
           hasArtifactViewer
           onConversationCreated={handleAllocation}
           onConversationMissing={handleNewConversation}
+          getKeepVariables={() => canKeepVariables && keepVariables}
           thread={{
             readOnly: isArchived,
             placeholder: agentMeta.name ? `Ask ${agentMeta.name}…` : "Message",
@@ -206,6 +220,9 @@ export default function ChatSection({ mode = "page" }: { mode?: LayoutMode }) {
             ),
             starters: toSuggestedActionStarters(flowData?.defaultActions),
             draftKey: `external:${flowVersionId}:${conversationId ?? "new"}`,
+            composerTools: canKeepVariables && (
+              <ChatKeepVariablesToggle value={keepVariables} onChange={setKeepVariables} />
+            ),
           }}
         />
       </div>
