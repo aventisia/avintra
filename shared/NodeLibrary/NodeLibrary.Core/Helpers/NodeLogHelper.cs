@@ -117,10 +117,12 @@ public static class NodeLogHelper
         // string values truncated inside the tree. This keeps the emitted value valid
         // JSON so the frontend JsonViewer's parseNestedStrings can render it as a
         // tree instead of a plain string. Plain strings and primitives fall through to
-        // the simple truncation below.
-        if (IsJsonOrComplexValue(value))
+        // the simple truncation below. Text holding a JSON object or array, such as a
+        // request payload, is treated as JSON so truncation cannot cut it mid-structure.
+        var structured = value is string text ? ParseJsonContainer(text) : IsJsonOrComplexValue(value) ? value : null;
+        if (structured is not null)
         {
-            var json = SerializeJsonWithTruncation(value);
+            var json = SerializeJsonWithTruncation(structured);
             if (json is not null)
                 return json;
         }
@@ -141,8 +143,10 @@ public static class NodeLogHelper
             return true;
 
         var isTokenCount = normalized.EndsWith("tokens")
-            && value is JsonValue jsonValue
-            && jsonValue.GetValueKind() == JsonValueKind.Number;
+            && (value is null
+                || value is JsonValue jsonValue
+                    && (jsonValue.GetValueKind() == JsonValueKind.Number
+                        || jsonValue.TryGetValue<string>(out var text) && text.All(char.IsAsciiDigit)));
         return normalized.Contains("token") && !isTokenCount;
     }
 
@@ -185,6 +189,22 @@ public static class NodeLogHelper
 
         // Fall back to treating any non-scalar reference type as JSON-serializable.
         return !type.IsValueType;
+    }
+
+    private static JsonNode? ParseJsonContainer(string text)
+    {
+        var trimmed = text.AsSpan().TrimStart();
+        if (trimmed.IsEmpty || trimmed[0] is not ('{' or '['))
+            return null;
+
+        try
+        {
+            return JsonNode.Parse(text);
+        }
+        catch (JsonException)
+        {
+            return null;
+        }
     }
 
     /// <summary>

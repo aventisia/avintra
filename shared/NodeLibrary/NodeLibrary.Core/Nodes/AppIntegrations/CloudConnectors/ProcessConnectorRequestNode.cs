@@ -70,6 +70,7 @@ public class ProcessConnectorRequestNode : BaseNode
             request.Headers.Accept.Add(new MediaTypeWithQualityHeaderValue("application/json"));
             request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", callerContext.AccessToken);
             NodeHttpHeaders.ApplyEnvHeader(request, callerContext);
+            NodeHttpHeaders.ApplySpaceHeader(request, callerContext.SpaceId);
             request.Content = new StringContent(requestJson, Encoding.UTF8, "application/json");
 
             var response = await _httpClient.SendAsync(request);
