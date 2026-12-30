@@ -39,6 +39,8 @@ public static class DynamicJsonTestHarness
 
         failures += Base64HelperTestHarness.Run();
 
+        failures += JobsTableHelpersHarness.Run();
+
         failures += CloudConnectorAuthErrorsTestHarness.Run();
 
         failures += ProcessLLMRequestNodeHarness.Run();
