@@ -1,9 +1,9 @@
 import { toast } from "@avplatform/ui/sonner";
 import { useQuery } from "@tanstack/react-query";
-import { format } from "date-fns";
 import { useEffect } from "react";
 import { useShallow } from "zustand/react/shallow";
 
+import { useHistoryDateRange } from "@/hooks/useHistoryDateRange.hook";
 import { useCurrentSpaceStore } from "@/stores/current-space-store";
 
 import { getConversations } from "../apis/conversations-table-apis";
@@ -31,8 +31,7 @@ export const useFetchConversationsList = (channel?: ConversationChannelEnum) => 
     useShallow((state) => ({ dateRange: state.dateRange })),
   );
 
-  const from = format(dateRange!.from!, "yyyy-MM-dd");
-  const to = format(dateRange!.to!, "yyyy-MM-dd");
+  const { from, to } = useHistoryDateRange(dateRange);
 
   // Get Conversations using react query
   const { data, isFetching, isLoading, isError, error } = useQuery({

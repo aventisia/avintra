@@ -12,17 +12,20 @@ public class AdminConversationService : IAdminConversationService
     private readonly IUnitOfWork _unitOfWork;
     private readonly IAzureBlobStorageService _blobStorageService;
     private readonly TenantDbContext _tenantDbContext;
+    private readonly EnvironmentConfig _environmentConfig;
 
     public AdminConversationService(
         ILogger<AdminConversationService> logger,
         IUnitOfWork unitOfWork,
         IAzureBlobStorageService blobStorageService,
-        TenantDbContext tenantDbContext)
+        TenantDbContext tenantDbContext,
+        EnvironmentConfig environmentConfig)
     {
         _logger = logger;
         _unitOfWork = unitOfWork;
         _blobStorageService = blobStorageService;
         _tenantDbContext = tenantDbContext;
+        _environmentConfig = environmentConfig;
     }
 
     // Retrieves conversations (active or archived) for admin view based on date filters.
@@ -47,6 +50,8 @@ public class AdminConversationService : IAdminConversationService
             // Resolve archive scope; non-archived includes every terminal status
             var isArchived = conversationFilterDto.IsArchived;
 
+            var earliestReadable = HistoryRetentionHelpers.GetEarliestReadableDate(_environmentConfig);
+
             // Fetch conversations with related entities within the date range
             // IMPORTANT NOTE: the mapping profile drops redacted rows through an in-memory
             // helper that reads JsonDocument, so EF cannot translate the projection; the
@@ -56,6 +61,7 @@ public class AdminConversationService : IAdminConversationService
                     (isArchived
                         ? w.Status == ConversationStatusEnum.Archived
                         : w.Status != ConversationStatusEnum.Archived) &&
+                    w.CreatedOn >= earliestReadable &&
                     w.CreatedOn.Date >= conversationFilterDto.StartDate.Value.Date &&
                     w.CreatedOn.Date <= conversationFilterDto.EndDate.Value.Date &&
 
@@ -106,9 +112,10 @@ public class AdminConversationService : IAdminConversationService
 
         try
         {
-            // Fetch conversations with related entities within the date range
+            // Fetch the conversation with its related entities within the readable history window
+            var earliestReadable = HistoryRetentionHelpers.GetEarliestReadableDate(_environmentConfig);
             var conversationMessage = await _unitOfWork.ConversationRepo
-                .GetByConditionAsync(w => w.Id == conversationId)
+                .GetByConditionAsync(w => w.Id == conversationId && w.CreatedOn >= earliestReadable)
                 .Include(i => i.LastModifiedByUser)
                 .Include(i => i.Messages)
                 .Include(i => i.User)

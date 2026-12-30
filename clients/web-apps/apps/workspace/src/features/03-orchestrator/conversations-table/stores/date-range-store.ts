@@ -1,10 +1,9 @@
 import { subDays } from "date-fns";
 import { create } from "zustand";
 
-export type DateRange = {
-  from: Date | undefined;
-  to?: Date | undefined;
-};
+import type { DateRange } from "@/utils/date-range.util";
+
+export type { DateRange };
 
 interface dateRangePickerState {
   dateRange: DateRange | undefined;

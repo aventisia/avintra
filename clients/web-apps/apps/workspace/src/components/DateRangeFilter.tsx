@@ -15,14 +15,22 @@ import {
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useSearchParams } from "react-router-dom";
 
-import { DateRange, paramsToRange, rangeToParams, useDateRangePickerStore } from "..";
+import { useHistoryLimitDays } from "@/hooks/useHistoryLimitDays.hook";
+import { DateRange, paramsToRange, rangeToParams } from "@/utils/date-range.util";
 
 const MARKETING_URL = import.meta.env.VITE_MARKETING_URL;
 const UPGRADE_PRICING_URL = MARKETING_URL ? `${MARKETING_URL}/pricing` : undefined;
 
-export const DateRangeFilter = () => {
+type DateRangeFilterProps = {
+  dateRange: DateRange | undefined;
+  setDateRange: (range: DateRange | undefined) => void;
+};
+
+/**
+ * Renders the history date range picker, limited to the days the signed-in plan may view.
+ */
+export const DateRangeFilter = ({ dateRange, setDateRange }: DateRangeFilterProps) => {
   const [searchParams, setSearchParams] = useSearchParams();
-  const { dateRange, setDateRange } = useDateRangePickerStore();
 
   const [showRangePicker, setShowRangePicker] = useState(false);
   const [selectedRange, setSelectedRange] = useState<DateRange | undefined>();
@@ -36,7 +44,7 @@ export const DateRangeFilter = () => {
   const hydratedRef = useRef(false);
   const today = useMemo(() => new Date(), []);
 
-  const historyLimitDays = isCommunityDeployment || isStarterPlan ? 1 : undefined;
+  const historyLimitDays = useHistoryLimitDays();
 
   const exceedsHistory = useCallback(
     (range?: DateRange) =>
