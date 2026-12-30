@@ -53,6 +53,9 @@ public static class NodeLogRedactionTestHarness
         AssertEqual(
             """{"max_output_tokens":4096,"input_tokens":1200,"input_cached_tokens":0,"output_tokens":350,"output_reasoning_tokens":12}""",
             Log(value));
+        AssertEqual(
+            """{"prompt_tokens_details":{"cached_tokens":0,"access_token":"[REDACTED]"}}""",
+            Log("""{"prompt_tokens_details":{"cached_tokens":0,"access_token":"t"}}"""));
     }
 
     private static void PluralTokensWithSecretValueIsMasked()

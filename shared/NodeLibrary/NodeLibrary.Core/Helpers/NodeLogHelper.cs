@@ -147,7 +147,8 @@ public static class NodeLogHelper
                 || value is JsonValue jsonValue
                     && (jsonValue.GetValueKind() == JsonValueKind.Number
                         || jsonValue.TryGetValue<string>(out var text) && text.All(char.IsAsciiDigit)));
-        return normalized.Contains("token") && !isTokenCount;
+        var isTokenUsageBreakdown = normalized.EndsWith("tokensdetails") && value is JsonObject or JsonArray;
+        return normalized.Contains("token") && !isTokenCount && !isTokenUsageBreakdown;
     }
 
     /// <summary>
