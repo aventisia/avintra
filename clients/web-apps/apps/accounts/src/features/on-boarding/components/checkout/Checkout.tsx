@@ -19,7 +19,7 @@ import { useNavigate, useSearchParams } from "react-router-dom";
 import { z } from "zod";
 
 import { getDesktopConfirmationPath } from "@/constants/desktop-intent.util";
-import { resolvePostLoginDestination } from "@/constants/post-login-destination.constant";
+import { resolvePostLoginDestination } from "@/constants/post-login-destination.util";
 
 import { billingInfoSchema } from "../../constants/billing-info-zod-schema";
 import type { SubscriptionPlanDTO } from "../../dtos/subscription-plans-dto";
@@ -34,13 +34,6 @@ import { OrderSummary } from "./OrderSummary";
 import { PlanCard } from "./PlanCard";
 
 const GST = 0.18;
-const CURRENCIES = ["USD", "INR", "EUR", "GBP"];
-const CURRENCY_LABELS: Record<string, string> = {
-  USD: "USD ($)",
-  INR: "INR (₹)",
-  EUR: "EUR (€)",
-  GBP: "GBP (£)",
-};
 
 type PlanOption = { name: string; monthly?: SubscriptionPlanDTO; yearly?: SubscriptionPlanDTO };
 
@@ -170,11 +163,7 @@ export const Checkout = ({ hasActiveSubscription }: { hasActiveSubscription: boo
                 <SelectValue />
               </SelectTrigger>
               <SelectContent>
-                {CURRENCIES.map((code) => (
-                  <SelectItem key={code} value={code}>
-                    {CURRENCY_LABELS[code]}
-                  </SelectItem>
-                ))}
+                <SelectItem value={currency}>INR (₹)</SelectItem>
               </SelectContent>
             </Select>
             <Tabs value={frequency} onValueChange={(value) => setFrequency(value as PlanFrequency)}>

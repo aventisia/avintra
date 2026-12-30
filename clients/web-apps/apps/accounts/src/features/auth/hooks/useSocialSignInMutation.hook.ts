@@ -4,7 +4,7 @@ import { toast } from "@avplatform/ui/sonner";
 import { useMutation } from "@tanstack/react-query";
 
 import { getDesktopConfirmationAppPath } from "@/constants/desktop-intent.util";
-import { getOnboardingIntent } from "@/constants/post-login-destination.constant";
+import { getOnboardingIntent } from "@/constants/post-login-destination.util";
 
 /** Starts a Google or GitHub sign-in by sending the browser to the provider. */
 const useSocialSignInMutation = () => {

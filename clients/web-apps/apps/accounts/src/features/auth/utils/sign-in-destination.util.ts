@@ -9,7 +9,7 @@ import {
   buildOnboardingUrl,
   getPostLoginDestination,
   resolvePostLoginDestination,
-} from "@/constants/post-login-destination.constant";
+} from "@/constants/post-login-destination.util";
 
 type SocialSignInIntent = OnboardingIntent & { redirectUrl: string | null };
 

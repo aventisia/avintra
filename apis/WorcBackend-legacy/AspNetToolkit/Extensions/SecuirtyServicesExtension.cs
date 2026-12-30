@@ -88,6 +88,15 @@ public static class SecurityServicesExtension
                     }
                     return Task.CompletedTask;
                 },
+                OnTokenValidated = context =>
+                {
+                    if (context.Principal?.HasClaim(AllowPasswordResetTokenAttribute.PurposeClaimType, AllowPasswordResetTokenAttribute.Purpose) == true
+                        && context.HttpContext.GetEndpoint()?.Metadata.GetMetadata<AllowPasswordResetTokenAttribute>() == null)
+                    {
+                        context.Fail("A password reset token cannot sign in.");
+                    }
+                    return Task.CompletedTask;
+                },
                 OnChallenge = context =>
                 {
                     context.HandleResponse();

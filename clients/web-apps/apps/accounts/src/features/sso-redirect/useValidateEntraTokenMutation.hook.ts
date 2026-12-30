@@ -9,7 +9,7 @@ import {
   buildOnboardingUrl,
   getPostLoginDestination,
   takeSsoOnboardingIntent,
-} from "@/constants/post-login-destination.constant";
+} from "@/constants/post-login-destination.util";
 import { ADD_TENANT, NO_ACTIVE_SUBSCRIPTION } from "@/constants/variables";
 
 import { validateEntraToken } from "./sso-redirect-apis";

@@ -9,7 +9,7 @@ import { getDesktopConfirmationPath } from "@/constants/desktop-intent.util";
 import {
   buildOnboardingUrl,
   resolvePostLoginDestination,
-} from "@/constants/post-login-destination.constant";
+} from "@/constants/post-login-destination.util";
 import { ADD_TENANT, NO_ACTIVE_SUBSCRIPTION } from "@/constants/variables";
 
 import { buildRedirectPath } from "../utils/sign-in-destination.util";

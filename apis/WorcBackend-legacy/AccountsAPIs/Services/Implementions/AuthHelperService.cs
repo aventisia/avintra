@@ -2,8 +2,6 @@ namespace AccountsAPIs.Services;
 
 public class AuthHelperService : IAuthHelperService
 {
-    internal const string PasswordResetTokenPurpose = "pwd-reset";
-
     private readonly UserManager<AccountUser> _userManager;
     private readonly HttpContext _httpContext;
     private readonly EnvironmentConfig _environmentConfig;
@@ -251,7 +249,7 @@ public class AuthHelperService : IAuthHelperService
         }
         else
         {
-            claims["purpose"] = PasswordResetTokenPurpose;
+            claims[AllowPasswordResetTokenAttribute.PurposeClaimType] = AllowPasswordResetTokenAttribute.Purpose;
         }
 
         // SigningCredentials

@@ -69,7 +69,7 @@ public class ResetPwdService : IResetPwdService
                 $"https://{_environmentConfig.AppBaseUrl}",
                 $"{_environmentConfig.JwtSecretKey}");
 
-            if (jwtInfo == null || jwtInfo.Purpose != AuthHelperService.PasswordResetTokenPurpose)
+            if (jwtInfo == null || jwtInfo.Purpose != AllowPasswordResetTokenAttribute.Purpose)
             {
                 return serviceResponse;
             }

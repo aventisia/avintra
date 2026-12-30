@@ -15,6 +15,7 @@ public class ResetPwdController : BaseApiController
     // Resets the password if the user has forgotten it or is setting it for the first time.
 
     [HttpPost("reset-pwd")]
+    [AllowPasswordResetToken]
     public async Task<ActionResult<ServiceResponse<bool>>> ResetPwd([FromBody] PwdResetDto pwdResetDto)
     {
         // Returns resetPwdResult
