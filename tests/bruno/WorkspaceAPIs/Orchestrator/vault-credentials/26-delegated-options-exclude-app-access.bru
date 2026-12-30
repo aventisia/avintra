@@ -1,0 +1,23 @@
+meta {
+  name: Delegated options exclude application access
+  type: http
+  seq: 26
+}
+
+get {
+  url: {{WORKSPACE_API_BASE_URL}}/vault-credential/option-to-select?type=Outlook
+  body: none
+  auth: bearer
+}
+
+auth:bearer {
+  token: {{ACCESS_TOKEN}}
+}
+
+tests {
+  test("lists Outlook credentials only", function() {
+    const names = res.getBody().data.map((option) => option.value);
+    expect(names).to.include(bru.getVar("tenantlessOutlookName"));
+    expect(names).to.not.include(bru.getVar("appAccessName"));
+  });
+}

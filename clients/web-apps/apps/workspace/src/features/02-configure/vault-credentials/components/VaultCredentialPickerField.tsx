@@ -31,6 +31,9 @@ type VaultCredentialPickerFieldProps = BaseFieldProps & {
   /** Provider whose stored credentials are listed; also seeds the create dialog. */
   credentialType?: string;
 
+  /** Lists credentials usable without a sign-in; creating one opens the application access form. */
+  applicationAccess?: boolean;
+
   placeholder?: string;
 
   disabled?: boolean;
@@ -47,6 +50,7 @@ const VaultCredentialPickerField = ({
   name,
   label,
   credentialType,
+  applicationAccess,
   placeholder,
   size = "base",
   isRequired,
@@ -69,7 +73,7 @@ const VaultCredentialPickerField = ({
     const requestId = ++requestIdRef.current;
     setLoading(true);
 
-    getVaultCredentialSelectOptions(credentialType)
+    getVaultCredentialSelectOptions(credentialType, applicationAccess)
       .then((data) => {
         if (requestId !== requestIdRef.current) return;
         setSelectOptions(data?.data ?? []);
@@ -81,7 +85,7 @@ const VaultCredentialPickerField = ({
         setSelectOptions([]);
         setLoading(false);
       });
-  }, [credentialType]);
+  }, [credentialType, applicationAccess]);
 
   useEffect(() => {
     loadOptions();
@@ -105,7 +109,14 @@ const VaultCredentialPickerField = ({
               value={field.value}
               onValueChange={field.onChange}
               options={selectOptions}
-              onCreate={canCreate ? () => createVaultCredential(resolvedType) : undefined}
+              onCreate={
+                canCreate
+                  ? () =>
+                      createVaultCredential(
+                        applicationAccess ? "Microsoft365Application" : resolvedType,
+                      )
+                  : undefined
+              }
               onRefresh={loadOptions}
               isLoading={isLoading}
               disabled={disabled}

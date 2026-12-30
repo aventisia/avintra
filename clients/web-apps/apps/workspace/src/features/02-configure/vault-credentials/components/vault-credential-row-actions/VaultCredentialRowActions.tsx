@@ -83,9 +83,11 @@ export const VaultCredentialRowActions = ({
       {actions?.update && isOAuthCredentialType(type) && (
         <VaultCredentialRowReconnectAction rowId={rowId} />
       )}
-      {actions?.update && isCorsairCredentialType(type) && !isOAuthCredentialType(type) && (
-        <VaultCredentialRowTestConnectionAction rowId={rowId} />
-      )}
+      {actions?.update &&
+        (type === "Microsoft365Application" ||
+          (isCorsairCredentialType(type) && !isOAuthCredentialType(type))) && (
+          <VaultCredentialRowTestConnectionAction rowId={rowId} />
+        )}
 
       <DropdownMenuSeparator />
 

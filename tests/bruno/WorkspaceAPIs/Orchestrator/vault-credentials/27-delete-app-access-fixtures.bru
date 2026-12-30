@@ -1,0 +1,25 @@
+meta {
+  name: Delete application access fixtures
+  type: http
+  seq: 27
+}
+
+post {
+  url: {{WORKSPACE_API_BASE_URL}}/vault-credential/delete-multiple
+  body: json
+  auth: bearer
+}
+
+auth:bearer {
+  token: {{ACCESS_TOKEN}}
+}
+
+body:json {
+  ["{{appAccessId}}", "{{olderOutlookId}}", "{{tenantlessOutlookId}}"]
+}
+
+tests {
+  test("removes all three", function() {
+    expect(res.getStatus()).to.equal(200);
+  });
+}

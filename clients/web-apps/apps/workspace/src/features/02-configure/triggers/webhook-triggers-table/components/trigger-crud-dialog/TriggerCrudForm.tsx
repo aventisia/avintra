@@ -16,6 +16,7 @@ import { useEffect } from "react";
 import { Controller } from "react-hook-form";
 import { z } from "zod";
 
+import InputWithCopy from "@/components/input-with-copy/InputWithCopy";
 import { JsonEditorField } from "@/components/json-editor/JsonEditorField.tsx";
 import { getMergedQueryData } from "@/utils/get-merged-query-data.util";
 
@@ -34,7 +35,6 @@ import { useDefineTriggerForm } from "../../hooks/useDefineTriggerForm.ts";
 import { useTableTab } from "../../hooks/useTableTab.ts";
 import { formatPayloadSchema } from "../../utils/format-payload-schema.util";
 import { AgentsSelector } from "./AgentsSelector.tsx";
-import InputWithCopy from "./InputWithCopy.tsx";
 
 interface TriggerCrudFormProps {
   rowId: string;

@@ -46,7 +46,7 @@ Go to **Configure › Vault** and make sure the **Dev** environment is selected.
 ### Choose the app or service
 
 Click **Add credential** and pick the **App or service** the credential is for, for example **OpenAI**,
-**AWS**, **M365**, **Google Workspace**, **Custom API tool** or **General credentials** for a username and password.
+**AWS**, **Outlook**, **Gmail**, **Custom API tool** or **General credentials** for a username and password.
 
 ### Fill in the details
 
@@ -70,6 +70,24 @@ agent can use the credential, and publishing an agent that refers to it fails.
   If your browser blocks the OAuth sign-in window, allow pop-ups for the Avintra workspace and use **Reconnect** from
   the credential's **⋮** menu.
 </Callout>
+
+## Microsoft 365 access
+
+There are two kinds of Microsoft credential. Both start from an app registration in Microsoft Entra ID, but they need
+different permissions there.
+
+| Kind                   | Credential to add                      | Who Avintra acts as                  | Microsoft permissions | Used by                                                                                 |
+| ---------------------- | -------------------------------------- | ------------------------------------ | --------------------- | --------------------------------------------------------------------------------------- |
+| **Delegated sign-in**  | **Outlook**, **Excel** or **SharePoint** | The person who signs in              | Delegated             | The Outlook, Excel and SharePoint integrations, their agent tools and Home chat         |
+| **Application access** | **Microsoft 365 (application access)** | The application. No one signs in.    | Application           | The Microsoft 365 Outlook, Excel and SharePoint steps, and email and message triggers   |
+
+A **Microsoft 365 (application access)** credential asks for the **Client Id**, **Client Secret** and **Directory
+(tenant) ID**, all required. Use **Test connection** to check that Microsoft accepts them. The test doesn't check
+which mailboxes or sites the application can reach; the permissions granted in Microsoft decide that.
+
+**Outlook**, **Excel** and **SharePoint** credentials saved earlier with a **Directory (tenant) ID** are still offered
+to the Microsoft 365 steps and triggers, so agents and triggers that use them keep working. Adding one of these no
+longer asks for a tenant ID; for application access, add a **Microsoft 365 (application access)** credential.
 
 ## Fields
 

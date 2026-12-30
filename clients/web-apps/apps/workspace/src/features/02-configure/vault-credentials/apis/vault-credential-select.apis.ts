@@ -8,8 +8,8 @@ import { resolveVaultCredentialType } from "../utils/vault-credential-type.util"
 
 const baseAPIURL: string = `${import.meta.env.VITE_WORKSPACE_API_PATH}/vault-credential`;
 
-/** Lists the vault credentials of one app type. */
-const getVaultCredentialSelectOptions = (query?: string) => {
+/** Lists the vault credentials of one app type, optionally those usable for application access. */
+const getVaultCredentialSelectOptions = (query?: string, applicationAccess?: boolean) => {
   const credentialType = resolveVaultCredentialType(query);
   const queryURL = credentialType
     ? `option-to-select?type=${encodeURIComponent(credentialType)}`
@@ -18,6 +18,7 @@ const getVaultCredentialSelectOptions = (query?: string) => {
   return axiosInstance
     .get<IHttpResponse<VaultCredentialSelectDto[]>>(`${baseAPIURL}/${queryURL}`, {
       headers: getSpaceHeaders(),
+      params: { applicationAccess: applicationAccess || undefined },
     })
     .then((res) => res.data);
 };

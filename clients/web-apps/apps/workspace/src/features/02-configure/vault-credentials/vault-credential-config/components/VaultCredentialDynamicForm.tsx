@@ -1,7 +1,7 @@
-import { CopyableText, LoadingSpinner, Separator } from "@avplatform/ui";
+import { LoadingSpinner, Separator } from "@avplatform/ui";
 import { SubmitButton } from "@avplatform/ui/buttons";
 import { CrudDialogActions, useCrudDialogDirty } from "@avplatform/ui/crud-dialog";
-import { Form, FormLabelExt, InputField, SwitchField } from "@avplatform/ui/form";
+import { Form, InputField, SwitchField } from "@avplatform/ui/form";
 import { recordLabelClass } from "@avplatform/ui/record-sheet";
 import { type CrudActionType } from "@avplatform/ui/types";
 import { InfoIcon, SquaresFourIcon } from "@phosphor-icons/react";
@@ -9,6 +9,7 @@ import { useEffect, useState } from "react";
 import { Controller } from "react-hook-form";
 import { z } from "zod";
 
+import InputWithCopy from "@/components/input-with-copy/InputWithCopy";
 import { RenderField, shouldRenderField } from "@/features/dynamic-config-panel";
 import { refineSubmittedIO } from "@/features/dynamic-config-panel/utils/refine-submitted-io";
 
@@ -93,6 +94,8 @@ const VaultCredentialDynamicForm = ({ rowId, crudAction }: VaultCredentialDynami
   const isCustomApiToolSelected =
     isType === "CustomApiTool" || vaultCredentialData?.type === "CustomApiTool";
   const isOAuthCredential = Boolean(isType && OAUTH_CREDENTIAL_TYPES.has(isType));
+  const hasApplicationAccessAlternative =
+    isType === "Outlook" || isType === "Excel" || isType === "Sharepoint";
 
   const onSubmit = (formData: z.infer<typeof vaultCredentialConfigZodSchema>) => {
     setIsSubmitting(true);
@@ -233,7 +236,12 @@ const VaultCredentialDynamicForm = ({ rowId, crudAction }: VaultCredentialDynami
             nonErrorMessage={availabilityMessage}
           />
           {vaultCredentialConfig.map((field) => {
-            if (!shouldRenderField("Input", field, watchedValues)) {
+            const isUnsetTenantId =
+              hasApplicationAccessAlternative &&
+              field.name === "AzureTenantId" &&
+              !vaultCredentialData?.data?.AzureTenantId;
+
+            if (isUnsetTenantId || !shouldRenderField("Input", field, watchedValues)) {
               if (inputKeys.includes(field.name))
                 inputKeys.splice(inputKeys.indexOf(field.name), 1);
               return null;
@@ -277,23 +285,28 @@ const VaultCredentialDynamicForm = ({ rowId, crudAction }: VaultCredentialDynami
               <p>
                 After saving, a browser window opens where you sign in and grant access to your{" "}
                 {isType} account. Complete the consent there before the credential can be used.
+                {hasApplicationAccessAlternative
+                  ? " Avintra then acts as you. For access without a sign-in, add a Microsoft 365 (application access) credential instead."
+                  : ""}
               </p>
             )}
           </div>
-          <div className="space-y-1.5">
-            <FormLabelExt
-              label="OAuth redirect URL"
-              description={`Add this URL to the allowed redirect URIs in your ${isType} app configuration.`}
-            />
-            <div className="flex h-11 items-center rounded-md bg-sunken px-3.5 ring-1 ring-line">
-              <CopyableText
-                value={`${window.location.origin}${import.meta.env.VITE_WORKSPACE_API_PATH}/integration/oauth-callback`}
-                textClassName="text-[13px] text-muted-foreground"
-                className="min-w-0 flex-1"
-              />
-            </div>
-          </div>
+          <InputWithCopy
+            label="OAuth redirect URL"
+            description={`Add this URL to the allowed redirect URIs in your ${isType} app configuration.`}
+            value={`${window.location.origin}${import.meta.env.VITE_WORKSPACE_API_PATH}/integration/oauth-callback`}
+          />
         </>
+      )}
+      {isType === "Microsoft365Application" && (
+        <div className="flex items-start gap-2 rounded-lg bg-selected px-3.5 py-3 text-[12.5px] leading-5 text-ink ring-1 ring-line">
+          <InfoIcon className="mt-0.5 size-4 shrink-0" />
+          <p>
+            No one signs in. Avintra acts as the application, with the permissions granted to it in
+            Microsoft Entra ID. Used by the Microsoft 365 Outlook, Excel and SharePoint steps and by
+            email and message triggers.
+          </p>
+        </div>
       )}
       {isType && !isCustomApiToolSelected && action !== "create" && (
         <SwitchField

@@ -19,6 +19,7 @@ export enum VaultCredentialAppsEnum {
   Groq,
   Bedrock,
   Mistral,
+  Microsoft365Application,
 
   // --- Individual LiteLLM provider types (generated) ---
   A2a,
