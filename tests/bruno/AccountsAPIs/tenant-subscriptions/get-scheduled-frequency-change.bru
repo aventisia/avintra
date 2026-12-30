@@ -39,6 +39,12 @@ tests {
   });
 }
 
+script:post-response {
+  if (res.getStatus() == 200) {
+    bru.setVar("FREQ_EXPECTED_CHARGE", res.getBody().data.nextPayment.totalAmount);
+  }
+}
+
 docs {
   > The scheduled change stays pending while the current plan, limits and due date remain those of
   > the current frequency. The Next payment quote uses the target plan's price on the same date.

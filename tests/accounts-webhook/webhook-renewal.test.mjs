@@ -515,13 +515,42 @@ try {
   });
   const staleBilling = getBillingHistory(staleFixture.billingHistoryId);
   check(
-    "stale plan: matching amount for a plan that is no longer current or pending skips renewal and credits",
+    "unknown plan: matching amount for a priced plan that no longer exists skips renewal and credits",
     staleResponse.status === 200 &&
       JSON.stringify(getSubscription(staleFixture.subscriptionId)) === JSON.stringify(staleBefore) &&
       countCredits(staleFixture.subscriptionId) === 0 &&
       staleBilling.PaymentStatus === "Captured" &&
       Number(staleBilling.Amount) === currentPlanDefaults.price,
     JSON.stringify({ status: staleResponse.status, subscription: getSubscription(staleFixture.subscriptionId), billing: staleBilling }),
+  );
+
+  const cancelledFixture = createFixture({
+    withPending: true,
+    order: {
+      orderId: `order_test_cancelled_${crypto.randomUUID()}`,
+      pricedPlanId: "pending",
+      pricedAmount: pendingPlanDefaults.price,
+      pricedCurrency: "USD",
+    },
+  });
+  sql(
+    `update "TenantSubscriptions" set "PendingPlanId" = null, "PendingFrequency" = null where "Id" = ${quote(cancelledFixture.subscriptionId)};`,
+  );
+  const cancelledResponse = await sendOrderPaid(cancelledFixture.orderId, {
+    paymentId: `pay_test_cancelled_${crypto.randomUUID()}`,
+    amount: pendingPlanDefaults.price,
+  });
+  const cancelledSubscription = getSubscription(cancelledFixture.subscriptionId);
+  check(
+    "cancelled change: paying an order priced before the cancel applies the paid plan",
+    cancelledResponse.status === 200 &&
+      cancelledSubscription.PlanId === cancelledFixture.pendingPlanId &&
+      cancelledSubscription.Frequency === "Yearly" &&
+      Number(cancelledSubscription.MaxCredits) === pendingPlanDefaults.maxCredits &&
+      cancelledSubscription.PendingPlanId === null &&
+      dateOnly(cancelledSubscription.NextBillingDate) === "2100-01-28" &&
+      countCredits(cancelledFixture.subscriptionId) === 1,
+    JSON.stringify({ status: cancelledResponse.status, subscription: cancelledSubscription }),
   );
 
   const legacyFixture = createFixture({

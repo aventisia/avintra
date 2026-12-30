@@ -179,23 +179,7 @@ namespace AccountsAPIs.Services
                 _logger.LogError("Order creation failed. Amount: {Amount}, Currency: {Currency}, Credits: {Credits}, StatusCode: {StatusCode}, Message: {Message}",
                                  orderRequest.Amount, orderRequest.Currency, razorpayOrderRequestDto.Credits, orderResponse.StatusCode, orderResponse.Message);
 
-                try
-                {
-                    await _unitOfWork.ExecuteInTransactionAsync(async () =>
-                    {
-                        await _unitOfWork.AcquireAdvisoryLockAsync($"tenant-billing:{_tenantId}");
-
-                        _unitOfWork.BillingHistoryRepo.Delete(reservationEntity);
-                        if (!await _unitOfWork.SaveAsync())
-                        {
-                            throw new InvalidOperationException("Failed to delete the subscription order reservation.");
-                        }
-                    });
-                }
-                catch (Exception cleanupEx)
-                {
-                    _logger.LogError(cleanupEx, "Failed to remove the subscription order reservation after Razorpay order creation failed.");
-                }
+                await DeleteReservationAsync(reservationEntity);
 
                 serviceResponse.Message = $"Order creation failed: {orderResponse.Message ?? "Please try again."}";
                 return serviceResponse;
@@ -220,29 +204,7 @@ namespace AccountsAPIs.Services
             {
                 _logger.LogError(attachEx, "Failed to attach Razorpay Order ID {RazorpayOrderId} to subscription order reservation {ReservationId}.", razorpayOrderId, reservationEntity.Id);
 
-                try
-                {
-                    await _unitOfWork.ExecuteInTransactionAsync(async () =>
-                    {
-                        await _unitOfWork.AcquireAdvisoryLockAsync($"tenant-billing:{_tenantId}");
-                        _unitOfWork.BillingHistoryRepo.Detach(reservationEntity);
-                        var reservationToDelete = await _unitOfWork.BillingHistoryRepo
-                            .GetByConditionAsync(w => w.Id == reservationEntity.Id)
-                            .FirstOrDefaultAsync();
-                        if (reservationToDelete == null)
-                            return;
-
-                        _unitOfWork.BillingHistoryRepo.Delete(reservationToDelete);
-                        if (!await _unitOfWork.SaveAsync())
-                        {
-                            throw new InvalidOperationException("Failed to delete the subscription order reservation after attach failure.");
-                        }
-                    });
-                }
-                catch (Exception cleanupEx)
-                {
-                    _logger.LogError(cleanupEx, "Failed to remove subscription order reservation {ReservationId} after Razorpay Order ID {RazorpayOrderId} attach failure.", reservationEntity.Id, razorpayOrderId);
-                }
+                await DeleteReservationAsync(reservationEntity);
 
                 throw;
             }
@@ -257,6 +219,33 @@ namespace AccountsAPIs.Services
                                    razorpayOrderId.Replace("\r", " ").Replace("\n", " "),
                                    orderRequest.Amount.ToString().Replace("\r", " ").Replace("\n", " "));
             return serviceResponse;
+        }
+
+        private async Task DeleteReservationAsync(BillingHistory reservation)
+        {
+            try
+            {
+                await _unitOfWork.ExecuteInTransactionAsync(async () =>
+                {
+                    await _unitOfWork.AcquireAdvisoryLockAsync($"tenant-billing:{_tenantId}");
+                    _unitOfWork.BillingHistoryRepo.Detach(reservation);
+                    var storedReservation = await _unitOfWork.BillingHistoryRepo
+                        .GetByConditionAsync(w => w.Id == reservation.Id)
+                        .FirstOrDefaultAsync();
+                    if (storedReservation == null)
+                        return;
+
+                    _unitOfWork.BillingHistoryRepo.Delete(storedReservation);
+                    if (!await _unitOfWork.SaveAsync())
+                    {
+                        throw new InvalidOperationException("Failed to delete the subscription order reservation.");
+                    }
+                });
+            }
+            catch (Exception cleanupEx)
+            {
+                _logger.LogError(cleanupEx, "Failed to remove subscription order reservation {ReservationId}.", reservation.Id);
+            }
         }
 
         private async Task<ServiceResponse<RazorpayOrderRequestDto>> ProcessTopUpAsync(RazorpayOrderRequestDto razorpayOrderRequestDto)

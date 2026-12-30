@@ -1,0 +1,51 @@
+meta {
+  name: Settle payment for scheduled frequency change
+  type: http
+  seq: 4
+}
+
+post {
+  url: {{ACCOUNTS_API_BASE_URL}}/webhook
+  body: json
+  auth: none
+}
+
+body:json {
+  {}
+}
+
+script:pre-request {
+  const CryptoJS = require('crypto-js');
+  const payload = {
+    event: "order.paid",
+    payload: {
+      payment: {
+        entity: {
+          id: `pay_bruno_${Date.now()}`,
+          order_id: bru.getVar("FREQ_PRICE_ORDER_ID"),
+          status: "failed",
+          amount: 0,
+          currency: bru.getVar("FREQ_CURRENT_CURRENCY"),
+        },
+      },
+    },
+  };
+  const signature = CryptoJS.HmacSHA256(
+    JSON.stringify(payload),
+    bru.getEnvVar("RAZORPAY_WEBHOOK_SECRET"),
+  ).toString(CryptoJS.enc.Hex);
+
+  req.setHeader("X-Razorpay-Signature", signature);
+  req.setBody(payload);
+}
+
+tests {
+  test("responds with 200", function() {
+    expect(res.getStatus()).to.equal(200);
+  });
+}
+
+docs {
+  > Marks the order from `Price payment for scheduled frequency change` as failed, so it no longer
+  > counts as a pending payment. `RAZORPAY_WEBHOOK_SECRET` must match the Accounts API's.
+}
