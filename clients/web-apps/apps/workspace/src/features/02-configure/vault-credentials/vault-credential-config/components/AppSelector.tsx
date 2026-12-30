@@ -40,6 +40,7 @@ const POPULAR_VALUES = new Set([
   "SendGrid",
   "GitHub",
   "Outlook",
+  "Microsoft365Application",
   "Teams",
   "GeneralCredentials",
   "GoogleGemini",

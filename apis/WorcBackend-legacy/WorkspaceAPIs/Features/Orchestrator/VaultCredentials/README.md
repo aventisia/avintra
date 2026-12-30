@@ -23,7 +23,7 @@ page; the persisted record is a vault credential.
 | `GET` | `decrypted-data/by-name/{vaultCredentialName}` | Metadata plus decrypted key-values by name. |
 | `POST` | `{vaultCredentialId}/connect-link` | Mint a Corsair OAuth connect link. |
 | `GET` | `{vaultCredentialId}/oauth-status` | Corsair OAuth connection status. |
-| `POST` | `{vaultCredentialId}/connection-test` | Corsair credential connection test. |
+| `POST` | `{vaultCredentialId}/connection-test` | Connection test (Corsair, or a token request for `Microsoft365Application`). |
 
 ## Scoping invariants
 
@@ -113,6 +113,17 @@ connectors, uses the same app-only Microsoft form, and is not mirrored to Corsai
 The rename script above leaves Excel-node flows working (connectors resolve their
 credential by name), but the Excel dropdown only lists `Excel` credentials, so users
 create one before selecting a credential for an Excel node.
+
+### Microsoft application access
+
+`Microsoft365Application` is the app-only (client credentials) type: `ClientId`, `ClientSecret` (encrypted) and
+`AzureTenantId`, all required, with no Corsair plugin and no consent flow. `option-to-select?type=<service>&applicationAccess=true`
+lists it together with credentials of `<service>` that have an `AzureTenantId`; only the in-house Microsoft 365 steps and
+the email and message triggers ask for that. The connector and trigger token paths resolve by name and read the same
+three fields, so they do not check the type.
+
+Delegated Outlook, Excel and SharePoint forms no longer ask for a tenant ID (Corsair signs in through `/common`); it shows only on a
+credential that already has one. An update never deletes a stored tenant ID the form could not show.
 
 ## Persistence and compatibility
 

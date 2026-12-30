@@ -1,6 +1,10 @@
 import { describe, expect, it } from "vitest";
 
-import { getVaultCredentialBrandIcon, resolveVaultCredentialType } from "../vault-credential.util";
+import {
+  getVaultCredentialBrandIcon,
+  isApplicationAccessField,
+  resolveVaultCredentialType,
+} from "../vault-credential.util";
 
 describe("resolveVaultCredentialType", () => {
   it("maps a service-specific M365 connector to its vault type", () => {
@@ -16,6 +20,14 @@ describe("resolveVaultCredentialType", () => {
   it("keeps every other type as the field names it", () => {
     expect(resolveVaultCredentialType("OpenAI")).toBe("OpenAI");
     expect(resolveVaultCredentialType(undefined)).toBeUndefined();
+  });
+});
+
+describe("isApplicationAccessField", () => {
+  it("is true only for in-house Microsoft 365 connector fields", () => {
+    expect(isApplicationAccessField("M365")).toBe(true);
+    expect(isApplicationAccessField("Outlook")).toBe(false);
+    expect(isApplicationAccessField(undefined)).toBe(false);
   });
 });
 

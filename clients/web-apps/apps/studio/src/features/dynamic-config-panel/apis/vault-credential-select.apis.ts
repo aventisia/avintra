@@ -8,7 +8,11 @@ import { resolveVaultCredentialType } from "../utils/vault-credential.util";
 
 const baseAPIURL: string = `${import.meta.env.VITE_WORKSPACE_API_PATH}/vault-credential`;
 
-const getVaultCredentialSelectOptions = (query?: string, flowId?: string) => {
+const getVaultCredentialSelectOptions = (
+  query?: string,
+  flowId?: string,
+  applicationAccess?: boolean,
+) => {
   const credentialType = resolveVaultCredentialType(query);
   const queryURL = credentialType
     ? `option-to-select?type=${encodeURIComponent(credentialType)}`
@@ -17,7 +21,7 @@ const getVaultCredentialSelectOptions = (query?: string, flowId?: string) => {
   return axiosInstance
     .get<IHttpResponse<VaultCredentialSelectDto[]>>(`${baseAPIURL}/${queryURL}`, {
       headers: getStudioSpaceHeaders(),
-      params: flowId ? { flowId } : undefined,
+      params: { flowId: flowId || undefined, applicationAccess: applicationAccess || undefined },
     })
     .then((res) => res.data);
 };

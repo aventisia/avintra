@@ -39,9 +39,9 @@ public class VaultCredentialController : BaseApiController
 
     /// <summary>Retrieves vault credentials as selectable options, limited to those the given agent may use.</summary>
     [HttpGet("option-to-select")]
-    public async Task<ActionResult<ServiceResponse<IEnumerable<SelectOption>>>> GetSelectableVaultCredentialOptions(VaultCredentialTypesEnum? type, [FromQuery] Guid? flowId)
+    public async Task<ActionResult<ServiceResponse<IEnumerable<SelectOption>>>> GetSelectableVaultCredentialOptions(VaultCredentialTypesEnum? type, [FromQuery] Guid? flowId, [FromQuery] bool applicationAccess)
     {
-        return ResultHelper(await _vaultCredentialService.GetSelectableVaultCredentialOptionsAsync(type, flowId));
+        return ResultHelper(await _vaultCredentialService.GetSelectableVaultCredentialOptionsAsync(type, flowId, applicationAccess));
     }
 
     /// <summary>Retrieves a vault credential by its ID.</summary>
@@ -131,11 +131,11 @@ public class VaultCredentialController : BaseApiController
         return ResultHelper(await _vaultCredentialService.GetOAuthConnectionStatusAsync(vaultCredentialId));
     }
 
-    /// <summary>Tests a Corsair vault credential connection.</summary>
+    /// <summary>Tests a vault credential connection.</summary>
     [HttpPost("{vaultCredentialId}/connection-test")]
     [Authorize(Roles = CredentialWriterRoles)]
-    public async Task<ActionResult<ServiceResponse<CorsairCredentialTestResult>>> TestCorsairCredential(Guid vaultCredentialId)
+    public async Task<ActionResult<ServiceResponse<CorsairCredentialTestResult>>> TestCredentialConnection(Guid vaultCredentialId)
     {
-        return ResultHelper(await _vaultCredentialService.TestCorsairCredentialAsync(vaultCredentialId));
+        return ResultHelper(await _vaultCredentialService.TestCredentialConnectionAsync(vaultCredentialId));
     }
 }
