@@ -41,6 +41,8 @@ _CLOSE_CODES = {
     "user_initiated": WS_CLOSE_NORMAL,
     "task_completed": WS_CLOSE_NORMAL,
     "job_shutdown": WS_CLOSE_NORMAL,
+    "inactivity": WS_CLOSE_NORMAL,
+    "no_response": WS_CLOSE_NORMAL,
     "error": WS_CLOSE_UPSTREAM_FAILURE,
 }
 
@@ -889,12 +891,18 @@ class VoiceSessionEvents:
             code=close_code_for(reason, error=error, code=code),
         )
 
-    async def aclose(self) -> None:
-        if self._turn_tasks:
+    async def aclose(self, *, wait_for_turns: bool = True) -> None:
+        if wait_for_turns and self._turn_tasks:
             await asyncio.gather(*list(self._turn_tasks), return_exceptions=True)
         closer = getattr(self._publish, "aclose", None)
         if closer is not None:
             await closer()
+
+    async def drain_turn_tasks(self) -> None:
+        """Wait for turn-timing writes still running after an early close."""
+
+        while pending := [task for task in self._turn_tasks if not task.done()]:
+            await asyncio.gather(*pending, return_exceptions=True)
 
     def _matching_turn(self, turn_id: int) -> _Turn | None:
         return self._turn if self._turn is not None and self._turn.id == turn_id else None

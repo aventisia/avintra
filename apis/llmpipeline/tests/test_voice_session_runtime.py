@@ -46,6 +46,9 @@ class _FakeConsent:
         self.awaiting = False
         return ["audio"]
 
+    def begin_withdrawal(self, _transcript: str) -> bool:
+        return False
+
 
 def _pipeline_session(**agent_settings) -> VoiceSession:
     session = VoiceSession(
@@ -115,12 +118,12 @@ def _teardown_session(monkeypatch, tmp_path, calls: list[str], **overrides):
     path.write_bytes(b"ogg")
     monkeypatch.setattr(session_runtime, "upload_raw_recording", record("upload"))
     monkeypatch.setattr(session_runtime, "finalize_recording", record("finalize"))
-    monkeypatch.setattr(session_runtime, "delete_room", record("delete_room"))
     monkeypatch.setattr(
         session_runtime, "write_recording_status", lambda *_a, **_k: None
     )
     fields = dict(
-        ctx=SimpleNamespace(),
+        ctx=SimpleNamespace(delete_room=record("delete_room")),
+        room_deleted=False,
         claims=_claims(),
         agent_settings={},
         recording=SimpleNamespace(path=path, started_at=None, stop=record("stop")),
@@ -171,7 +174,198 @@ def test_a_failing_provider_close_still_saves_the_recording_and_removes_the_room
 
     asyncio.run(_finish(session))
 
+    assert "lifecycle" in calls
     assert "stt_usage" in calls
+    assert calls.index("stop") < calls.index("upload") < calls.index("finalize")
+    assert "delete_room" in calls
+
+
+def test_a_failed_status_write_still_publishes_close_and_deletes_the_room(
+    monkeypatch, tmp_path
+):
+    calls: list[str] = []
+
+    async def fail_status(*_args, **_kwargs):
+        calls.append("lifecycle_failed")
+        raise RuntimeError("database unavailable")
+
+    session = _teardown_session(
+        monkeypatch,
+        tmp_path,
+        calls,
+        lifecycle=SimpleNamespace(
+            finish=fail_status, record_end=_raise
+        ),
+        close_reason="user_initiated",
+    )
+
+    asyncio.run(_finish(session))
+
+    assert calls.index("events") < calls.index("delete_room")
+    assert calls.index("delete_room") < calls.index("lifecycle_failed")
+    assert calls.count("delete_room") == 1
+
+
+def test_a_slow_status_write_does_not_delay_the_fast_close(monkeypatch, tmp_path):
+    calls: list[str] = []
+    release = asyncio.Event()
+
+    async def slow_status(*_args, **_kwargs):
+        calls.append("status_started")
+        await release.wait()
+        calls.append("status_done")
+
+    async def record_end(*_args, **_kwargs):
+        calls.append("record_end")
+
+    async def run() -> None:
+        session = _teardown_session(
+            monkeypatch,
+            tmp_path,
+            calls,
+            lifecycle=SimpleNamespace(finish=slow_status, record_end=record_end),
+            close_reason="user_initiated",
+        )
+        finishing = asyncio.create_task(_finish(session))
+        await asyncio.sleep(0.01)
+
+        assert calls.index("events") < calls.index("delete_room") < calls.index(
+            "status_started"
+        )
+        assert "status_done" not in calls
+
+        release.set()
+        await finishing
+
+    asyncio.run(run())
+
+    assert calls.count("delete_room") == 1
+    assert calls.index("status_done") < calls.index("record_end")
+
+
+def test_a_failed_room_deletion_is_retried_at_the_end_of_finish(
+    monkeypatch, tmp_path
+):
+    calls: list[str] = []
+    attempts = 0
+
+    async def flaky_delete() -> None:
+        nonlocal attempts
+        attempts += 1
+        calls.append("delete_room")
+        if attempts == 1:
+            raise RuntimeError("room unavailable")
+
+    session = _teardown_session(
+        monkeypatch, tmp_path, calls, close_reason="user_initiated"
+    )
+    session.ctx = SimpleNamespace(delete_room=flaky_delete)
+
+    asyncio.run(_finish(session))
+
+    assert attempts == 2
+    assert session.room_deleted is True
+    assert calls.count("events") == 1
+    assert calls.index("events") < calls.index("delete_room")
+
+
+def test_a_timed_out_room_deletion_is_retried_later(monkeypatch, tmp_path):
+    calls: list[str] = []
+    attempts = 0
+    monkeypatch.setattr(session_runtime, "DELETE_ROOM_TIMEOUT_SECONDS", 0.01)
+
+    async def slow_then_ok() -> None:
+        nonlocal attempts
+        attempts += 1
+        if attempts == 1:
+            await asyncio.Event().wait()
+
+    session = _teardown_session(
+        monkeypatch, tmp_path, calls, close_reason="user_initiated"
+    )
+    session.ctx = SimpleNamespace(delete_room=slow_then_ok)
+
+    asyncio.run(_finish(session))
+
+    assert attempts == 2
+    assert session.room_deleted is True
+
+
+def test_a_hold_during_pending_consent_does_not_mute_the_reask(monkeypatch):
+    monkeypatch.setattr(session_runtime.settings, "VOICE_CONSENT_TIMEOUT_SECONDS", 0)
+    monkeypatch.setattr(session_runtime, "CONSENT_REASK_GRACE_SECONDS", 0)
+    session = _pipeline_session()
+    session.consent = _FakeConsent()
+    session.consent_gate = _consent_gate_for(session, session.consent)
+    said: list[str] = []
+    session.agent_session = SimpleNamespace(
+        options=SimpleNamespace(
+            preemptive_generation={"enabled": False, "preemptive_tts": False}
+        ),
+        say=lambda text, **_kwargs: said.append(text),
+    )
+
+    session.on_user_input_transcribed(
+        SimpleNamespace(is_final=True, transcript="hold on")
+    )
+    assert session.call_controller.held is False
+    assert session.consent_gate.awaiting is True
+
+    asyncio.run(session._consent_timeout())
+
+    assert any("Please say yes or no." in text for text in said)
+    assert session.consent_gate.awaiting is False
+
+
+def test_fast_close_drains_pending_turn_timing(monkeypatch, tmp_path):
+    calls: list[str] = []
+
+    async def persist_turn(_turn_id, _timing) -> None:
+        await asyncio.sleep(0.01)
+        calls.append("turn_timing")
+
+    async def run() -> None:
+        events = VoiceSessionEvents(
+            "conversation", publish=lambda _payload: None, persist_turn=persist_turn
+        )
+        turn = events.begin_turn()
+        events.assistant_delta(turn, "hello")
+        events.tts_first_audio(turn)
+        events.finish_turn(turn)
+        session = _teardown_session(
+            monkeypatch,
+            tmp_path,
+            calls,
+            events=events,
+            close_reason="user_initiated",
+        )
+        await _finish(session)
+        assert "turn_timing" in calls
+
+    asyncio.run(run())
+
+
+def test_a_failed_consent_resolution_does_not_abort_teardown(monkeypatch, tmp_path):
+    calls: list[str] = []
+
+    async def fail_consent() -> set[str]:
+        await asyncio.sleep(0)
+        calls.append("consent_failed")
+        raise RuntimeError("consent side effects failed")
+
+    async def run() -> None:
+        session = _teardown_session(
+            monkeypatch,
+            tmp_path,
+            calls,
+            consent_resolution_task=asyncio.create_task(fail_consent()),
+        )
+        await _finish(session)
+
+    asyncio.run(run())
+
+    assert "consent_failed" in calls
+    assert "agent_session" in calls
     assert calls.index("stop") < calls.index("upload") < calls.index("finalize")
     assert "delete_room" in calls
 
@@ -232,12 +426,12 @@ def test_the_provider_session_closes_and_bills_before_the_recording_work(
     path.write_bytes(b"ogg")
     monkeypatch.setattr(session_runtime, "upload_raw_recording", record("upload"))
     monkeypatch.setattr(session_runtime, "finalize_recording", record("finalize"))
-    monkeypatch.setattr(session_runtime, "delete_room", record("delete_room"))
     monkeypatch.setattr(
         session_runtime, "write_recording_status", lambda *_a, **_k: None
     )
     session = SimpleNamespace(
-        ctx=SimpleNamespace(),
+        ctx=SimpleNamespace(delete_room=record("delete_room")),
+        room_deleted=False,
         claims=_claims(),
         agent_settings={},
         recording=SimpleNamespace(path=path, started_at=None, stop=record("stop")),

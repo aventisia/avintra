@@ -38,6 +38,14 @@ from app.features.redaction import RedactionPolicy
 from app.features.voice_sessions.worker_token import MAX_CALL_DURATION_SECONDS
 
 from .call_analysis import CallAnalysis
+from .call_control import (
+    COMMAND_END,
+    COMMAND_HOLD,
+    HOLD_RESUMED_NOTICE,
+    CallCommand,
+    CallControlAgent,
+    CallController,
+)
 from .chat_bridge import (
     KnowledgePrefetcher,
     VoiceChatBridge,
@@ -215,6 +223,7 @@ HUMAN_LEFT_MESSAGE = (
 FINISH_TIMEOUT_SECONDS = 120.0
 DELETE_ROOM_TIMEOUT_SECONDS = 5.0
 STT_USAGE_DRAIN_TIMEOUT_SECONDS = 5.0
+TURN_TIMING_DRAIN_TIMEOUT_SECONDS = 5.0
 
 def _perf_counter_at(wall_clock_at: float | None) -> float | None:
     if not isinstance(wall_clock_at, (int, float)):
@@ -423,10 +432,101 @@ class VoiceSession:
     analysis: CallAnalysis | None = None
     is_transcript_written: bool = False
     transcript_redaction_close: asyncio.Task[None] | None = None
+    call_controller: CallController | None = None
+    caller_turn_segments: list[str] = field(default_factory=list)
+    observed_caller_turn_text: str | None = None
+    room_deleted: bool = False
+    teardown_task: asyncio.Task[None] | None = None
+
+    def __post_init__(self) -> None:
+        if self.call_controller is None:
+            self.call_controller = CallController(
+                on_end=self._end_from_call_control,
+                set_audio_enabled=self._set_agent_audio_enabled,
+                interrupt_agent=self._interrupt_unscripted_speech,
+                speak=self._speak_hold_resumed,
+                is_passive=self._agent_is_passive,
+                hold_allowed=lambda: not self.consent_pending(),
+            )
+
+    def _end_from_call_control(self, reason: str) -> None:
+        self.mark_closed(reason)
+
+    def _set_agent_audio_enabled(self, enabled: bool) -> None:
+        output = getattr(self.agent_session, "output", None)
+        setter = getattr(output, "set_audio_enabled", None)
+        if not callable(setter):
+            return
+        try:
+            setter(enabled)
+        except Exception:
+            logger.exception("[voice-agent] call audio toggle failed")
+
+    def _speak_hold_resumed(self) -> None:
+        self.speak_verbatim(HOLD_RESUMED_NOTICE)
+
+    def _agent_is_passive(self) -> bool:
+        if self.pre_passive_agent is not None:
+            return True
+        escalation = self.escalation
+        if escalation is not None and (
+            getattr(escalation, "is_transferring", False)
+            or getattr(escalation, "is_connected", False)
+        ):
+            return True
+        try:
+            current_agent = getattr(self.agent_session, "current_agent", None)
+        except RuntimeError:
+            return False
+        return isinstance(current_agent, PassiveAgent)
+
+    def _handle_call_control(self, transcript: str) -> CallCommand | None:
+        controller = self.call_controller
+        if controller is None:
+            return None
+        return controller.handle_caller_transcript(transcript)
+
+    def _clear_caller_turn(self) -> None:
+        self.caller_turn_segments.clear()
+        self.observed_caller_turn_text = None
+
+    def _append_caller_turn(self, transcript: str) -> None:
+        segment = (transcript or "").strip()
+        if segment:
+            self.caller_turn_segments.append(segment)
+
+    def _flush_caller_turn(self, *, force: bool = False) -> bool:
+        controller = self.call_controller
+        if not self.caller_turn_segments:
+            return False
+        if not force and controller is not None and controller.caller_speaking:
+            return False
+        text = " ".join(self.caller_turn_segments).strip()
+        if controller is not None:
+            command = self._handle_call_control(text)
+            if controller.ended or (
+                command is not None
+                and command.kind in (COMMAND_END, COMMAND_HOLD)
+            ):
+                return True
+        if text != self.observed_caller_turn_text:
+            self.observed_caller_turn_text = text
+            self._observe_consent(text)
+            self._observe_handover_answer(text)
+        return False
+
+    def _complete_caller_turn(self, text: str) -> None:
+        segment = (text or "").strip()
+        if segment:
+            self.caller_turn_segments = [segment]
+            self._flush_caller_turn(force=True)
+        self._clear_caller_turn()
 
     def mark_closed(self, reason: str, *, error: bool = False) -> None:
         if error:
             self.failed = True
+        if self.call_controller is not None:
+            self.call_controller.cancel()
         if self.close_reason:
             return
         self.close_reason = reason
@@ -1417,6 +1517,8 @@ class VoiceSession:
         state = str(getattr(event.new_state, "value", event.new_state))
         old_state = str(getattr(event.old_state, "value", event.old_state))
         self.agent_state = state
+        if self.call_controller is not None:
+            self.call_controller.on_agent_state_changed(state, old_state)
         if self.end_call_requested:
             self._end_call_when_goodbye_finishes(state)
         if state == "speaking":
@@ -1474,9 +1576,12 @@ class VoiceSession:
     def _interrupt_unscripted_speech(self) -> None:
         if self.agent_session is None:
             return
+        interrupt = getattr(self.agent_session, "interrupt", None)
+        if not callable(interrupt):
+            return
         try:
-            self.agent_session.interrupt(force=True)
-        except RuntimeError:
+            interrupt(force=True)
+        except (RuntimeError, AttributeError):
             return
 
     def on_user_state_changed(self, event) -> None:
@@ -1484,11 +1589,16 @@ class VoiceSession:
         if state == "speaking":
             # IMPORTANT NOTE: a caller who talks over the goodbye still has something to say.
             self.cancel_end_call()
+            self._clear_caller_turn()
             if self.caller_speaking_started_at is None:
                 self.caller_speaking_started_at = time.perf_counter()
             self.caller_spoken_at = None
         elif state == "listening" and self.caller_speaking_started_at is not None:
             self.caller_spoken_at = time.perf_counter()
+        if self.call_controller is not None:
+            self.call_controller.on_user_state_changed(state)
+        if state == "listening":
+            self._flush_caller_turn()
         if state == "listening" and self.consent_answer_pending_final:
             # IMPORTANT NOTE: the provider's end-of-turn for the consent answer
             # arrives with its delayed final transcript, not as a new caller turn.
@@ -1500,6 +1610,7 @@ class VoiceSession:
     def on_user_input_transcribed(self, event) -> None:
         if event.is_final:
             transcript = event.transcript or ""
+            self._append_caller_turn(transcript)
             if self.consent_pending() and transcript.strip():
                 self.consent_answer_text = transcript
             if self.consent_answer_pending_final:
@@ -1514,7 +1625,7 @@ class VoiceSession:
                 self.discard_realtime_marks()
                 self.events.caller_transcript(transcript)
                 self.events.resume_listening()
-                self._observe_consent(transcript)
+                self._flush_caller_turn()
                 return
             self._cancel_consent_interim()
             if self.knowledge_prefetcher is not None:
@@ -1531,7 +1642,7 @@ class VoiceSession:
                     self.caller_spoken_at = None
                     self._capture_recording_window(start_at, end_at, transcript)
                 self.events.caller_transcript(event.transcript)
-                self._observe_consent(transcript)
+                self._flush_caller_turn()
                 return
             if transcript.strip():
                 if self.consent_exchange and not self.consent_pending():
@@ -1556,9 +1667,13 @@ class VoiceSession:
                 self.caller_spoken_at = None
                 self._capture_recording_window(start_at, end_at, transcript)
             self.events.caller_transcript(event.transcript)
-            self._observe_consent(transcript)
-            self._observe_handover_answer(transcript)
+            self._flush_caller_turn()
         else:
+            if self.call_controller is not None:
+                was_speaking = self.call_controller.caller_speaking
+                self.call_controller.on_caller_interim()
+                if not was_speaking and self.call_controller.caller_speaking:
+                    self._clear_caller_turn()
             self.events.caller_interim(event.transcript)
             if self.knowledge_prefetcher is not None and not self.consent_pending():
                 self.knowledge_prefetcher.prefetch(event.transcript)
@@ -1609,6 +1724,8 @@ class VoiceSession:
             self._capture_assistant_text("")
 
     def on_assistant_speech(self, text: str, interrupted: bool) -> None:
+        if text and not interrupted and self.call_controller is not None:
+            self.call_controller.on_agent_transcript()
         if not text or not self.recording_redaction_active:
             return
         if interrupted:
@@ -1627,6 +1744,14 @@ class VoiceSession:
             return
 
         text = item.text_content or ""
+        interrupted = bool(getattr(item, "interrupted", False))
+        if item.role == "assistant":
+            controller = self.call_controller
+            if controller is not None and (controller.held or controller.ended):
+                self.discard_realtime_marks()
+                return
+            if controller is not None and not interrupted:
+                controller.on_agent_transcript()
         if item.role == "assistant" and self._consume_realtime_scripted_item(text):
             # IMPORTANT NOTE: scripted openings are suppressed here because the
             # explicit persistence path already emits and stores the opening.
@@ -1657,7 +1782,7 @@ class VoiceSession:
             if self.handover is not None and self.handover.pending is not None:
                 self._capture_handover_question(
                     text,
-                    interrupted=bool(getattr(item, "interrupted", False)),
+                    interrupted=interrupted,
                 )
 
             # IMPORTANT NOTE: LiveKit emits the assistant item after playout, so
@@ -1877,6 +2002,8 @@ class VoiceSession:
         if self.agent_session is None:
             return
         self.clear_pending_handover()
+        if self.call_controller is not None:
+            self.call_controller.pause()
         # IMPORTANT NOTE: keep the agent that was speaking so a human who hangs up
         # hands the call back instead of leaving the caller in silence.
         if not isinstance(self.agent_session.current_agent, PassiveAgent):
@@ -1933,6 +2060,9 @@ class VoiceSession:
         self.pre_passive_agent = None
         if agent is not None and self.agent_session is not None:
             self.agent_session.update_agent(agent)
+        if self.call_controller is not None:
+            self.call_controller.release_hold(announce=False)
+            self.call_controller.resume()
         logger.info(
             "[voice-agent] human left the call conversation=%s reason=%s",
             self.claims.conversation_id,
@@ -2334,6 +2464,8 @@ async def _room_options(session: VoiceSession) -> RoomOptions:
 
 
 def _wire_agent_session(session: VoiceSession, agent_session: AgentSession) -> None:
+    agent_session.call_controller = session.call_controller
+    agent_session.on_caller_turn_completed = session._complete_caller_turn
     agent_session.on("agent_state_changed", session.on_agent_state_changed)
     agent_session.on("user_state_changed", session.on_user_state_changed)
     agent_session.on("user_input_transcribed", session.on_user_input_transcribed)
@@ -2548,37 +2680,61 @@ async def run_session(
         session.mark_closed("error", error=True)
     finally:
         finish_completed = False
+        fast_close = (session.close_reason or "") == "user_initiated"
         # IMPORTANT NOTE: LiveKit cancels this function 15 seconds after the room is gone,
-        # even mid-teardown, so the analysis runs as a shutdown callback, which it waits for.
-        if session.analysis is not None:
-
-            async def _on_call_ended() -> None:
+        # even mid-teardown, so the analysis and a fast close's detached teardown run as
+        # shutdown callbacks, which it waits for.
+        async def _on_call_ended() -> None:
+            teardown = getattr(session, "teardown_task", None)
+            if teardown is not None and not teardown.done():
+                await asyncio.gather(teardown, return_exceptions=True)
+            if session.analysis is not None:
                 await _analyze_call(session)
 
+        if session.analysis is not None or fast_close:
             ctx.add_shutdown_callback(_on_call_ended)
+        finish_task: asyncio.Task[None] | None = None
+        if fast_close:
+            finish_task = asyncio.create_task(_finish(session))
+            session.teardown_task = finish_task
         try:
-            await asyncio.wait_for(_finish(session), timeout=FINISH_TIMEOUT_SECONDS)
+            if finish_task is None:
+                await asyncio.wait_for(_finish(session), timeout=FINISH_TIMEOUT_SECONDS)
+            else:
+                await asyncio.wait_for(
+                    asyncio.shield(finish_task), timeout=FINISH_TIMEOUT_SECONDS
+                )
             finish_completed = True
         except TimeoutError:
+            if finish_task is not None:
+                finish_task.cancel()
+                await asyncio.gather(finish_task, return_exceptions=True)
             logger.error(
                 "[voice-agent] teardown timed out conversation=%s",
+                claims.conversation_id,
+            )
+        except asyncio.CancelledError:
+            raise
+        except Exception:
+            logger.exception(
+                "[voice-agent] teardown failed conversation=%s",
                 claims.conversation_id,
             )
         finally:
             # IMPORTANT NOTE: a timed-out `_finish` may never reach its own webhook
             # trigger or room deletion, so run both best-effort here; the helper
             # records completion so a normal teardown never triggers twice.
-            await _notify_transcript_webhook_ready(session)
-            if not finish_completed:
-                try:
-                    await asyncio.wait_for(
-                        delete_room(session.ctx), timeout=DELETE_ROOM_TIMEOUT_SECONDS
-                    )
-                except TimeoutError:
-                    logger.error(
-                        "[voice-agent] room deletion timed out conversation=%s",
-                        claims.conversation_id,
-                    )
+            teardown_running = finish_task is not None and not finish_task.done()
+            if not teardown_running:
+                await _notify_transcript_webhook_ready(session)
+            if (
+                not finish_completed
+                and not getattr(session, "room_deleted", False)
+                and not teardown_running
+            ):
+                await _delete_room_once(
+                    session, timeout=DELETE_ROOM_TIMEOUT_SECONDS
+                )
 
 
 async def run_pipeline_session(session: VoiceSession) -> None:
@@ -2706,7 +2862,11 @@ async def run_pipeline_session(session: VoiceSession) -> None:
         if not await _start_agent_session(
             session,
             session.agent_session.start(
-                agent=Agent(instructions=""),
+                agent=CallControlAgent(
+                    instructions="",
+                    controller=session.call_controller,
+                    on_turn_completed=session._complete_caller_turn,
+                ),
                 room=session.ctx.room,
                 room_options=room_options,
                 record=False,
@@ -2715,6 +2875,8 @@ async def run_pipeline_session(session: VoiceSession) -> None:
             return
         session.timing.agent_started_at = time.perf_counter()
         _publish_connection_timing(session, "pipeline")
+        if session.call_controller is not None:
+            session.call_controller.start()
         waived_recording = session.waived_recording()
         if session.consent is not None and not session.consent.requires_disclosure:
             if not waived_recording:
@@ -2827,10 +2989,12 @@ async def run_realtime_session(
         if not await _start_agent_session(
             session,
             session.agent_session.start(
-                agent=Agent(
+                agent=CallControlAgent(
                     instructions=instructions,
                     chat_ctx=chat_ctx,
                     tools=tools,
+                    controller=session.call_controller,
+                    on_turn_completed=session._complete_caller_turn,
                 ),
                 room=session.ctx.room,
                 room_options=room_options,
@@ -2840,6 +3004,8 @@ async def run_realtime_session(
             return
         session.timing.agent_started_at = time.perf_counter()
         _publish_connection_timing(session, "realtime")
+        if session.call_controller is not None:
+            session.call_controller.start()
         waived_recording = session.waived_recording()
         if session.consent is not None and not session.consent.requires_disclosure:
             if not waived_recording:
@@ -2986,10 +3152,104 @@ async def _analyze_call(session: VoiceSession) -> None:
     await session.analysis.run()
 
 
+async def _publish_session_closed(
+    session: VoiceSession, *, wait_for_turns: bool = True
+) -> None:
+    try:
+        session.events.close(
+            session.close_reason or "job_shutdown",
+            error=session.close_failed,
+            code=session.close_code,
+        )
+    except Exception:
+        logger.exception(
+            "[voice-agent] session close event failed conversation=%s",
+            session.claims.conversation_id,
+        )
+    aclose = getattr(session.events, "aclose", None)
+    if not callable(aclose):
+        return
+    try:
+        if not wait_for_turns and isinstance(session.events, VoiceSessionEvents):
+            await aclose(wait_for_turns=False)
+        else:
+            await aclose()
+    except Exception:
+        logger.exception(
+            "[voice-agent] session close publish failed conversation=%s",
+            session.claims.conversation_id,
+        )
+
+
+async def _write_recording_status_safe(
+    session: VoiceSession,
+    status: str,
+    *,
+    reason: str | None = None,
+    started_at: datetime | None = None,
+) -> None:
+    try:
+        await asyncio.to_thread(
+            write_recording_status,
+            session.claims,
+            status,
+            reason=reason,
+            started_at=started_at,
+        )
+    except Exception:
+        logger.exception(
+            "[voice-agent] recording status write failed conversation=%s",
+            session.claims.conversation_id,
+        )
+
+
+async def _delete_room_once(
+    session: VoiceSession, *, timeout: float | None = None
+) -> None:
+    if getattr(session, "room_deleted", False):
+        return
+    try:
+        deletion = session.ctx.delete_room()
+        if timeout is not None:
+            await asyncio.wait_for(deletion, timeout=timeout)
+        else:
+            await deletion
+        session.room_deleted = True
+    except TimeoutError:
+        logger.error(
+            "[voice-agent] room deletion timed out conversation=%s",
+            session.claims.conversation_id,
+        )
+    except Exception:
+        logger.exception(
+            "[voice-agent] room deletion failed conversation=%s",
+            session.claims.conversation_id,
+        )
+
+
 async def _finish(session: VoiceSession) -> None:
+    controller = getattr(session, "call_controller", None)
+    if controller is not None:
+        controller.cancel()
+    # IMPORTANT NOTE: the caller's one-second end requirement cannot wait behind
+    # the terminal status write, recording, redaction, or usage flushes, so its
+    # close event and room deletion run first while the rest continued
+    # best-effort.
+    fast_close = (session.close_reason or "") == "user_initiated"
+    if fast_close:
+        await _publish_session_closed(session, wait_for_turns=False)
+        await _delete_room_once(
+            session, timeout=min(DELETE_ROOM_TIMEOUT_SECONDS, 1.0)
+        )
     # IMPORTANT NOTE: persist the terminal status before the slow closes, so a
     # hung provider or room close still frees the per-user session cap.
-    await session.lifecycle.finish(failed=session.failed or session.close_failed)
+    try:
+        await session.lifecycle.finish(failed=session.failed or session.close_failed)
+    except Exception:
+        logger.exception(
+            "[voice-agent] terminal status write failed conversation=%s",
+            session.claims.conversation_id,
+        )
     end_record = asyncio.create_task(_record_call_end(session))
     escalation = getattr(session, "escalation", None)
     if escalation is not None:
@@ -2998,6 +3258,11 @@ async def _finish(session: VoiceSession) -> None:
         except TimeoutError:
             logger.warning(
                 "[voice-agent] escalation teardown timed out conversation=%s",
+                session.claims.conversation_id,
+            )
+        except Exception:
+            logger.exception(
+                "[voice-agent] escalation teardown failed conversation=%s",
                 session.claims.conversation_id,
             )
     introduction_task = getattr(session, "introduction_task", None)
@@ -3070,6 +3335,11 @@ async def _finish(session: VoiceSession) -> None:
                     session.claims.conversation_id,
                 )
                 consent_resolution.cancel()
+            except Exception:
+                logger.exception(
+                    "[voice-agent] consent side effects failed conversation=%s",
+                    session.claims.conversation_id,
+                )
         await asyncio.gather(consent_resolution, return_exceptions=True)
     # IMPORTANT NOTE: the provider session bills until it closes, so it closes and
     # its usage posts before the slow recording upload and redaction work.
@@ -3084,7 +3354,10 @@ async def _finish(session: VoiceSession) -> None:
         )
     noise_cancellation = getattr(session, "noise_cancellation", None)
     if noise_cancellation is not None:
-        noise_cancellation.release()
+        try:
+            noise_cancellation.release()
+        except Exception:
+            logger.exception("[voice-agent] noise cancellation release failed")
     if session.pipeline_bridge is not None:
         await _close_logged(
             session,
@@ -3104,12 +3377,33 @@ async def _finish(session: VoiceSession) -> None:
             ),
         )
     if session.realtime_usage is not None:
-        await session.realtime_usage.flush()
-    await end_record
-    await session.lifecycle.record_end(usage=session.realtime_tokens.as_usage())
+        try:
+            await session.realtime_usage.flush()
+        except Exception:
+            logger.exception(
+                "[voice-agent] realtime usage flush failed conversation=%s",
+                session.claims.conversation_id,
+            )
+    await asyncio.gather(end_record, return_exceptions=True)
+    try:
+        await session.lifecycle.record_end(usage=session.realtime_tokens.as_usage())
+    except Exception:
+        logger.exception(
+            "[voice-agent] call end usage persistence failed conversation=%s",
+            session.claims.conversation_id,
+        )
     if session.stt_usage is not None:
-        await session.stt_usage.flush()
-    await drain_usage_posts(STT_USAGE_DRAIN_TIMEOUT_SECONDS)
+        try:
+            await session.stt_usage.flush()
+        except Exception:
+            logger.exception(
+                "[voice-agent] stt usage flush failed conversation=%s",
+                session.claims.conversation_id,
+            )
+    try:
+        await drain_usage_posts(STT_USAGE_DRAIN_TIMEOUT_SECONDS)
+    except Exception:
+        logger.exception("[voice-agent] usage drain failed")
     recording_stop_error: str | None = None
     if session.recording is not None:
         try:
@@ -3138,6 +3432,11 @@ async def _finish(session: VoiceSession) -> None:
                     "[voice-agent] withdrawal cleanup still running conversation=%s",
                     session.claims.conversation_id,
                 )
+            except Exception:
+                logger.exception(
+                    "[voice-agent] withdrawal cleanup failed conversation=%s",
+                    session.claims.conversation_id,
+                )
         # IMPORTANT NOTE: the withdrawal deleted the partial audio; finalizing it
         # would rebuild the file the caller asked to remove.
         session.recording = None
@@ -3150,7 +3449,9 @@ async def _finish(session: VoiceSession) -> None:
     if session.realtime_transcript is not None:
         # IMPORTANT NOTE: the transcript redaction flush must start only after
         # the writer has drained and closed its queue.
-        await session.realtime_transcript.aclose()
+        await _close_logged(
+            session, "realtime transcript", session.realtime_transcript.aclose()
+        )
     redaction_batcher = getattr(session, "redaction_batcher", None)
     transcript_redaction_close = (
         asyncio.create_task(
@@ -3176,13 +3477,25 @@ async def _finish(session: VoiceSession) -> None:
                 "[voice-agent] recording AI redaction flush timed out conversation=%s",
                 session.claims.conversation_id,
             )
-            recording_segments = await recording_batcher.aclose(flush=False)
+            try:
+                recording_segments = await recording_batcher.aclose(flush=False)
+            except Exception:
+                logger.exception(
+                    "[voice-agent] recording AI redaction close failed conversation=%s",
+                    session.claims.conversation_id,
+                )
         except Exception:
             logger.exception(
                 "[voice-agent] recording AI redaction flush failed conversation=%s",
                 session.claims.conversation_id,
             )
-            recording_segments = await recording_batcher.aclose(flush=False)
+            try:
+                recording_segments = await recording_batcher.aclose(flush=False)
+            except Exception:
+                logger.exception(
+                    "[voice-agent] recording AI redaction close failed conversation=%s",
+                    session.claims.conversation_id,
+                )
     recording_started_at = getattr(session.recording, "started_at", None)
     had_recording = session.recording is not None or session.recording_uncertain
     upload_failed = False
@@ -3215,9 +3528,8 @@ async def _finish(session: VoiceSession) -> None:
                     upload_reason = "upload_failed"
         if not uploaded:
             upload_failed = True
-            await asyncio.to_thread(
-                write_recording_status,
-                session.claims,
+            await _write_recording_status_safe(
+                session,
                 STATUS_FAILED,
                 reason=upload_reason,
                 started_at=recording_started_at,
@@ -3229,9 +3541,8 @@ async def _finish(session: VoiceSession) -> None:
             and session.recording_uncertain
             and session.redaction_policy.recording_required
         ):
-            await asyncio.to_thread(
-                write_recording_status,
-                session.claims,
+            await _write_recording_status_safe(
+                session,
                 STATUS_FAILED,
                 reason="recording_uncertain",
                 started_at=recording_started_at,
@@ -3256,9 +3567,8 @@ async def _finish(session: VoiceSession) -> None:
                     "[voice-agent] call recording redaction timed out conversation=%s",
                     session.claims.conversation_id,
                 )
-                await asyncio.to_thread(
-                    write_recording_status,
-                    session.claims,
+                await _write_recording_status_safe(
+                    session,
                     STATUS_FAILED,
                     reason="redaction_timeout",
                     started_at=recording_started_at,
@@ -3268,17 +3578,15 @@ async def _finish(session: VoiceSession) -> None:
                     "[voice-agent] call recording redaction failed conversation=%s",
                     session.claims.conversation_id,
                 )
-                await asyncio.to_thread(
-                    write_recording_status,
-                    session.claims,
+                await _write_recording_status_safe(
+                    session,
                     STATUS_FAILED,
                     reason="redaction_error",
                     started_at=recording_started_at,
                 )
     elif not getattr(session, "recording_withdrawn", False) and not upload_failed:
-        await asyncio.to_thread(
-            write_recording_status,
-            session.claims,
+        await _write_recording_status_safe(
+            session,
             STATUS_NOT_REQUIRED,
             reason="not_recorded",
         )
@@ -3287,21 +3595,42 @@ async def _finish(session: VoiceSession) -> None:
             # IMPORTANT NOTE: LiveKit may cancel this wait; the redaction must still finish,
             # because the analysis reads only redacted rows.
             await asyncio.shield(transcript_redaction_close)
+    except Exception:
+        logger.exception(
+            "[voice-agent] transcript redaction close failed conversation=%s",
+            session.claims.conversation_id,
+        )
     finally:
         # IMPORTANT NOTE: webhook delivery is best-effort and must survive a failed
         # or timed-out redaction flush, while still running before room teardown.
         await _notify_transcript_webhook_ready(session)
-    session.events.close(
-        session.close_reason or "job_shutdown",
-        error=session.close_failed,
-        code=session.close_code,
-    )
-    await session.events.aclose()
-    await delete_room(session.ctx)
+    if fast_close:
+        await _drain_turn_timing(session)
+    else:
+        await _publish_session_closed(session)
+    await _delete_room_once(session)
     logger.info(
         "[voice-agent] ended conversation=%s",
         session.claims.conversation_id,
     )
+
+
+async def _drain_turn_timing(session: VoiceSession) -> None:
+    drain = getattr(session.events, "drain_turn_tasks", None)
+    if not callable(drain):
+        return
+    try:
+        await asyncio.wait_for(drain(), timeout=TURN_TIMING_DRAIN_TIMEOUT_SECONDS)
+    except TimeoutError:
+        logger.warning(
+            "[voice-agent] turn timing drain timed out conversation=%s",
+            session.claims.conversation_id,
+        )
+    except Exception:
+        logger.exception(
+            "[voice-agent] turn timing drain failed conversation=%s",
+            session.claims.conversation_id,
+        )
 
 
 async def _notify_transcript_webhook_ready(session: VoiceSession) -> None:
