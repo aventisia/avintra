@@ -6,7 +6,7 @@ import {
   getOnboardingIntent,
   rememberSsoOnboardingIntent,
   takeSsoOnboardingIntent,
-} from "../post-login-destination.constant";
+} from "../post-login-destination.util";
 
 const location = { search: "" };
 const stored = new Map<string, string>();

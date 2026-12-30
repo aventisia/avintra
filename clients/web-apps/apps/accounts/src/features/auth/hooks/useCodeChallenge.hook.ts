@@ -15,7 +15,7 @@ import {
   buildOnboardingUrl,
   hasPlanIntent,
   resolvePostLoginDestination,
-} from "@/constants/post-login-destination.constant";
+} from "@/constants/post-login-destination.util";
 import { ADD_TENANT, NO_ACTIVE_SUBSCRIPTION } from "@/constants/variables";
 
 import {

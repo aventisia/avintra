@@ -11,7 +11,7 @@ import { useMutation } from "@tanstack/react-query";
 import { useState } from "react";
 
 import { getDesktopConfirmationAppPath, hasDesktopIntent } from "@/constants/desktop-intent.util";
-import { getOnboardingIntent } from "@/constants/post-login-destination.constant";
+import { getOnboardingIntent } from "@/constants/post-login-destination.util";
 
 import { useAuthStore } from "../stores/auth-store";
 import {

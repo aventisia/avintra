@@ -461,7 +461,7 @@ public class MyAccountService : IMyAccountService
 
             if (user.PasswordHash == null)
             {
-                serviceResponse.Message = "This account has no password yet. Set one from the sign-in screen with an emailed code.";
+                serviceResponse.Message = "This account has no password. Single sign-on accounts keep signing in that way; others can set one from the sign-in screen with an emailed code.";
                 return serviceResponse;
             }
 

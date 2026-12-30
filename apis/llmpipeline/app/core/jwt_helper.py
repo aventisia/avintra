@@ -49,6 +49,9 @@ def get_user_from_jwt(token: str, *, allow_voice_worker: bool = False) -> User:
                 audience=audiences,
                 issuer=f"https://{settings.APP_BASE_URL}"
             )
+
+        if payload.get("purpose") == "pwd-reset":
+            raise jwt.InvalidTokenError("A password reset token cannot sign in.")
         
         # Return a User object constructed from the JWT claims
         return User(

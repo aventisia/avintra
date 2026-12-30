@@ -54,8 +54,9 @@ export const SecurityTab = ({ footerSlot }: AccountTabProps) => {
   if (!hasPassword) {
     return (
       <p className="text-[13px] text-muted-foreground">
-        This account doesn't have a password yet. Sign out, then enter your email on the sign-in
-        screen and choose Set a password. We'll email you a code to confirm it.
+        This account doesn't have a password. If you use single sign-on, keep signing in that way.
+        Otherwise, sign out and enter your email on the sign-in screen to set one with a code we
+        email you.
       </p>
     );
   }

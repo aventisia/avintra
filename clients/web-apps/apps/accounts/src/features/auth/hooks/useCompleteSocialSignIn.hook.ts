@@ -6,7 +6,7 @@ import { useNavigate } from "react-router-dom";
 import {
   buildOnboardingUrl,
   rememberSsoOnboardingIntent,
-} from "@/constants/post-login-destination.constant";
+} from "@/constants/post-login-destination.util";
 import { ADD_TENANT, NO_ACTIVE_SUBSCRIPTION, SOCIAL_SIGN_IN_STATUS } from "@/constants/variables";
 
 import { useAuthStore } from "../stores/auth-store";
