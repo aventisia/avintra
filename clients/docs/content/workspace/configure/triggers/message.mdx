@@ -23,8 +23,8 @@ channel or chat you choose. Use it to react to requests in a support channel, or
   time Microsoft reports a new message, Avintra creates a job for every agent the trigger runs.
 - **The subscription expires.** Microsoft 365 subscriptions last at most three days (4,320 minutes). After **Expires
   on**, the trigger stops starting agents until you renew it. See [Keep the trigger running](#keep-the-trigger-running).
-- **The trigger uses a Vault credential.** Avintra connects with a Microsoft 365 credential (an **Outlook** credential
-  in the [Vault](/workspace/configure/vault)) that holds a Microsoft Entra app registration.
+- **The trigger uses a Vault credential.** Avintra connects with a
+  **Microsoft 365 (application access)** credential from the [Vault](/workspace/configure/vault).
 - **The agent gets the message's ID, not the message.** See [Data the agent receives](#data-the-agent-receives).
 - **Every new message counts.** The trigger can't filter by sender or text. Check the message in the agent and end
   the run early when it isn't relevant.
@@ -33,8 +33,8 @@ Microsoft 365 is the only provider.
 
 ## Before you start
 
-You need an **Outlook** credential in the Vault with the **Client Id**, **Client Secret** and **Directory (tenant)
-ID** of a Microsoft Entra app registration. The trigger signs in as the app, so the app needs Microsoft Graph
+You need a **Microsoft 365 (application access)** credential in the Vault with the **Client Id**, **Client Secret**
+and **Directory (tenant) ID** of a Microsoft Entra app registration. The trigger signs in as the app, so the app needs Microsoft Graph
 **application** permissions for the resource you watch, with admin consent: for example `ChannelMessage.Read.All` for
 channel messages or `Chat.Read.All` for chats. Microsoft treats the tenant-wide **getAllMessages** resources as
 protected APIs that can need extra approval from Microsoft; check with your Microsoft 365 administrator.

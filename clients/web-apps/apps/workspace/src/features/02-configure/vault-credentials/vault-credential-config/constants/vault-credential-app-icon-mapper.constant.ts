@@ -24,6 +24,7 @@ export const vaultCredentialAppIconMapper: Record<string, string> = {
   [VaultCredentialAppsEnum.Bedrock]: "/brand-img/aws.svg",
   [VaultCredentialAppsEnum.Mistral]: "/brand-img/mistral.svg",
   [VaultCredentialAppsEnum.Excel]: "/assets/Excel.svg",
+  [VaultCredentialAppsEnum.Microsoft365Application]: "/assets/M365.svg",
 
   // --- Individual LiteLLM provider types (generated) ---
   [VaultCredentialAppsEnum.A2a]: "/brand-img/a2a.png",

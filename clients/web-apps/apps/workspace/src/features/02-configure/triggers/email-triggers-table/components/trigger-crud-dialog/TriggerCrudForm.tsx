@@ -122,6 +122,7 @@ export const TriggerCrudForm = ({ rowId, crudAction }: TriggerCrudFormProps) => 
           <VaultCredentialPickerField
             {...credentialProps}
             credentialType={provider}
+            applicationAccess={provider === "M365"}
             disabled={isUpdateMode}
           />
         )}

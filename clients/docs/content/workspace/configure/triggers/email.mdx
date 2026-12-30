@@ -24,8 +24,8 @@ for mailbox-driven work, such as reading invoices sent to `invoices@company.com`
 - **The subscription expires.** Microsoft 365 subscriptions last at most three days (4,320 minutes). After **Expires
   on**, Microsoft stops sending notifications and the trigger stops starting agents until you renew it. See
   [Keep the trigger running](#keep-the-trigger-running).
-- **The trigger uses a Vault credential.** Avintra connects to the mailbox with an **Outlook** credential from the
-  [Vault](/workspace/configure/vault) that holds a Microsoft Entra app registration.
+- **The trigger uses a Vault credential.** Avintra connects to the mailbox with a
+  **Microsoft 365 (application access)** credential from the [Vault](/workspace/configure/vault).
 - **The agent gets the message's ID, not the message.** The trigger passes identifiers the agent uses to fetch the
   email. See [Data the agent receives](#data-the-agent-receives).
 - **Every new email counts.** The trigger can't filter by sender, subject or attachment. To act only on some emails,
@@ -35,8 +35,8 @@ Microsoft 365 is the only provider.
 
 ## Before you start
 
-You need an **Outlook** credential in the Vault with the **Client Id**, **Client Secret** and **Directory (tenant)
-ID** of a Microsoft Entra app registration. The app needs the Microsoft Graph **application** permission to read
+You need a **Microsoft 365 (application access)** credential in the Vault with the **Client Id**, **Client Secret**
+and **Directory (tenant) ID** of a Microsoft Entra app registration. The app needs the Microsoft Graph **application** permission to read
 mail (such as `Mail.Read`), with admin consent, because the trigger signs in as the app, not as a person. Ask your
 Microsoft 365 administrator to set this up.
 
@@ -79,7 +79,7 @@ message from Microsoft is shown and nothing is saved.
 | --------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------ | -------- |
 | **Unique name**                   | Up to 255 characters: letters, numbers, spaces, underscores (`_`) and hyphens (`-`). Can't be changed after creation.                                       | Yes      |
 | **Provider**                      | **Microsoft 365**. Can't be changed after creation.                                                                                                          | Yes      |
-| **Credential**                    | The Outlook credential used to connect. Can't be changed after creation.                                                                                    | Yes      |
+| **Credential**                    | The Microsoft 365 credential used to connect. Can't be changed after creation.                                                                                    | Yes      |
 | **Mailbox**                       | The email address of the mailbox to watch. Can't be changed after creation.                                                                                 | Yes      |
 | **Folder**                        | The folder to watch, **Inbox** by default. Use a standard folder name such as `Inbox`, or a folder ID. Leave it empty to watch the whole mailbox. Can't be changed after creation. | No       |
 | **Timezone**                      | The time zone used to show **Expires on**.                                                                                                                   | Yes      |
@@ -148,11 +148,11 @@ access. Deleting a trigger also removes its Graph subscription.
 | The trigger worked, then stopped.               | The subscription expired.                                                                         | Renew it as described in [Keep the trigger running](#keep-the-trigger-running).                                   |
 | Emails arrive but no job runs.                  | No machine assigned to the agent was online and free.                                             | Check **Orchestrator › Machines** and the agent's machines in **Orchestrator › Published**.                       |
 | The agent runs for emails you don't care about. | Email triggers can't filter.                                                                      | Filter in the agent, or watch a folder that a mailbox rule fills.                                                 |
-| The **Credential** list is empty.               | No Outlook credential exists, or none is shared with you.                                         | Create one in the [Vault](/workspace/configure/vault), or ask its owner to share it.                              |
+| The **Credential** list is empty.               | No Microsoft 365 application access credential exists, or none is shared with you.                                         | Create one in the [Vault](/workspace/configure/vault), or ask its owner to share it.                              |
 
 ## Related
 
 - [Triggers](/workspace/configure/triggers): how triggers start agents, sharing, and Dev and Prod.
-- [Vault](/workspace/configure/vault): the Outlook credential the trigger uses.
+- [Vault](/workspace/configure/vault): the credential the trigger uses.
 - [Message triggers](/workspace/configure/triggers/message): start agents from Microsoft Teams messages.
 - [Jobs](/workspace/orchestrator/jobs): follow the jobs a trigger creates.

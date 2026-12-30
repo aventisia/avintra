@@ -9,12 +9,15 @@ const IN_HOUSE_CREDENTIAL_TYPES: Record<string, string> = {
   SharePoint: "Sharepoint",
 };
 
+/** Tells whether a Studio credential field needs application access rather than a signed-in person. */
+export const isApplicationAccessField = (query: string | undefined): boolean => query === "M365";
+
 /** Resolves the vault credential type a Studio credential field lists. */
 export const resolveVaultCredentialType = (
   query: string | undefined,
   nodeUniqueName?: string,
 ): string | undefined => {
-  if (query !== "M365") return query;
+  if (!isApplicationAccessField(query)) return query;
 
   const family = nodeUniqueName?.split("/")[1] ?? "";
   return IN_HOUSE_CREDENTIAL_TYPES[family] ?? "Excel";

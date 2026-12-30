@@ -5,7 +5,7 @@ import {
   InputGroupInput,
 } from "@avplatform/ui/components/input-group";
 import { FormLabelExt } from "@avplatform/ui/form";
-import { cn } from "@avplatform/ui/lib";
+import { DIALOG_CONTROL, cn } from "@avplatform/ui/lib";
 import { CheckIcon, CopyIcon } from "@phosphor-icons/react";
 import { useState } from "react";
 
@@ -18,7 +18,7 @@ export default function InputWithCopy({
   description,
 }: {
   value?: string;
-  onChange: (value: string) => void;
+  onChange?: (value: string) => void;
 
   label?: string;
   description?: string;
@@ -38,11 +38,15 @@ export default function InputWithCopy({
     <div>
       <FormLabelExt label={label} description={description} />
       <InputGroup
-        className={cn("mt-1", readOnly && "focus-within:border-line focus-within:ring-0")}
+        className={cn(
+          "mt-1.5 h-11",
+          DIALOG_CONTROL,
+          readOnly && "focus-within:border-line focus-within:ring-0",
+        )}
       >
         <InputGroupInput
           value={value}
-          onChange={(e: React.ChangeEvent<HTMLInputElement>) => onChange(e.target.value)}
+          onChange={(e: React.ChangeEvent<HTMLInputElement>) => onChange?.(e.target.value)}
           readOnly
           disabled={disabled}
         />

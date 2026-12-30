@@ -1158,4 +1158,6 @@ public enum VaultCredentialTypesEnum
     Zohomail,
     Zoom,
     Zoominfo,
+    [Description("Microsoft 365 application access")]
+    Microsoft365Application,
 }

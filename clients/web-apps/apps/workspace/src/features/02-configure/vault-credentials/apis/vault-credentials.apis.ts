@@ -218,9 +218,9 @@ export const getOAuthConnectionStatus = (id: string) => {
 };
 
 /**
- * Tests a Corsair vault credential connection.
+ * Tests a vault credential connection.
  */
-export const testCorsairCredential = (id: string) => {
+export const testCredentialConnection = (id: string) => {
   return axiosInstance
     .post<IHttpResponse<{ status: string; reason?: string }>>(
       `${baseAPIURL}/${id}/connection-test`,
