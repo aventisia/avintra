@@ -22,6 +22,7 @@ export * from "./constants/variables";
 
 // utils
 export * from "./utils/decode-prefilled-option.util";
+export * from "./utils/format-execution-location.util";
 export * from "./utils/format-time-utils";
 export * from "./utils/job-form-utils";
 

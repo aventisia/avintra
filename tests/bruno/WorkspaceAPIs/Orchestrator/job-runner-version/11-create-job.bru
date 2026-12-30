@@ -1,0 +1,37 @@
+meta {
+  name: Create job for the machine
+  type: http
+  seq: 11
+}
+
+post {
+  url: {{WORKSPACE_API_BASE_URL}}/job
+  body: json
+  auth: bearer
+}
+
+auth:bearer {
+  token: {{JOB_VERSION_TOKEN}}
+}
+
+body:json {
+  {
+    "flowVersionId": "{{JOB_VERSION_FLOW_VERSION_ID}}",
+    "triggerType": "Manual",
+    "priority": "Normal",
+    "executionLocation": "{{JOB_VERSION_MACHINE_NAME}}"
+  }
+}
+
+script:post-response {
+  if (res.getStatus() == 201) {
+    bru.setGlobalEnvVar("JOB_VERSION_JOB_ID", res.getBody().data.id);
+  }
+}
+
+tests {
+  test("job is created without a runner version before it starts", function() {
+    expect(res.getStatus()).to.equal(201);
+    expect(res.getBody().data.runnerVersion ?? null).to.equal(null);
+  });
+}

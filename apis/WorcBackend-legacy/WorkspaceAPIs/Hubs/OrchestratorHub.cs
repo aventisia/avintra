@@ -44,9 +44,10 @@ public class OrchestratorHub : Hub
             // never escalate a user to a machine.
             Enum.TryParse<ClientTypesEnum>(httpContext.Request.Query["clientType"], true, out var requestedClientType);
 
-            // Retrieve additional query parameters (OSId, Username, machineName)
+            // Retrieve additional query parameters (OSId, Username, AppVersion, machineName)
             string? osId = httpContext.Request.Query["osId"];
             string? username = httpContext.Request.Query["username"];
+            string? appVersion = httpContext.Request.Query["appVersion"];
             string? sentMachineName = httpContext.Request.Query["machineName"];
 
             // Initialize clientId with userId by default
@@ -58,7 +59,6 @@ public class OrchestratorHub : Hub
             // The machine identity is derived from a DB lookup (tenant + osId + username), which is
             // authoritative and cannot be forged through a 'clientType' query parameter alone.
             string? clientName = null;
-            string? runnerVersion = null;
             if (!string.IsNullOrEmpty(osId) && !string.IsNullOrEmpty(username))
             {
                 // Try to find a machine based on OSId and Username
@@ -77,7 +77,6 @@ public class OrchestratorHub : Hub
                     clientId = machine.Id;
                     clientType = ClientTypesEnum.AvintraMachine;
                     clientName = machine.Name;
-                    runnerVersion = machine.RunnerVersion;
 
                     // The runner may send the constructed machine name. Validate it against the DB
                     // value; never trust a client-supplied name for identity.
@@ -198,11 +197,10 @@ public class OrchestratorHub : Hub
                 if (job != null)
                 {
                     var machineName = clientName ?? clientId.ToString();
-                    var executionLocation = JobsTableHelpers.BuildMachineExecutionLocation(machineName, runnerVersion);
 
                     // IMPORTANT NOTE: claim the job in one conditional statement before dispatching. Exactly one
                     // reconnecting machine observes one affected row; the losers must not send a command.
-                    var claimed = await ClaimPendingJobForMachineAsync(job.Id, clientId, executionLocation);
+                    var claimed = await ClaimPendingJobForMachineAsync(job.Id, clientId, machineName);
 
                     if (claimed == 1)
                     {
@@ -452,18 +450,12 @@ public class OrchestratorHub : Hub
             }
 
             // Create a new job for agent execution
-            var machineRunnerVersion = await _workspaceInternalDbContext.Machine
-                .AsNoTracking()
-                .Where(m => m.Id == clientDataStore.ClientId && m.TenantId == agent.TenantId)
-                .Select(m => m.RunnerVersion)
-                .FirstOrDefaultAsync();
-            var executionMachineName = clientDataStore.ClientName ?? machineName ?? clientDataStore.ClientId.ToString();
             var job = new Job()
             {
                 FlowVersionId = agent.Id,
                 MachineId = clientDataStore.ClientId,
                 ClaimedOn = DateTimeOffset.UtcNow,
-                ExecutedOn = JobsTableHelpers.BuildMachineExecutionLocation(executionMachineName, machineRunnerVersion),
+                ExecutedOn = clientDataStore.ClientName ?? machineName,
                 RefId = clientId,
                 Status = JobStatusEnum.Created,
                 Priority = JobPriorityEnum.Normal,
@@ -499,7 +491,7 @@ public class OrchestratorHub : Hub
                     JobId = job.Id,
                     Command = ExecutionCommandTypesEnum.Initiate,
                     AgentId = job.FlowVersionId,
-                    MachineName = executionMachineName,
+                    MachineName = clientDataStore.ClientName ?? machineName,
                     TenantId = tenantId,
                 };
 
@@ -526,14 +518,14 @@ public class OrchestratorHub : Hub
             await _clientStatusStore.UpdateClientStatusAsync(machine);
     }
 
-    private Task<int> ClaimPendingJobForMachineAsync(Guid jobId, Guid machineId, string executionLocation)
+    private Task<int> ClaimPendingJobForMachineAsync(Guid jobId, Guid machineId, string machineName)
         => _workspaceInternalDbContext.Jobs
             .Where(w => w.Id == jobId
                 && w.Status == JobStatusEnum.Created
                 && (w.MachineId == null || w.MachineId == Guid.Empty || w.MachineId == machineId))
             .ExecuteUpdateAsync(setters => setters
                 .SetProperty(w => w.MachineId, machineId)
-                .SetProperty(w => w.ExecutedOn, executionLocation)
+                .SetProperty(w => w.ExecutedOn, machineName)
                 .SetProperty(w => w.ClaimedOn, DateTimeOffset.UtcNow));
 
     private Task<int> UnassignJobHeldByMachineAsync(Guid jobId, Guid machineId)

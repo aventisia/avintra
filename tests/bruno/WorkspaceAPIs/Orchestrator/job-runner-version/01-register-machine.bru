@@ -1,0 +1,40 @@
+meta {
+  name: Register machine
+  type: http
+  seq: 1
+}
+
+post {
+  url: {{WORKSPACE_API_BASE_URL}}/machine-auth/register
+  body: json
+  auth: bearer
+}
+
+auth:bearer {
+  token: {{JOB_VERSION_TOKEN}}
+}
+
+body:json {
+  {
+    "operatingSystem": "Windows",
+    "osID": "bruno-job-version-machine",
+    "hostname": "bruno-job-version-host",
+    "username": "bruno.job.version",
+    "serviceAccountUsername": "bruno.job.version",
+    "linkedUserAccountId": "{{JOB_VERSION_USER_ID}}",
+    "runnerVersion": "0.2.36"
+  }
+}
+
+script:post-response {
+  if (res.getStatus() == 200) {
+    bru.setGlobalEnvVar("JOB_VERSION_MACHINE_ID", res.getBody().data.machineId);
+    bru.setGlobalEnvVar("JOB_VERSION_MACHINE_JWT", res.getBody().data.jwt);
+  }
+}
+
+tests {
+  test("machine is registered", function() {
+    expect(res.getStatus()).to.equal(200);
+  });
+}

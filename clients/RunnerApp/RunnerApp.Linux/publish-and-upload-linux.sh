@@ -145,10 +145,12 @@ else
   echo "Publishing RunnerApp (linux-x64, framework-dependent) v$VERSION ..."
 
   if [[ "$DRY_RUN" == true ]]; then
-    echo "[dry-run] dotnet publish $CSPROJ -c Release -r linux-x64 --self-contained false -p:PublishSingleFile=true -o $PUBLISH_DIR"
+    echo "[dry-run] dotnet publish $CSPROJ -c Release -r linux-x64 --self-contained false -p:PublishSingleFile=true -p:Version=$VERSION -p:InformationalVersion=$VERSION -o $PUBLISH_DIR"
   else
     dotnet publish "$CSPROJ" \
       -c Release \
+      -p:Version="$VERSION" \
+      -p:InformationalVersion="$VERSION" \
       -r linux-x64 \
       --self-contained false \
       -p:PublishSingleFile=true \

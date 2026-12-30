@@ -1,0 +1,27 @@
+meta {
+  name: Negotiate hub connection
+  type: http
+  seq: 7
+}
+
+post {
+  url: {{WORKSPACE_API_BASE_URL}}/orchestrator-hub/negotiate?negotiateVersion=1
+  body: none
+  auth: bearer
+}
+
+auth:bearer {
+  token: {{JOB_VERSION_MACHINE_JWT}}
+}
+
+script:post-response {
+  if (res.getStatus() == 200) {
+    bru.setGlobalEnvVar("JOB_VERSION_HUB_ID", res.getBody().connectionToken);
+  }
+}
+
+tests {
+  test("connection is negotiated", function() {
+    expect(res.getStatus()).to.equal(200);
+  });
+}

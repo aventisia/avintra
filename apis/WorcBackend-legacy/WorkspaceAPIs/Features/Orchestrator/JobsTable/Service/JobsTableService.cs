@@ -274,10 +274,10 @@ public class JobsTableService : IJobsTableService
             jobInsertDto = TrimDtoStringPropsUtil.TrimDtoStringProps(jobInsertDto);
 
             Guid? resolvedMachineId = null;
-            string? resolvedMachineExecutionLocation = null;
+            string? resolvedMachineName = null;
             if (flowVersion.IsFlowVersionPublished && !JobsAssignmentHelpers.IsUnassignedExecutionLocation(jobInsertDto.ExecutionLocation))
             {
-                var requestedMachineName = JobsTableHelpers.GetMachineNameFromExecutionLocation(jobInsertDto.ExecutionLocation)!.Trim();
+                var requestedMachineName = jobInsertDto.ExecutionLocation!.Trim();
 
                 var requestedMachine = await _unitOfWork.MachineRepo
                     .GetByConditionAsync(w =>
@@ -295,7 +295,7 @@ public class JobsTableService : IJobsTableService
                     return serviceResponse.Update("Machine is not assigned to this agent.", 400);
 
                 resolvedMachineId = requestedMachine.Id;
-                resolvedMachineExecutionLocation = JobsTableHelpers.BuildMachineExecutionLocation(requestedMachine.Name, requestedMachine.RunnerVersion);
+                resolvedMachineName = requestedMachine.Name;
             }
 
             // Default mapping
@@ -309,7 +309,7 @@ public class JobsTableService : IJobsTableService
             if (resolvedMachineId.HasValue)
             {
                 newJob.MachineId = resolvedMachineId;
-                newJob.ExecutedOn = resolvedMachineExecutionLocation;
+                newJob.ExecutedOn = resolvedMachineName;
                 newJob.ClaimedOn = DateTimeOffset.UtcNow;
             }
 
@@ -371,7 +371,7 @@ public class JobsTableService : IJobsTableService
             if (newJob.TriggerType == TriggerTypesEnum.Flow)
             {
                 newJob.ExecutedBy = await JobsTableHelpers.ResolveFlowParentExecutedByAsync(_unitOfWork, newJob.RefId, tenantId);
-                newJob.ExecutedOn = resolvedMachineExecutionLocation ?? "Cloud";
+                newJob.ExecutedOn = resolvedMachineName ?? "Cloud";
             }
 
             // Manual mapping: Set the ExecutionLocation for unpublished flow
@@ -803,6 +803,7 @@ public class JobsTableService : IJobsTableService
             // IMPORTANT NOTE: the job was read without tracking, so write the transition conditionally; a
             // plain save would re-write a claim that another path released in the meantime.
             var startTime = DateTimeOffset.UtcNow;
+            var runnerVersion = job.Machine?.RunnerVersion;
 
             var startQuery = _workspaceDbContext.Jobs
                 .IgnoreQueryFilters()
@@ -814,7 +815,8 @@ public class JobsTableService : IJobsTableService
             var started = await startQuery
                 .ExecuteUpdateAsync(setters => setters
                     .SetProperty(w => w.Status, JobStatusEnum.Running)
-                    .SetProperty(w => w.StartTime, startTime));
+                    .SetProperty(w => w.StartTime, startTime)
+                    .SetProperty(w => w.RunnerVersion, runnerVersion));
 
             if (started != 1)
             {
@@ -824,6 +826,7 @@ public class JobsTableService : IJobsTableService
 
             job.Status = JobStatusEnum.Running;
             job.StartTime = startTime;
+            job.RunnerVersion = runnerVersion;
 
             // The job has actually started, so the machine is now busy. This is the single source of
             // truth for the machine's Running transition: dispatch leaves the machine Online/Idle
@@ -1047,9 +1050,6 @@ public class JobsTableService : IJobsTableService
             if (await _clientStatusStore.GetClientByIdAsync(machineId) == null)
                 return serviceResponse.Update("Machine is not connected.", 409);
 
-            var machineExecutionLocation = JobsTableHelpers.BuildMachineExecutionLocation(
-                machine.Name ?? machineId.ToString(), machine.RunnerVersion);
-
             var flowVersionIds = await _unitOfWork.Machine_FlowVersionRepo
                 .GetByConditionAsync(w => w.MachineId == machineId && w.TenantId == tenantId)
                 .Select(s => s.FlowVersionId)
@@ -1113,7 +1113,7 @@ public class JobsTableService : IJobsTableService
                         && (w.MachineId == null || w.MachineId == Guid.Empty || w.MachineId == machineId))
                     .ExecuteUpdateAsync(setters => setters
                         .SetProperty(w => w.MachineId, machineId)
-                        .SetProperty(w => w.ExecutedOn, machineExecutionLocation)
+                        .SetProperty(w => w.ExecutedOn, machine.Name ?? machineId.ToString())
                         .SetProperty(w => w.ClaimedOn, claimedOn));
 
                 if (claimed != 1)
@@ -1123,7 +1123,7 @@ public class JobsTableService : IJobsTableService
                 }
 
                 nextJob.MachineId = machineId;
-                nextJob.ExecutedOn = machineExecutionLocation;
+                nextJob.ExecutedOn = machine.Name ?? machineId.ToString();
 
                 MachineReservationHelpers.Reserve(machineStatus, nextJob.Id, nextJob.FlowVersionId);
                 await _clientStatusStore.UpdateClientStatusAsync(machineStatus);
@@ -1291,7 +1291,7 @@ public class JobsTableService : IJobsTableService
                 var executionCommand = new ExecutionCommandDto
                 {
                     JobId = job.Id,
-                    MachineName = JobsTableHelpers.GetMachineNameFromExecutionLocation(job.ExecutedOn) ?? job.MachineId.Value.ToString(),
+                    MachineName = job.ExecutedOn ?? job.MachineId.Value.ToString(),
                     AgentId = job.FlowVersionId,
                     TenantId = job.TenantId,
                     Command = ExecutionCommandTypesEnum.Abort
@@ -1521,16 +1521,9 @@ public class JobsTableService : IJobsTableService
             }
 
             // TODO: Rename ExecutedOn to ExecutionLocation later Filter ExecutionLocations
-            var hasExecutionLocationFilter = exportJobsReqDto.ExecutionLocations?.Any() == true;
-            var executionLocationFilters = exportJobsReqDto.ExecutionLocations?
-                .Where(location => !string.IsNullOrWhiteSpace(location))
-                .Select(location => location.Trim())
-                .ToList() ?? [];
-            var locationFilterIsBlank = hasExecutionLocationFilter && executionLocationFilters.Count == 0;
-
-            if (executionLocationFilters.Count > 0)
+            if (exportJobsReqDto.ExecutionLocations?.Any() == true)
             {
-                jobsExportQuery = ApplyExecutionLocationFilter(jobsExportQuery, executionLocationFilters);
+                jobsExportQuery = jobsExportQuery.Where(w => exportJobsReqDto.ExecutionLocations.Contains(w.ExecutedOn ?? string.Empty));
             }
 
             // Filter IncludePublishedFlows
@@ -1557,21 +1550,11 @@ public class JobsTableService : IJobsTableService
             }
 
             // Fetch the filtered jobs and project them to JobsTableRowDto for CSV export
-            var jobsToExport = locationFilterIsBlank
-                ? new List<JobsTableRowDto>()
-                : await jobsExportQuery
-                    .Include(i => i.FlowVersion)
-                        .ThenInclude(i2 => i2.Flow)
-                    .ProjectToType<JobsTableRowDto>()
-                    .ToListAsync();
-
-            if (hasExecutionLocationFilter && !locationFilterIsBlank)
-            {
-                jobsToExport = jobsToExport
-                    .Where(job => executionLocationFilters.Any(location =>
-                        JobsTableHelpers.MatchesExecutionLocation(job.ExecutionLocation, location)))
-                    .ToList();
-            }
+            var jobsToExport = await jobsExportQuery
+                            .Include(i => i.FlowVersion)
+                                .ThenInclude(i2 => i2.Flow)
+                            .ProjectToType<JobsTableRowDto>()
+                            .ToListAsync();
 
             // Convert the retrieved data to CSV format and store it in a memory stream
             var jobsMemoryStream = CsvDataExporterUtil.ExportToCsvMemoryStream(jobsToExport);
@@ -1590,56 +1573,6 @@ public class JobsTableService : IJobsTableService
             _logger.LogError(ex, "An error occurred while exporting job data.");
             return serviceResponse.Update("An error occurred while processing the export. Please try again later.", 500);
         }
-    }
-
-    private static IQueryable<Job> ApplyExecutionLocationFilter(
-        IQueryable<Job> jobsQuery,
-        IReadOnlyList<string> executionLocationFilters)
-    {
-        var jobParameter = Expression.Parameter(typeof(Job), "w");
-        var executedOnProperty = Expression.Property(jobParameter, nameof(Job.ExecutedOn));
-        var toLowerMethod = typeof(string).GetMethod(nameof(string.ToLower), Type.EmptyTypes)!;
-        var trimMethod = typeof(string).GetMethod(nameof(string.Trim), Type.EmptyTypes)!;
-        var startsWithMethod = typeof(string).GetMethod(nameof(string.StartsWith), [typeof(string)])!;
-        var endsWithMethod = typeof(string).GetMethod(nameof(string.EndsWith), [typeof(string)])!;
-
-        var normalizedExecutedOn = Expression.Call(
-            Expression.Call(executedOnProperty, trimMethod),
-            toLowerMethod);
-        Expression? locationMatch = null;
-
-        foreach (var location in executionLocationFilters)
-        {
-            var normalizedLocation = location.ToLowerInvariant();
-            Expression match = Expression.Equal(
-                normalizedExecutedOn,
-                Expression.Constant(normalizedLocation));
-
-            if (!JobsTableHelpers.HasMachineExecutionLocationVersion(location))
-            {
-                match = Expression.OrElse(
-                    match,
-                    Expression.AndAlso(
-                        Expression.Call(
-                            normalizedExecutedOn,
-                            startsWithMethod,
-                            Expression.Constant($"{normalizedLocation} (v")),
-                        Expression.Call(
-                            normalizedExecutedOn,
-                            endsWithMethod,
-                            Expression.Constant(")"))));
-            }
-
-            locationMatch = locationMatch == null
-                ? match
-                : Expression.OrElse(locationMatch, match);
-        }
-
-        var body = Expression.AndAlso(
-            Expression.NotEqual(executedOnProperty, Expression.Constant(null, typeof(string))),
-            locationMatch!);
-
-        return jobsQuery.Where(Expression.Lambda<Func<Job, bool>>(body, jobParameter));
     }
 
     // TODO: Need to check this

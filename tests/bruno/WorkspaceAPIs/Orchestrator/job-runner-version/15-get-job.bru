@@ -1,0 +1,22 @@
+meta {
+  name: Get job after upgrade
+  type: http
+  seq: 15
+}
+
+get {
+  url: {{WORKSPACE_API_BASE_URL}}/job/{{JOB_VERSION_JOB_ID}}
+  body: none
+  auth: bearer
+}
+
+auth:bearer {
+  token: {{JOB_VERSION_TOKEN}}
+}
+
+tests {
+  test("job keeps the version it started on", function() {
+    expect(res.getStatus()).to.equal(200);
+    expect(res.getBody().data.runnerVersion).to.equal("0.2.36");
+  });
+}

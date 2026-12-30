@@ -1,0 +1,27 @@
+meta {
+  name: Abort job
+  type: http
+  seq: 18
+}
+
+post {
+  url: {{WORKSPACE_API_BASE_URL}}/job/abort
+  body: json
+  auth: bearer
+}
+
+auth:bearer {
+  token: {{JOB_VERSION_TOKEN}}
+}
+
+body:json {
+  {
+    "id": "{{JOB_VERSION_JOB_ID}}"
+  }
+}
+
+tests {
+  test("job is aborted", function() {
+    expect(res.getStatus()).to.equal(200);
+  });
+}

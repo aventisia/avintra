@@ -1,0 +1,25 @@
+meta {
+  name: Delete machine
+  type: http
+  seq: 21
+}
+
+delete {
+  url: {{WORKSPACE_API_BASE_URL}}/machine/{{JOB_VERSION_MACHINE_ID}}
+  body: none
+  auth: bearer
+}
+
+auth:bearer {
+  token: {{JOB_VERSION_TOKEN}}
+}
+
+tests {
+  test("machine is deleted", function() {
+    expect(res.getStatus()).to.equal(200);
+  });
+}
+
+docs {
+  > The published agent and its aborted job stay behind: neither can be deleted.
+}

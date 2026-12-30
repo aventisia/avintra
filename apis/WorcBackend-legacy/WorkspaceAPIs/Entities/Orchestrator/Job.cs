@@ -126,10 +126,15 @@ public class Job
 
     /// <summary>
     /// Gets or sets the machine or environment where the job was executed.
-    /// Machine execution snapshots the machine name with its runner version when known, for example "machine_name (v1.3.8)";
-    /// other execution locations keep values such as "Web Server" or "Cloud".
+    /// Contains the local machine name for desktop execution, or "Web Server" for web server execution.
     /// </summary>
     public string? ExecutedOn { get; set; }
+
+    /// <summary>
+    /// Gets or sets the runner version the executing machine had reported when the job started.
+    /// </summary>
+    [MaxLength(64)]
+    public string? RunnerVersion { get; set; }
 
     /// <summary>
     /// Gets or sets additional remarks or execution details related to the job status.

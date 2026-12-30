@@ -88,13 +88,19 @@ public class JobRecordDto
     /// <summary>
     /// Gets or sets the environment from where the job is being initiated or the platform (machine name or web server) where the job is going to be executed
     /// For unpublished flows, this will be Agent Builder (web) or Agent Builder (desktop) depending on the platform from where the job is being initiated.
-    /// For published flows assigned to a machine, this snapshots the machine name with its runner version when known, for example "machine_name (v1.3.8)".
+    /// For published flows, this will be the machine id for desktop execution or "Web Server" for web server execution.
     /// </summary>
     /// <remarks>
     /// The MachineId (machine local or virtual machine where the job is supposed to run) is going to be env_os_osid_[username], which is a unique identifier for the machine.
     /// For example, dev_windows_f9e58876-0de0-452b-8f80-0dfc0e2b88cd_[gaurav], prod_linux_12345678-0de0-452b-8f80-0dfc0e2b88cd_[john doe]
     /// </remarks>
     public required string ExecutionLocation { get; set; }
+
+    /// <summary>
+    /// Gets or sets the runner version the job started on (max length 64).
+    /// </summary>
+    [StringLength(64)]
+    public string? RunnerVersion { get; set; }
 
     /// <summary>
     /// Gets or sets the remarks or additional information related to the job execution or status.
