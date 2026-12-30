@@ -7,7 +7,7 @@ import { CrownSimpleIcon, InfoIcon, RocketLaunchIcon } from "@phosphor-icons/rea
 
 import { formatCurrency } from "@/features/05-tenant-admin/tenant/constants/currency-symbol-map.ee";
 import { PlanDto } from "@/features/05-tenant-admin/tenant/dtos/current-plan-dto.ee";
-import { useCancelFrequencyChangeMutation } from "@/features/05-tenant-admin/tenant/hooks/useCancelFrequencyChangeMutation.ee";
+import { useCancelFrequencyChangeMutation } from "@/features/05-tenant-admin/tenant/hooks/useCancelFrequencyChangeMutation.hook.ee";
 import { useCancelPlanDialogStore } from "@/features/05-tenant-admin/tenant/store/overview/cancel-plan-dialog-store.ee";
 import { useUpgradePlanDialogStore } from "@/features/05-tenant-admin/tenant/store/overview/upgrade-plan-dialog.store.ee";
 import { getBillingPeriod } from "@/features/05-tenant-admin/tenant/utils/plan-display.util.ee";
@@ -114,7 +114,10 @@ export const PlanHero = ({ plan, isStarterPlan, isPaymentProcessing }: PlanHeroP
             {hasScheduledFrequencyChange && (
               <p className="mt-2 flex flex-wrap items-center gap-x-2 gap-y-1 text-[12px] text-ink-2">
                 <span>
-                  Switches to {plan.pendingFrequency?.toLowerCase()} on {formatDate(plan.expiredOn)}
+                  Switches to {plan.pendingFrequency?.toLowerCase()}{" "}
+                  {plan.isActive
+                    ? `on ${formatDate(plan.expiredOn)}`
+                    : "on your next renewal payment"}
                 </span>
                 <button
                   type="button"
