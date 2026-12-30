@@ -6,7 +6,7 @@ set -euo pipefail
 BRIDGE=br-avsandbox
 SUBNET=172.29.250.0/24
 PROXY=172.29.250.2
-DAEMON_BRIDGE=docker-avsandbox0
+DAEMON_BRIDGE=docker-avsbx0
 DAEMON_SUBNET=172.30.250.0/24
 
 iptables -N AVINTRA-SANDBOX 2>/dev/null || true
