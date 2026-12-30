@@ -2,6 +2,7 @@ import { type ChatModelSelection } from "@avplatform/assistant-chat";
 import {
   type ChatEffort,
   ChatEffortPicker,
+  ChatKeepVariablesToggle,
   ChatPdfPagesContext,
   ChatSession,
   ChatWebSearchToggle,
@@ -9,7 +10,7 @@ import {
 } from "@avplatform/chat";
 import { Skeleton } from "@avplatform/ui";
 import { ModelProviderEnum } from "@avplatform/ui/enums";
-import { useBranding } from "@avplatform/ui/hooks";
+import { useBranding, useSandboxAvailability } from "@avplatform/ui/hooks";
 import { cn } from "@avplatform/ui/lib";
 import { ModelPicker } from "@avplatform/ui/model-picker";
 import { useBaseLayoutStore, useUserSessionStore } from "@avplatform/ui/stores";
@@ -43,6 +44,7 @@ import { useHomeChatDestinations } from "../hooks/useHomeChatDestinations.hook";
 import { useHomeChatMentions } from "../hooks/useHomeChatMentions.hook";
 import { createHomeChatAgentModel, useHomeChatModels } from "../hooks/useHomeChatModels.hook";
 import { useHomeChatStarters } from "../hooks/useHomeChatStarters.hook";
+import { useKeepVariables } from "../hooks/useKeepVariables.hook";
 import { resolveHomeChatFlowVersionId } from "../utils/home-chat-link.util";
 import {
   type HomeChatComposerPreferences,
@@ -93,6 +95,9 @@ const HomeChatThreadBody = (props: HomeChatThreadProps) => {
   const [effort, setEffort] = useState<ChatEffort | null>(preferences.effort);
   const [webSearch, setWebSearch] = useState(preferences.webSearch);
   const pickedBeforeLoadRef = useRef({ model: false, effort: false, webSearch: false });
+  const { keepVariables, setKeepVariables, keepForCreatedChat } = useKeepVariables(
+    props.conversationId,
+  );
 
   const initialConversationIdRef = useRef(props.conversationId);
   const isRestorable =
@@ -194,6 +199,18 @@ const HomeChatThreadBody = (props: HomeChatThreadProps) => {
     : isAgentUnavailable
       ? "This agent is unavailable, so this chat can't send right now."
       : undefined;
+
+  const { isAvailable: isSandboxAvailable } = useSandboxAvailability();
+  const canKeepVariables =
+    isSandboxAvailable && !props.isTemporary && (!isAgentChat || !!agent?.runsPython);
+  const handleConversationCreated = (conversationId: string, flowVersionId?: string | null) => {
+    keepForCreatedChat(conversationId);
+    props.onConversationCreated(conversationId, flowVersionId);
+  };
+
+  const keepVariablesToggle = canKeepVariables && (
+    <ChatKeepVariablesToggle value={keepVariables} onChange={setKeepVariables} />
+  );
 
   const modelSelectionRef = useRef<ChatModelSelection | null>(null);
   modelSelectionRef.current =
@@ -332,10 +349,11 @@ const HomeChatThreadBody = (props: HomeChatThreadProps) => {
         hasArtifactViewer
         previewId={previewId}
         onPreviewChange={setPreviewId}
-        onConversationCreated={props.onConversationCreated}
+        onConversationCreated={handleConversationCreated}
         onConversationMissing={props.onConversationMissing}
         sendBlockedNotice={sendBlockedNotice}
         getModelSelection={() => modelSelectionRef.current}
+        getKeepVariables={() => canKeepVariables && keepVariables}
         getDestinations={() =>
           destinationsRef.current.map(({ route, label, section }) => ({
             route,
@@ -395,6 +413,7 @@ const HomeChatThreadBody = (props: HomeChatThreadProps) => {
                     <BrandIcon iconPath={icon} className={cn(className, "dark:p-px")} />
                   )}
                 />
+                {keepVariablesToggle}
               </div>
             ) : (
               <span
@@ -422,6 +441,7 @@ const HomeChatThreadBody = (props: HomeChatThreadProps) => {
               {selectedModel?.supportsWebSearch && (
                 <ChatWebSearchToggle value={webSearch} onChange={toggleWebSearch} />
               )}
+              {keepVariablesToggle}
             </div>
           ) : (
             areModelsLoaded && !hasUsableModel && <HomeChatNoModelNotice />

@@ -219,6 +219,7 @@ export const VoiceBuilderForm = ({
                 lockApprovalToAuto
                 hideGroup
                 disabled={readOnly}
+                offerRunPython
               />
             )}
           </VoiceBuilderSection>

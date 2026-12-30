@@ -20,4 +20,7 @@ export interface AssistChatAgentDto {
 
   /** Skill names configured on the agent's Chat AI node. */
   skills?: string[];
+
+  /** Whether the agent has the built-in "Run Python" action. */
+  runsPython?: boolean;
 }

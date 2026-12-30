@@ -38,6 +38,7 @@ from app.features.langgraph.tools.sandbox.automation_ee import (
     save_automation_call,
 )
 from app.features.langgraph.tools.sandbox.sandbox_tool_ee import (
+    home_chat_sandbox_offered,
     RUN_PYTHON_TOOL_NAME,
     run_python_call,
     save_connector_result,
@@ -205,7 +206,9 @@ class ToolExecutor:
             attachments=attachments_in(self._messages),
             skill_files=skill_files_for_run_python(
                 self._selected_skills, self._user, self._script_skill_names
-            ),
+            )
+            if home_chat_sandbox_offered(self._request)
+            else None,
         )
         return tool_message(
             content,

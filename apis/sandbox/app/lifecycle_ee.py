@@ -9,7 +9,7 @@ from dataclasses import dataclass, field, replace
 from app.audit_ee import AuditLog
 from app.capacity_ee import BUSY, RunQueue, UsageLimits, host_available_memory
 from app.config import Settings
-from app.docker_runtime_ee import SANDBOX_MEMORY_BYTES, DockerRuntime, ExecOutput
+from app.docker_runtime_ee import SANDBOX_MEMORY_BYTES, TIMEOUT_EXIT_CODE, DockerRuntime, ExecOutput
 from app.errors_ee import (
     DailyTimeReached,
     NoSuchSandbox,
@@ -31,8 +31,8 @@ SUMMARY_INTERVAL_S = 60
 WALL_GRACE_S = 10
 FILE_TIMEOUT_S = 60
 WIPE_TIMEOUT_S = 20
-TIMEOUT_EXIT_CODE = 137
 DEPARTED_MEMORY = 256
+KEPT_MEMORY = 1024
 ADMISSION_POLL_S = 0.5
 AUTOMATION_WAIT_SLICE_S = 3.0
 # IMPORTANT NOTE: between the sandbox calls of one turn LLM Pipeline downloads and uploads chat files, each with a 60 s
@@ -75,6 +75,7 @@ class Session:
     run_number: int = 0
     previous_end: str | None = None
     workspace_id: str = field(default_factory=new_workspace_id)
+    keeps_variables: bool = False
 
     @property
     def conversation_id(self) -> str | None:
@@ -95,6 +96,7 @@ class ExecReport:
     workspace_reset: bool
     output_limit_hit: bool = False
     audit_entry: dict | None = None
+    variables_lost: bool = False
 
 
 def short(session_key: str) -> str:
@@ -118,6 +120,7 @@ class SandboxManager:
         self._monotonic = monotonic
         self.sessions: dict[str, Session] = {}
         self._departed: OrderedDict[tuple[str, str | None], str] = OrderedDict()
+        self._kept: OrderedDict[tuple[str, str | None], None] = OrderedDict()
         self._create_lock = asyncio.Lock()
         self._admission = asyncio.Lock()
         self._admission_waiting = 0
@@ -247,6 +250,7 @@ class SandboxManager:
             if session.conversation_id != context.get("conversation_id"):
                 self._remember_departure(session, "switched")
             session.context = context
+            session.keeps_variables = False
             session.workspace_id = new_workspace_id()
             session.run_number = 0
             session.previous_end = self._departed.pop((session.session_key, session.conversation_id), None)
@@ -254,14 +258,20 @@ class SandboxManager:
         self._log("switched", session)
         return True
 
-    async def exec(self, session_key: str, workspace_id: str, code: str, timeout_s: int) -> ExecReport:
+    async def exec(
+        self, session_key: str, workspace_id: str, code: str, timeout_s: int, keep_variables: bool | None = None
+    ) -> ExecReport:
+        """``keep_variables`` True runs in the chat's kept interpreter, False discards it first and runs in a new
+        process, and None runs in a new process and leaves it alone."""
         try:
-            return await self._exec(session_key, workspace_id, code, timeout_s)
+            return await self._exec(session_key, workspace_id, code, timeout_s, keep_variables)
         except SandboxLimitReached as refused:
             self.refusals[refused.limit] += 1
             raise
 
-    async def _exec(self, session_key: str, workspace_id: str, code: str, timeout_s: int) -> ExecReport:
+    async def _exec(
+        self, session_key: str, workspace_id: str, code: str, timeout_s: int, keep_variables: bool | None
+    ) -> ExecReport:
         session = self._get(session_key)
         if session.lock.locked():
             raise UserSandboxBusy("this user already has code running in the sandbox")
@@ -274,12 +284,37 @@ class SandboxManager:
             self._limits.record_start(session_key)
             session.last_used = started = self._clock()
             try:
-                report = await self._audited_run(audited_context, session, code, timeout_s)
+                report = await self._run_keeping_variables(audited_context, session, code, timeout_s, keep_variables)
             finally:
                 self._queue.release(workspace)
                 self._limits.record_seconds(workspace, self._clock() - started)
             session.last_used = self._clock()
         return report
+
+    async def _run_keeping_variables(
+        self, context: dict, session: Session, code: str, timeout_s: int, keep_variables: bool | None
+    ) -> ExecReport:
+        owner = (session.session_key, session.conversation_id)
+        had = await self._runtime.has_variables(session.container_id)
+        if keep_variables is False and had:
+            await self._runtime.kill_code_processes(session.container_id)
+        # IMPORTANT NOTE: a chat stays in _kept until it is told its variables are gone, whatever removed them.
+        lost = bool(keep_variables) and not had and owner in self._kept
+        try:
+            report = await self._audited_run(context, session, code, timeout_s, bool(keep_variables))
+        finally:
+            session.keeps_variables = (
+                session.session_key in self.sessions and await self._runtime.has_variables(session.container_id)
+            )
+            if session.keeps_variables:
+                self._kept[owner] = None
+                self._kept.move_to_end(owner)
+                while len(self._kept) > KEPT_MEMORY:
+                    self._kept.popitem(last=False)
+        if keep_variables and not session.keeps_variables:
+            lost = True
+            self._kept.pop(owner, None)
+        return replace(report, variables_lost=lost)
 
     async def run_once(
         self, context: dict, code: str, timeout_s: int, waited_s: float = 0
@@ -340,9 +375,11 @@ class SandboxManager:
                 raise SandboxStillWaiting(BUSY) from None
             raise SandboxLimitReached(BUSY, "max_running") from None
 
-    async def _audited_run(self, context: dict, session: Session, code: str, timeout_s: int) -> ExecReport:
+    async def _audited_run(
+        self, context: dict, session: Session, code: str, timeout_s: int, keep: bool = False
+    ) -> ExecReport:
         try:
-            report = await self._run(session, code, timeout_s)
+            report = await self._run(session, code, timeout_s, keep)
         except SandboxError as exc:
             exc.audit_entry = self._failed_run_entry(context, session, code, exc)
             raise
@@ -373,18 +410,24 @@ class SandboxManager:
             session.last_used = self._clock()
             return data
 
-    async def destroy(self, session_key: str) -> bool:
+    async def destroy(self, session_key: str, workspace_id: str | None = None) -> bool:
+        """With a ``workspace_id``, only that workspace's sandbox: one since taken over by another chat stays."""
         session = self.sessions.get(session_key)
         if session is None:
             return False
         async with session.lock:
+            if self.sessions.get(session_key) is not session or workspace_id not in (None, session.workspace_id):
+                return False
             await self._drop(session, "destroyed", announced=True)
         return True
 
     async def reap_once(self) -> None:
         now = self._clock()
         for session in list(self.sessions.values()):
-            idle = now - session.last_used > self._settings.idle_ttl_s
+            ttl = self._settings.idle_ttl_s
+            if session.keeps_variables:
+                ttl = max(ttl, self._settings.kept_idle_ttl_s)
+            idle = now - session.last_used > ttl
             old = now - session.created_at > self._settings.max_lifetime_s
             if (idle or old) and not session.lock.locked():
                 async with session.lock:
@@ -458,13 +501,15 @@ class SandboxManager:
         if session.workspace_id != workspace_id:
             raise NoSuchSandbox("the sandbox was cleared for another chat")
 
-    async def _run(self, session: Session, code: str, timeout_s: int) -> ExecReport:
+    async def _run(self, session: Session, code: str, timeout_s: int, keep: bool) -> ExecReport:
         session.run_number += 1
         started = self._monotonic()
         output: ExecOutput | None = None
         try:
             async with asyncio.timeout(timeout_s + WALL_GRACE_S):
-                output = await self._runtime.run_python(session.container_id, code, timeout_s, session.run_number)
+                output = await self._runtime.run_python(
+                    session.container_id, code, timeout_s, session.run_number, keep=keep
+                )
         except TimeoutError:
             logger.warning("sandbox did not answer", extra={"event": "wall_timeout", "session": short(session.session_key)})
         except SandboxUnavailable:

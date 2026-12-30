@@ -42,6 +42,7 @@ class Settings:
     automation_workspace_max_running: int = 1
     automation_workspace_daily_seconds: int = 14400
     automation_queue_wait_s: int = 120
+    kept_idle_ttl_s: int = 600
 
     @property
     def is_production(self) -> bool:
@@ -90,6 +91,7 @@ def load_settings(environ: dict[str, str] | None = None) -> Settings:
         automation_workspace_daily_seconds=int(read("SANDBOX_AUTOMATION_WORKSPACE_DAILY_SECONDS", "14400")),
         automation_queue_wait_s=int(read("SANDBOX_AUTOMATION_QUEUE_WAIT_S", "120")),
         idle_ttl_s=int(read("SANDBOX_IDLE_TTL_S", "180")),
+        kept_idle_ttl_s=int(read("SANDBOX_KEPT_IDLE_TTL_S", "600")),
         max_lifetime_s=int(read("SANDBOX_MAX_LIFETIME_S", "14400")),
         cgroup_parent=(source["SANDBOX_CGROUP_PARENT"] if "SANDBOX_CGROUP_PARENT" in source else "avintra-sandbox.slice").strip(),
         network=read("SANDBOX_NETWORK", "none"),

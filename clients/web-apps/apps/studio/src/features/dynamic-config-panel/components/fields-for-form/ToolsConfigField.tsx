@@ -3,7 +3,7 @@ import { TagInput } from "@avplatform/ui";
 import { Button } from "@avplatform/ui/buttons";
 import { getConnectorDisplayName } from "@avplatform/ui/connector-display-name";
 import { FormControl, FormField, FormItem, FormLabelExt, FormMessage } from "@avplatform/ui/form";
-import { useShowAlertHandler } from "@avplatform/ui/hooks";
+import { useSandboxAvailability, useShowAlertHandler } from "@avplatform/ui/hooks";
 import { cn } from "@avplatform/ui/lib";
 import {
   CheckIcon,
@@ -24,6 +24,12 @@ import { CustomToolIcon } from "@/features/action-selector/components/CustomTool
 import { MultiSelectField } from "@/react-toolkit/ui/searchable-multi-select/MultiSelectField";
 import { SearchableSelectField } from "@/react-toolkit/ui/searchable-select/SearchableSelectField";
 
+import {
+  RUN_PYTHON_ACTIONS,
+  RUN_PYTHON_LABEL,
+  RUN_PYTHON_TOOL,
+  RUN_PYTHON_USABLE_TOOL,
+} from "../../constants/run-python.constant.ee";
 import { ComponentTypeEnum } from "../../enums/component-type-enum";
 import { ToolAuthenticationTypeEnum } from "../../enums/tool-authentication-type-enum";
 import { useRegisterPendingFieldFlush } from "../../hooks/useRegisterFormFlush";
@@ -42,6 +48,8 @@ type ToolsConfigFieldProps = {
   hideGroup?: boolean;
   /** Disables every tool control (read-only history). */
   disabled?: boolean;
+  /** Offers the built-in "Run Python" action; only chat and voice agents can run code. */
+  offerRunPython?: boolean;
 };
 
 const BUILTIN_QUEUES_TOOL_ID = "1b3c9e0a-6f2d-4a7b-9c1e-5d8f0a2b4c6e";
@@ -51,6 +59,7 @@ export function ToolsConfigField({
   lockApprovalToAuto = false,
   hideGroup = false,
   disabled = false,
+  offerRunPython = false,
 }: ToolsConfigFieldProps) {
   const { control, setValue, formState } = useFormContext();
   const readOnly = disabled || formState.disabled;
@@ -100,7 +109,11 @@ export function ToolsConfigField({
     : undefined;
 
   const { data: usableToolsResponse, isLoading: isUsableToolsLoading } = useUsableTools();
-  const usableTools = useMemo(() => usableToolsResponse?.data ?? [], [usableToolsResponse]);
+  const { isAvailable: isSandboxAvailable, isLoading: isSandboxLoading } = useSandboxAvailability();
+  const usableTools = useMemo(() => {
+    const tools = usableToolsResponse?.data ?? [];
+    return offerRunPython && isSandboxAvailable ? [RUN_PYTHON_USABLE_TOOL, ...tools] : tools;
+  }, [usableToolsResponse, offerRunPython, isSandboxAvailable]);
 
   const selectedUsableTool = useMemo(
     () => usableTools.find((tool) => tool.name === currentTool),
@@ -113,11 +126,12 @@ export function ToolsConfigField({
     () => normalizeToolOperations(toolOperationsResponse?.data?.operations),
     [toolOperationsResponse],
   );
+  const isRunPython = currentTool === RUN_PYTHON_TOOL;
   const credentialType = toolOperationsResponse?.data?.credentialType;
 
   const toolOptions = useMemo(() => {
     const options = usableTools.map((tool) => ({
-      label: getConnectorDisplayName(tool.name, tool.type),
+      label: toolLabel(tool.name, tool.type),
       value: tool.name,
       icon: tool.icon,
       fallbackIcon:
@@ -127,7 +141,7 @@ export function ToolsConfigField({
     }));
     if (currentTool && !options.some((option) => option.value === currentTool)) {
       options.push({
-        label: getConnectorDisplayName(currentTool),
+        label: toolLabel(currentTool),
         value: currentTool,
         icon: undefined,
         fallbackIcon: undefined,
@@ -139,13 +153,15 @@ export function ToolsConfigField({
   const isCustomTool = selectedUsableTool?.type === ComponentTypeEnum.Custom;
   const availableActionsForTool = useMemo(
     () =>
-      availableOperations
-        .filter((operation) => !isCustomTool || operation.isVerified)
-        .map((operation) => ({
-          label: operation.summary || operation.operationId,
-          value: operation.operationId,
-        })),
-    [availableOperations, isCustomTool],
+      isRunPython
+        ? RUN_PYTHON_ACTIONS
+        : availableOperations
+            .filter((operation) => !isCustomTool || operation.isVerified)
+            .map((operation) => ({
+              label: operation.summary || operation.operationId,
+              value: operation.operationId,
+            })),
+    [availableOperations, isCustomTool, isRunPython],
   );
 
   const toolByName = useMemo(
@@ -182,8 +198,9 @@ export function ToolsConfigField({
   }, [currentTool, currentApproval]);
 
   const requiresCredential =
-    !selectedUsableTool ||
-    selectedUsableTool.authenticationType !== ToolAuthenticationTypeEnum.None;
+    !isRunPython &&
+    (!selectedUsableTool ||
+      selectedUsableTool.authenticationType !== ToolAuthenticationTypeEnum.None);
 
   const isDuplicate = useMemo(() => {
     return fields.some((f: any, idx: number) => {
@@ -312,10 +329,7 @@ export function ToolsConfigField({
     <ul aria-label="Configured tools" className="space-y-2">
       {fields.map((field: any, index) => {
         const toolConfigInfo = toolByName.get(field.tool);
-        const rowDisplayName = getConnectorDisplayName(
-          toolConfigInfo?.name || field.tool,
-          toolConfigInfo?.type,
-        );
+        const rowDisplayName = toolLabel(toolConfigInfo?.name || field.tool, toolConfigInfo?.type);
         const actionNames: string[] = field.actions.map((a: any) => a.action);
         const approval = field.actions[0]?.approval || defaultApproval;
         const credentialName = field.credential_name || "";
@@ -344,7 +358,9 @@ export function ToolsConfigField({
             <div className="min-w-0 flex-1 space-y-1.5">
               <div className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1">
                 <h4 className="truncate text-body-sm font-semibold text-ink">{rowDisplayName}</h4>
-                {!toolConfigInfo && !isUsableToolsLoading && (
+                {(field.tool === RUN_PYTHON_TOOL
+                  ? !isSandboxAvailable && !isSandboxLoading
+                  : !toolConfigInfo && !isUsableToolsLoading) && (
                   <span className="flex h-5 items-center gap-1 rounded-sm border border-bad/30 px-1.5 font-mono text-label uppercase text-bad">
                     <WarningIcon aria-hidden="true" className="size-3" />
                     Unavailable
@@ -439,8 +455,7 @@ export function ToolsConfigField({
         </span>
         <span className="min-w-0 flex-1 truncate text-body-sm font-semibold text-ink">
           {isEditing
-            ? (currentTool && getConnectorDisplayName(currentTool, selectedUsableTool?.type)) ||
-              "Tool"
+            ? (currentTool && toolLabel(currentTool, selectedUsableTool?.type)) || "Tool"
             : fields.length === 0
               ? "Give the agent its first tool"
               : "Add a tool"}
@@ -623,6 +638,9 @@ export function ToolsConfigField({
     </ConfigFieldCard>
   );
 }
+
+const toolLabel = (tool: string, type?: string) =>
+  tool === RUN_PYTHON_TOOL ? RUN_PYTHON_LABEL : getConnectorDisplayName(tool, type);
 
 /** One numbered step of the tool composer, on a short wire to the next step. */
 const ComposerStep = ({

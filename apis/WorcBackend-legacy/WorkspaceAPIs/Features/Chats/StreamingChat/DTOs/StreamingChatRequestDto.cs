@@ -63,6 +63,11 @@ public class StreamingChatRequestDto
     public bool WebSearch { get; set; }
 
     /// <summary>
+    /// Keeps the variables of this chat's Python runs for its next run. Only chats that can run code use it.
+    /// </summary>
+    public bool KeepVariables { get; set; }
+
+    /// <summary>
     /// Workspace pages the user can open, offered to the landing chat's navigate tool.
     /// Advisory only: the client re-checks every route before showing it.
     /// </summary>

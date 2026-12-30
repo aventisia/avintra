@@ -130,6 +130,7 @@ def build_voice_llm_request(
         ),
         is_chat_agent=True,
         is_voice_agent=True,
+        voice_source=claims.voice_source if claims.signed_in_browser_call else None,
         first_speaker=agent_settings.get("firstSpeaker") or "human",
         introduction_text=agent_settings.get("introduction"),
         voice_system_prompt=system_prompt,

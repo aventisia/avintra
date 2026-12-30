@@ -35,7 +35,7 @@ export const ChatAgentSections = ({ hasField }: { hasField: (name: string) => bo
         </div>
       }
     >
-      <ToolsConfigField name={CHAT_AGENT_FIELDS.tools} hideGroup />
+      <ToolsConfigField name={CHAT_AGENT_FIELDS.tools} hideGroup offerRunPython />
     </VoiceBuilderSection>
     <ChatActionsSection tab="Other" />
   </>

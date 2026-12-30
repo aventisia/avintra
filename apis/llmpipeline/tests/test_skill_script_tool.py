@@ -86,7 +86,7 @@ class FakeBackend:
         self.specs.append(spec)
         return self.ref
 
-    async def exec(self, ref, code, timeout_s):
+    async def exec(self, ref, code, timeout_s, keep_variables=None):
         self.executed.append((code, timeout_s))
         return self.result
 
@@ -384,7 +384,7 @@ class LocalBackend(FakeBackend):
         target.parent.mkdir(parents=True, exist_ok=True)
         target.write_bytes(data)
 
-    async def exec(self, ref, code, timeout_s):
+    async def exec(self, ref, code, timeout_s, keep_variables=None):
         self.executed.append((code, timeout_s))
         done = subprocess.run(
             [sys.executable, "-I", "-c", code], cwd=self.workspace, capture_output=True, text=True

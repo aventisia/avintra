@@ -442,6 +442,7 @@ public class AgentRiskRegistryService : IAgentRiskRegistryService
                     if (item is not JsonObject toolObj) continue;
                     var toolName = toolObj.TryGetPropertyValue("tool", out var tn) ? tn?.ToString() : null;
                     if (string.IsNullOrWhiteSpace(toolName)) continue;
+                    if (toolName == ResourceFlowAccessHelpers.RunPythonToolEntry) toolName = "Run Python";
                     var credential = toolObj.TryGetPropertyValue("credential_name", out var cn) ? cn?.ToString() : null;
                     var actions = "";
                     if (toolObj.TryGetPropertyValue("actions", out var an) && an is JsonArray actionArr)

@@ -57,11 +57,18 @@ class RemoteDockerBackend:
             previous_end=data.get("previous_end"),
         )
 
-    async def exec(self, ref: SandboxRef, code: str, timeout_s: int) -> ExecResult:
+    async def exec(
+        self, ref: SandboxRef, code: str, timeout_s: int, keep_variables: bool | None = None
+    ) -> ExecResult:
         response = await self._send(
             "POST",
             f"/v1/sessions/{ref.session_key}/exec",
-            json={"code": code, "timeout_s": timeout_s, "workspace_id": ref.workspace_id},
+            json={
+                "code": code,
+                "timeout_s": timeout_s,
+                "workspace_id": ref.workspace_id,
+                "keep_variables": keep_variables,
+            },
             timeout=timeout_s + WALL_GRACE_S + QUEUE_ALLOWANCE_S,
         )
         return _exec_result(response.json())
@@ -99,7 +106,8 @@ class RemoteDockerBackend:
         return response.content
 
     async def destroy(self, ref: SandboxRef) -> None:
-        await self._send("DELETE", f"/v1/sessions/{ref.session_key}")
+        """Removes the sandbox unless another chat has taken it over since ``ref`` was made."""
+        await self._send("DELETE", f"/v1/sessions/{ref.session_key}", params={"workspace_id": ref.workspace_id})
 
     async def _send(
         self, method: str, path: str, *, client: httpx.AsyncClient | None = None, **kwargs
@@ -130,6 +138,7 @@ def _exec_result(data: dict) -> ExecResult:
         output_limit_hit=bool(data.get("output_limit_hit")),
         audit_entry=data.get("audit_entry"),
         waited_ms=data.get("waited_ms", 0),
+        variables_lost=bool(data.get("variables_lost")),
     )
 
 

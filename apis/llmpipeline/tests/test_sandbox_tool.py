@@ -23,6 +23,7 @@ from app.features.langgraph.nodes.tool_node import create_tool_node
 from app.features.langgraph.skills.skill_registry import SkillRegistry
 from langchain_core.messages import AIMessage, HumanMessage
 
+from app.features.langgraph.services.tool_approval import build_tool_approval_map
 from app.features.langgraph.tools.sandbox import artifact_restore_ee, artifact_upload_ee, attachment_staging_ee, audit_upload_ee, sandbox_tool_ee
 from app.features.langgraph.tools.sandbox.backend_ee import (
     CodeTooLarge,
@@ -41,6 +42,8 @@ from app.features.langgraph.tools.sandbox.backend_ee import (
 from app.features.langgraph.tools.sandbox.remote_docker_backend_ee import RemoteDockerBackend
 from app.features.langgraph.tools.sandbox.session_key_ee import derive_session_key
 from app.features.langgraph.tools.sandbox.skill_staging_ee import stage_skill_files
+from app.features.langgraph.tools.tool_config_utils import configured_tool_roots, expand_tool_config, platform_candidate_entries
+from app.features.langgraph.tools import tool_executor
 from app.features.langgraph.tools.tool_executor import ToolExecutor
 from app.features.langgraph.tools.tool_loader import load_platform_tools
 from app.features.langgraph.tools.tool_registry import ToolRegistry
@@ -54,6 +57,7 @@ _REAL_ASYNC_CLIENT = httpx.AsyncClient
 @pytest.fixture(autouse=True)
 def no_staged_files(monkeypatch):
     attachment_staging_ee._staged.clear()
+    sandbox_tool_ee._call_sandboxes.clear()
     artifact_restore_ee._restored.clear()
     artifact_restore_ee._originals.clear()
     _chat_files(monkeypatch, {})
@@ -111,7 +115,7 @@ class FakeBackend:
         self.specs.append(spec)
         return self.ref
 
-    async def exec(self, ref, code, timeout_s):
+    async def exec(self, ref, code, timeout_s, keep_variables=None):
         self.executed.append((code, timeout_s))
         return self.result
 
@@ -460,7 +464,7 @@ def test_a_failed_sandbox_run_posts_the_entry_carried_by_the_error(commercial, m
     entry = {"outcome": "error", "error": "unavailable"}
 
     class FailingBackend(FakeBackend):
-        async def exec(self, ref, code, timeout_s):
+        async def exec(self, ref, code, timeout_s, keep_variables=None):
             error = SandboxUnavailable("down")
             error.audit_entry = entry
             raise error
@@ -1233,7 +1237,7 @@ def test_workspace_calls_name_the_persons_space():
 @pytest.mark.parametrize("refusal", [SandboxLimitReached(), SandboxQuotaReached("Limit reached: try again later.")])
 def test_a_refused_skill_unpack_is_not_swallowed(refusal):
     class Refuses(FakeBackend):
-        async def exec(self, ref, code, timeout_s):
+        async def exec(self, ref, code, timeout_s, keep_variables=None):
             raise refusal
 
     ref = SandboxRef("k" * 64, uuid4().hex, True)
@@ -1252,3 +1256,171 @@ def test_backend_asks_for_a_cleared_sandbox_only_when_told(fresh):
     backend = RemoteDockerBackend("http://s", "t", _transport(answer))
     asyncio.run(backend.create(SandboxSpec("tenant", "user", "conversation", fresh=fresh)))
     assert sent == [fresh]
+
+
+def _agent_request(*, approval="human", **overrides):
+    entry = {"tool": "builtin.run_python", "actions": [{"action": "run", "approval": approval}]}
+    values = dict(action="AgentExecution", is_chat_agent=True, tool_config=[entry])
+    values.update(overrides)
+    return _request(**values)
+
+
+def _call_request(source, **overrides):
+    return _agent_request(approval="auto", is_voice_agent=True, channel="voice", voice_source=source, **overrides)
+
+
+def test_a_chat_agent_gets_the_sandbox_only_with_the_run_python_action(commercial):
+    assert sandbox_tool_ee.sandbox_offered(_agent_request())
+    assert sandbox_tool_ee.sandbox_offered(_agent_request(is_temp_chat=True))
+    assert not sandbox_tool_ee.sandbox_offered(_agent_request(tool_config=None))
+    assert not sandbox_tool_ee.sandbox_offered(_agent_request(tool_config=[{"tool": "builtin.run_python", "actions": []}]))
+    assert not sandbox_tool_ee.home_chat_sandbox_offered(_agent_request())
+
+
+def test_only_a_signed_in_browser_call_gets_the_sandbox(commercial):
+    assert sandbox_tool_ee.sandbox_offered(_call_request("Studio"))
+    for source in ("Widget", "PhoneInbound", "PhoneOutbound", None):
+        assert not sandbox_tool_ee.sandbox_offered(_call_request(source))
+
+
+def test_a_configured_run_python_action_keeps_its_name_and_approval(commercial):
+    request = _agent_request()
+    assert expand_tool_config(request.tool_config) == ["run_python"]
+    # no stored tool is ever looked up for the built-in entry
+    assert configured_tool_roots(request.tool_config) == [] == platform_candidate_entries(request.tool_config)
+    assert build_tool_approval_map(request.tool_config) == {"run_python": "human"}
+
+
+def test_an_agent_keeps_run_python_bound_when_the_planner_drops_it(commercial, monkeypatch):
+    async def nothing(**kwargs):
+        return ToolSkillSelectionResponse(tool_names=[], skill_names=[])
+
+    monkeypatch.setattr(graph_factory, "select_tools_and_skills", nothing)
+    user, request = _user(), _agent_request()
+    selector = graph_factory._create_agent_selector_node(
+        model=None, tool_registry=ToolRegistry(), skill_registry=SkillRegistry(), request=request,
+        user=user, explicit_tool_names=["run_python"], explicit_skill_names=None,
+    )
+    result = asyncio.run(selector({"metadata": {"request": request, "user": user}, "messages": []}))
+    assert result["metadata"]["selected_tool_names"] == ["run_python"]
+
+
+@pytest.mark.parametrize("request_of", [lambda: _call_request("Studio"), lambda: _agent_request(is_temp_chat=True)])
+def test_a_call_or_test_chat_neither_restores_nor_saves_files(commercial, monkeypatch, request_of):
+    async def forbidden(*args, **kwargs):
+        raise AssertionError("files must not be touched")
+
+    monkeypatch.setattr(sandbox_tool_ee, "restore_chat_files", forbidden)
+    monkeypatch.setattr(sandbox_tool_ee, "save_produced_files", forbidden)
+    backend = FakeBackend(result=_result(files=[ProducedFile("a.csv", 3)]))
+    content, is_error = asyncio.run(sandbox_tool_ee.run_python_call(request_of(), _user(), {"code": "1"}, backend))
+    assert not is_error and sandbox_tool_ee.FILES_NOT_KEPT_NOTE in json.loads(content)["notes"]
+
+
+def test_a_calls_sandbox_is_removed_when_the_call_ends(commercial):
+    destroyed = []
+
+    class Backend(FakeBackend):
+        async def destroy(self, ref):
+            destroyed.append(ref.workspace_id)
+
+    async def call_then_hang_up():
+        request = _call_request("Studio")
+        await sandbox_tool_ee.run_python_call(request, _user(), {"code": "1"}, Backend())
+        await sandbox_tool_ee.release_call_sandbox(request.conversation_id)
+        await sandbox_tool_ee.release_call_sandbox(request.conversation_id)
+
+    asyncio.run(call_then_hang_up())
+    assert destroyed == ["abc123"]
+
+
+def test_code_that_started_is_audited_even_when_the_tool_call_is_cancelled(commercial, monkeypatch):
+    audited = []
+    monkeypatch.setattr(sandbox_tool_ee, "queue_run_audit", lambda entry, **kwargs: audited.append(entry))
+
+    async def hang_up_mid_run():
+        started, finish = asyncio.Event(), asyncio.Event()
+
+        class Backend(FakeBackend):
+            async def exec(self, ref, code, timeout_s, keep_variables=None):
+                started.set()
+                await finish.wait()
+                return _result(audit_entry={"code": code})
+
+        request = _call_request("Studio")
+        tool = asyncio.ensure_future(sandbox_tool_ee.run_python_call(request, _user(), {"code": "1"}, Backend()))
+        await started.wait()
+        tool.cancel()
+        await asyncio.sleep(0)
+        finish.set()
+        await sandbox_tool_ee.release_call_sandbox(request.conversation_id)
+
+    asyncio.run(hang_up_mid_run())
+    assert audited == [{"code": "1"}]
+
+
+def test_the_sandbox_of_a_call_outlives_code_still_running_at_hang_up(commercial, monkeypatch):
+    monkeypatch.setattr(sandbox_tool_ee, "CALL_RELEASE_WAIT_S", 0.01)
+    order = []
+
+    async def hang_up_mid_run():
+        started, finish = asyncio.Event(), asyncio.Event()
+
+        class Backend(FakeBackend):
+            async def exec(self, ref, code, timeout_s, keep_variables=None):
+                started.set()
+                await finish.wait()
+                order.append("run ended")
+                return _result()
+
+            async def destroy(self, ref):
+                order.append("sandbox removed")
+
+        request = _call_request("Studio")
+        tool = asyncio.ensure_future(sandbox_tool_ee.run_python_call(request, _user(), {"code": "1"}, Backend()))
+        await started.wait()
+        release = asyncio.ensure_future(sandbox_tool_ee.release_call_sandbox(request.conversation_id))
+        await asyncio.sleep(0.05)
+        finish.set()
+        await release
+        await tool
+
+    asyncio.run(hang_up_mid_run())
+    assert order == ["run ended", "sandbox removed"]
+
+
+def test_an_agent_run_gets_no_skill_script_files(commercial, monkeypatch):
+    staged = []
+
+    async def run(request, user, args, **kwargs):
+        staged.append(kwargs["skill_files"])
+        return "{}", False
+
+    monkeypatch.setattr(tool_executor, "run_python_call", run)
+    monkeypatch.setattr(tool_executor, "skill_files_for_run_python", lambda *args: {"skills/a/run.py": b"1"})
+    for request in (_request(), _agent_request()):
+        executor = ToolExecutor([], request, _user())
+        asyncio.run(executor.try_connector("run_python", {"code": "1"}, tool_call_id="1"))
+    assert staged == [{"skills/a/run.py": b"1"}, None]
+
+
+def test_kept_variables_are_asked_for_and_their_loss_is_told(commercial):
+    asked = []
+
+    class Backend(FakeBackend):
+        async def exec(self, ref, code, timeout_s, keep_variables=None):
+            asked.append(keep_variables)
+            return _result(variables_lost=len(asked) == 2)
+
+    def run(request, **kwargs):
+        return asyncio.run(sandbox_tool_ee.run_python_call(request, _user(), {"code": "1"}, Backend(), **kwargs))[0]
+
+    kept = run(_request(keep_variables=True))
+    lost = run(_request(keep_variables=True))
+    run(_request())
+    run(_request(keep_variables=True, is_temp_chat=False), own_process=True)
+    run(_call_request("Studio"))
+
+    assert asked == [True, True, False, None, None]
+    assert '"variables_kept": true' in kept and sandbox_tool_ee.VARIABLES_LOST_NOTE not in kept
+    assert sandbox_tool_ee.VARIABLES_LOST_NOTE in lost

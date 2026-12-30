@@ -12,6 +12,8 @@ export { ChatEffortPicker } from "./components/ChatEffortPicker";
 export type { ChatEffortPickerProps } from "./components/ChatEffortPicker";
 export { ChatWebSearchToggle } from "./components/ChatWebSearchToggle";
 export type { ChatWebSearchToggleProps } from "./components/ChatWebSearchToggle";
+export { ChatKeepVariablesToggle } from "./components/ChatKeepVariablesToggle.ee";
+export type { ChatKeepVariablesToggleProps } from "./components/ChatKeepVariablesToggle.ee";
 export type { ChatStarterGroup } from "./components/ChatStarters";
 export { ChatThread } from "./components/ChatThread";
 export { ChatWelcome } from "./components/ChatWelcome";

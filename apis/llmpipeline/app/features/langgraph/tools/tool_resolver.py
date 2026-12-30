@@ -21,6 +21,7 @@ from app.features.langgraph.tools.sandbox.automation_ee import (
 )
 from app.features.langgraph.tools.sandbox.sandbox_tool_ee import (
     RUN_PYTHON_TOOL_NAME,
+    home_chat_sandbox_offered,
     sandbox_offered,
 )
 from app.features.langgraph.tools.sandbox.skill_script_tool_ee import (
@@ -270,11 +271,12 @@ async def resolve_tools(
     tools: list[BaseTool] = []
     corsair_names: list[str] = []
     for name in selected_tool_names:
-        if not sandbox_offered(llm_request) and name.casefold() in {
-            RUN_PYTHON_TOOL_NAME,
+        if name.casefold() == RUN_PYTHON_TOOL_NAME and not sandbox_offered(llm_request):
+            continue
+        if name.casefold() in {
             RUN_SKILL_SCRIPT_TOOL_NAME,
             SAVE_AUTOMATION_TOOL_NAME,
-        }:
+        } and not home_chat_sandbox_offered(llm_request):
             continue
         if name == VOICE_DELEGATE_TOOL_NAME and llm_request is not None:
             if llm_request.is_voice_agent and (

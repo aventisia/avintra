@@ -46,6 +46,7 @@ class FakeRuntime:
         self.hang = False
         self.created = 0
         self.offline: list[str] = []
+        self.kernels: set[str] = set()
 
     async def create(self, session_key, *, offline=False):
         if self.fail_create:
@@ -67,10 +68,16 @@ class FakeRuntime:
         return self.states.get(container_id, ContainerState(running=container_id in self.containers, oom_killed=False))
 
     async def remove(self, container_id):
+        self.kernels.discard(container_id)
         self.containers.pop(container_id, None)
         self.removed.append(container_id)
 
-    async def run_python(self, container_id, code, timeout_s, run_number):
+    async def has_variables(self, container_id):
+        return container_id in self.kernels
+
+    async def run_python(self, container_id, code, timeout_s, run_number, *, keep=False):
+        if keep:
+            self.kernels.add(container_id)
         if self.hang:
             import asyncio
 
@@ -81,11 +88,13 @@ class FakeRuntime:
         return self.new_outputs
 
     async def kill_code_processes(self, container_id):
+        self.kernels.discard(container_id)
         self.killed.append(container_id)
 
     async def clear_workspace(self, container_id):
         if self.fail_clear:
             raise SandboxUnavailable("could not clear the workspace")
+        self.kernels.discard(container_id)
         self.cleared.append(container_id)
         for key in [key for key in self.files if key[0] == container_id]:
             del self.files[key]

@@ -1,6 +1,6 @@
 # Sandbox API
 
-Runs the chat assistant's Python code in one locked-down container per person, and automations' code in one container per run. Commercial/Enterprise only; off unless
+Runs the Python code of the chat assistant, chat agents and signed-in voice calls in one locked-down container per person, and automations' code in one container per run. Commercial/Enterprise only; off unless
 `SANDBOX_ENABLED=true` and the `sandbox` compose profile is on (see `deploy/docker/HOSTING.md`).
 
 ## Boundary
@@ -30,14 +30,32 @@ Runs the chat assistant's Python code in one locked-down container per person, a
   code runs is refused as `429 user_busy`. Refused calls ran nothing and are not audited. Deploy `sandbox-api` and the LLM
   Pipeline together: the lease is required on every call.
 - `POST /v1/sessions/{key}/exec` runs code as a fresh `python -I` process (`timeout -s KILL`). Files in `/workspace` persist
-  between runs, variables do not. Output is capped at 64 KB: the run is stopped when it passes the cap (`output_limit_hit`,
+  between runs, variables only with `keep_variables: true` ("Kept variables"). Output is capped at 64 KB: the run is stopped when it passes the cap (`output_limit_hit`,
   exit code `null`), so files it would have written afterwards are lost. Files new under `/workspace/outputs` are listed in the
   reply. Runtime noise in `stderr` (gVisor's `waiting on pid` line, the `runpy` frame) is removed, and a run the runtime killed
   reports `exit_code` `null`, never gVisor's 128.
 - `PUT|GET /v1/sessions/{key}/files` writes and reads files in `/workspace` (never `.run`).
 - Idle for `SANDBOX_IDLE_TTL_S` (3 min; the LLM Pipeline copies the chat's files back into the next sandbox) or older than `SANDBOX_MAX_LIFETIME_S` (4 h): removed by a 30 s reaper.
+- `DELETE /v1/sessions/{key}` removes it. With `workspace_id` it does so only while that workspace is current, so a call
+  that ends never removes a sandbox another chat has taken over.
 - On start, every labelled container is removed; nothing is adopted.
 - `GET /healthz` (no token) checks Docker and that the configured runtime is registered.
+
+## Kept variables
+
+`keep_variables` on exec has three values. `true` runs the code in one long-lived interpreter per sandbox, fed over its
+stdin, so variables and imports stay for the chat's next run. `false` discards that interpreter and runs a fresh process.
+Left out, the run is a fresh process and the interpreter is left alone (a skill's script).
+
+- Code run in the interpreter reads `/dev/null` as stdin. Each run ends with a marker holding a per-run nonce on stdout and
+  stderr. A run that does not end with it (time or output limit, out of memory, `os._exit`) kills the interpreter.
+- The code can read the nonce, so a marker proves nothing about the run: the service takes only a well-formed status and
+  keeps no more than a marker's length of output in memory. Threads, or a printed marker, can leave code running after
+  its run has ended and its slot is free, inside the sandbox's own limits.
+- A sandbox holding variables is idle-removed after `SANDBOX_KEPT_IDLE_TTL_S` (10 min) and, like any other, earlier when
+  room is needed.
+- The reply's `variables_lost` is true once, on the first `keep_variables: true` run after a chat's variables went, or on the
+  run that lost them. This memory is lost when the service restarts.
 
 ## Automation code runs
 

@@ -13,6 +13,8 @@ public static class ResourceFlowAccessHelpers
     private const string ConfigStoresReferenceKey = "configStores";
     private const string KnowledgeBasesReferenceKey = "knowledgeBases";
     private const string CredentialsReferenceKey = "credentials";
+    // IMPORTANT NOTE: the built-in "Run Python" agent action is no stored tool; LLM Pipeline never loads one for this name.
+    public const string RunPythonToolEntry = "builtin.run_python";
 
     /// <summary>
     /// Matches flows the user owns or can edit, including direct Owner/Can edit shares and legacy Studio Owner/Edit membership.
@@ -121,7 +123,8 @@ public static class ResourceFlowAccessHelpers
                     {
                         continue;
                     }
-                    if (toolObj.TryGetPropertyValue("tool", out var toolNode) && toolNode is not null)
+                    if (toolObj.TryGetPropertyValue("tool", out var toolNode) && toolNode is not null
+                        && toolNode.ToString() != RunPythonToolEntry)
                     {
                         var configuredToolName = toolNode.ToString();
                         if (QueuesToolHelpers.IsQueuesToolName(configuredToolName))

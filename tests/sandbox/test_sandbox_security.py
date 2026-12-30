@@ -419,3 +419,16 @@ def test_egress_proxy_is_hardened_and_never_on_the_platform_network():
     networks = set(inspected["NetworkSettings"]["Networks"])
     assert "avintra-sandbox-net" in networks
     assert not any(name.endswith("_default") for name in networks)
+
+
+def test_kept_variables_never_reach_another_chat_of_the_same_person(client, sandbox):
+    def keep(session: Session, code: str) -> dict:
+        body = {"code": code, "timeout_s": 20, "workspace_id": session.workspace_id, "keep_variables": True}
+        response = client.post(f"/v1/sessions/{session.key}/exec", json=body)
+        response.raise_for_status()
+        return response.json()
+
+    keep(sandbox, "secret = 'chat-a-only'")
+    assert "chat-a-only" in keep(sandbox, "print(secret)")["stdout"]
+    other = Session(client, sandbox.user, f"conv-{uuid.uuid4().hex[:8]}")
+    assert "False" in keep(other, "print('secret' in globals())")["stdout"]
