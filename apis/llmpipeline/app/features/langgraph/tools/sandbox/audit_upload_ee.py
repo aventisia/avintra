@@ -67,6 +67,13 @@ async def wait_for_pending_audits() -> None:
         await asyncio.gather(*_pending, return_exceptions=True)
 
 
+async def wait_up_to_for_pending_audits(timeout_s: float) -> None:
+    """Waits for the queued uploads before a call's process ends, without cancelling the ones still going."""
+
+    if _pending:
+        await asyncio.wait(set(_pending), timeout=timeout_s)
+
+
 async def _upload_with_retry(entry: dict, user: User) -> None:
     reason = "unknown"
     for attempt, delay in enumerate(AUDIT_RETRY_DELAYS_S, start=1):

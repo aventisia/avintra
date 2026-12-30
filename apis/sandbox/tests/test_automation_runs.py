@@ -37,7 +37,7 @@ async def test_each_run_gets_its_own_offline_sandbox_that_is_removed_after_it(ru
 async def test_the_sandbox_is_removed_when_the_run_fails(runtime, audit, clock):
     manager = make_manager(runtime, audit, clock)
 
-    async def broken(*args):
+    async def broken(*args, **_):
         raise RuntimeError("boom")
 
     runtime.run_python = broken
@@ -152,7 +152,7 @@ async def test_automation_has_its_own_daily_time_and_no_per_minute_limit(runtime
     for _ in range(3):
         await manager.run_once(automation(), "a", 5)
 
-    async def slow(*args):
+    async def slow(*args, **_):
         clock.now += 11
         return exec_output()
 

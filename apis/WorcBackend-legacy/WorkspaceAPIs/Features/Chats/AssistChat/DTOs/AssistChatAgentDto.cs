@@ -39,4 +39,9 @@ public class AssistChatAgentDto
     /// Gets or sets the skill names configured on the Chat AI node.
     /// </summary>
     public List<string> Skills { get; set; } = [];
+
+    /// <summary>
+    /// Gets or sets whether the agent has the built-in "Run Python" action.
+    /// </summary>
+    public bool RunsPython { get; set; }
 }

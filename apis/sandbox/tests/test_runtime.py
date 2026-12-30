@@ -3,7 +3,13 @@ from types import SimpleNamespace
 
 import pytest
 
-from app.docker_runtime_ee import CLEAR_WORKSPACE_SCRIPT, PYTHON_BOOTSTRAP, CappedBuffer, DockerRuntime
+from app.docker_runtime_ee import (
+    CLEAR_WORKSPACE_SCRIPT,
+    PYTHON_BOOTSTRAP,
+    CappedBuffer,
+    DockerRuntime,
+    FramedStream,
+)
 from app.errors_ee import FileTooLarge, PathNotAllowed, SandboxUnavailable
 from tests.conftest import exec_output, make_settings
 
@@ -189,3 +195,36 @@ async def test_exec_drains_everything_unless_told_to_stop_at_the_cap():
     runtime = DockerRuntime(make_settings(), docker=docker_streaming(stream))
     result = await runtime._exec("cid", ["find"], max_output=100)
     assert not result.output_limit_hit and result.stdout_truncated and stream.read == 10
+
+
+def test_a_run_marker_split_across_chunks_is_found_and_never_shown():
+    marker = b"\x00n0nce "
+    stream = FramedStream(marker, CappedBuffer(100))
+    for chunk in (b"hel", b"lo\x00n0", b"nce ", b"3", b"\nleft over"):
+        stream.add(chunk)
+    assert stream.status == 3 and stream.output() == b"hello"
+
+
+@pytest.mark.parametrize("status", [b"x", b"10000000000", b"-1", b""])
+def test_a_marker_the_code_printed_cannot_grow_the_service_or_fake_a_status(status):
+    marker = b"\x00n0nce "
+    stream = FramedStream(marker, CappedBuffer(1000))
+    stream.add(marker + status + b"\n")
+    for _ in range(100):
+        stream.add(b"y" * 100)
+    assert stream.status is None and len(stream.pending) < len(marker) + 4 and stream.buffer.truncated
+
+
+def test_output_after_the_run_marker_is_dropped():
+    marker = b"\x00n0nce "
+    stream = FramedStream(marker, CappedBuffer(1000))
+    stream.add(b"a" + marker + b"0\n")
+    for _ in range(100):
+        stream.add(b"y" * 100)
+    assert stream.status == 0 and stream.output() == b"a" and len(stream.pending) < len(marker) + 4
+
+
+def test_a_stream_that_ends_without_its_marker_keeps_all_it_printed():
+    stream = FramedStream(b"\x00n0nce ", CappedBuffer(100))
+    stream.add(b"died half way")
+    assert stream.status is None and stream.output() == b"died half way"

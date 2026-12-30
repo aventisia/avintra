@@ -47,7 +47,7 @@ from app.features.langgraph.tools.sandbox.sandbox_tool_ee import (
     MAX_STREAM_CHARS,
     MAX_TIMEOUT_S,
     get_backend,
-    sandbox_offered,
+    home_chat_sandbox_offered,
 )
 from app.features.langgraph.tools.sandbox.sandbox_claim_ee import automation_run
 from app.features.langgraph.tools.tool_config_utils import expand_tool_config, field, tool_source
@@ -291,7 +291,7 @@ async def execute_automation(
     The caller holds ``automation_run`` until it has read the files.
     """
 
-    if not sandbox_offered(request):
+    if not home_chat_sandbox_offered(request):
         raise AutomationError("The code sandbox is not available.")
     try:
         data = await _fetch_all(request, user, definition, datetime.now(timezone.utc))
@@ -390,7 +390,7 @@ async def _store(user: User, conversation_id: str, definition: dict) -> bool:
 async def save_automation_call(
     request: LLMRequest | None, user: User | None, args: dict, backend: SandboxBackend | None = None
 ) -> tuple[str, bool]:
-    if not sandbox_offered(request) or not isinstance(user, User):
+    if not home_chat_sandbox_offered(request) or not isinstance(user, User):
         return "Automations are not available for this conversation.", True
     backend = backend or get_backend()
     try:

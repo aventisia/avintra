@@ -85,12 +85,15 @@ class ExecResult:
     output_limit_hit: bool = False
     audit_entry: dict | None = None
     waited_ms: int = 0
+    variables_lost: bool = False
 
 
 class SandboxBackend(Protocol):
     async def create(self, spec: SandboxSpec) -> SandboxRef: ...
 
-    async def exec(self, ref: SandboxRef, code: str, timeout_s: int) -> ExecResult: ...
+    async def exec(
+        self, ref: SandboxRef, code: str, timeout_s: int, keep_variables: bool | None = None
+    ) -> ExecResult: ...
 
     async def write_file(self, ref: SandboxRef, path: str, data: bytes) -> None: ...
 

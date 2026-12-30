@@ -245,7 +245,7 @@ async def test_unresponsive_sandbox_is_destroyed_and_reported(manager, runtime, 
 async def test_runtime_error_with_dead_container_drops_the_session(manager, runtime):
     session, _ = await manager.create(KEY_A, CONTEXT)
 
-    async def boom(*args):
+    async def boom(*args, **_):
         raise SandboxUnavailable("gone")
 
     runtime.run_python = boom
@@ -294,7 +294,7 @@ async def test_a_second_run_while_code_runs_is_refused_and_runs_never_overlap(ma
     running = 0
     peak = 0
 
-    async def slow(*args):
+    async def slow(*args, **_):
         nonlocal running, peak
         running += 1
         peak = max(peak, running)
@@ -337,7 +337,7 @@ def test_audit_redacts_code_before_truncating(audit):
 async def test_a_run_that_failed_in_docker_carries_its_audit_entry(manager, runtime):
     await manager.create(KEY_A, CONTEXT)
 
-    async def broken(*args):
+    async def broken(*args, **_):
         raise SandboxUnavailable("docker down")
 
     runtime.run_python = broken
@@ -350,7 +350,7 @@ async def test_a_run_that_failed_in_docker_carries_its_audit_entry(manager, runt
 async def test_a_run_that_crashed_unexpectedly_still_carries_its_audit_entry(manager, runtime):
     await manager.create(KEY_A, CONTEXT)
 
-    async def crashed(*args):
+    async def crashed(*args, **_):
         raise RuntimeError("socket closed")
 
     runtime.run_python = crashed
@@ -549,7 +549,7 @@ async def test_an_unresponsive_sandbox_is_not_remembered_because_the_run_reporte
 async def test_a_sandbox_lost_under_a_call_is_remembered_as_lost(manager, runtime):
     session, _ = await manager.create(KEY_A, CONTEXT)
 
-    async def gone(*args):
+    async def gone(*args, **_):
         raise SandboxUnavailable("gone")
 
     runtime.run_python = gone
@@ -574,3 +574,11 @@ def test_clean_stderr_keeps_a_string_frame_that_belongs_to_the_users_code():
         '  File "<string>", line 1, in <module>\n'
         "ZeroDivisionError: division by zero\n"
     )
+
+
+async def test_destroy_leaves_a_sandbox_another_chat_took_over(manager):
+    session, _ = await manager.create(KEY_A, CONTEXT)
+    ended_call = session.workspace_id
+    await manager.create(KEY_A, SECOND_CHAT)
+    assert not await manager.destroy(KEY_A, ended_call)
+    assert await manager.destroy(KEY_A, session.workspace_id)

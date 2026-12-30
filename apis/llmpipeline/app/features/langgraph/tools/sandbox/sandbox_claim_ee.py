@@ -8,7 +8,8 @@ from contextlib import contextmanager
 from app.features.auth.authenticated_user import User
 from app.features.langgraph.tools.sandbox.backend_ee import SandboxUserBusy
 
-# IMPORTANT NOTE: in-process state, which covers every run only while the LLM Pipeline has a single worker.
+# IMPORTANT NOTE: in-process state, covering the LLM Pipeline API's single worker only. A voice call runs code in its own
+# process, so it can take the sandbox between an automation's steps; the automation then fails and can be run again.
 _chat_runs: Counter[tuple[str, str]] = Counter()
 _automation_runs: set[tuple[str, str]] = set()
 

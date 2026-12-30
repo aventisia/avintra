@@ -39,6 +39,8 @@ from app.features.langgraph.tools.sandbox.automation_ee import (
 )
 from app.features.langgraph.tools.sandbox.sandbox_tool_ee import (
     RUN_PYTHON_TOOL_NAME,
+    agent_sandbox_offered,
+    home_chat_sandbox_offered,
     sandbox_offered,
 )
 from app.features.langgraph.tools.sandbox.skill_script_tool_ee import (
@@ -287,7 +289,9 @@ def _create_agent_selector_node(
         configured_tool_names = list(explicit_tool_names or [])
         if sandbox_offered(current_request) and RUN_PYTHON_TOOL_NAME not in configured_tool_names:
             configured_tool_names.append(RUN_PYTHON_TOOL_NAME)
-        if sandbox_offered(current_request) and SAVE_AUTOMATION_TOOL_NAME not in configured_tool_names:
+        elif not sandbox_offered(current_request) and RUN_PYTHON_TOOL_NAME in configured_tool_names:
+            configured_tool_names.remove(RUN_PYTHON_TOOL_NAME)
+        if home_chat_sandbox_offered(current_request) and SAVE_AUTOMATION_TOOL_NAME not in configured_tool_names:
             configured_tool_names.append(SAVE_AUTOMATION_TOOL_NAME)
         if current_request.is_voice_agent and (
             current_request.manager_chain or current_request.handover_targets
@@ -503,6 +507,8 @@ def _create_agent_selector_node(
             selected_tool_names = [
                 name for name in selection.tool_names if name in configured_tool_set
             ]
+            if agent_sandbox_offered(current_request) and RUN_PYTHON_TOOL_NAME not in selected_tool_names:
+                selected_tool_names.append(RUN_PYTHON_TOOL_NAME)
             # A `/skill` typed in the message forces that skill when it is one of
             # the agent's configured skills, so an explicit pick never depends on
             # the planner noticing the slash in the user text. Matching is
@@ -570,7 +576,7 @@ def _create_agent_selector_node(
         ]
         script_skill_names = accessible_skill_names
 
-        can_run_skill_scripts = sandbox_offered(
+        can_run_skill_scripts = home_chat_sandbox_offered(
             current_request
         ) and has_runnable_skill_scripts(
             selected_skills, script_skill_names, selector_env_type
@@ -666,7 +672,7 @@ def _create_dynamic_model_node(
         script_skill_names = set(metadata.get("script_skill_names") or [])
         turn_user = metadata.get("user")
         turn_env_type = str(getattr(turn_user, "env_type", "") or "")
-        scripts_runnable = sandbox_offered(
+        scripts_runnable = home_chat_sandbox_offered(
             current_request
         ) and has_runnable_skill_scripts(
             selected_skills, script_skill_names, turn_env_type
@@ -675,7 +681,7 @@ def _create_dynamic_model_node(
             selected_skills,
             scripts_runnable=scripts_runnable,
             script_skill_names=script_skill_names,
-            hide_runnable_scripts=sandbox_offered(current_request),
+            hide_runnable_scripts=home_chat_sandbox_offered(current_request),
             skill_sources=metadata.get("skill_sources"),
             # IMPORTANT NOTE: skill_sources is set only for Home chat turns; agent, voice and direct requests must stay untrusted.
             trusted=metadata.get("skill_sources") is not None,

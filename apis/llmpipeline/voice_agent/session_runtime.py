@@ -33,6 +33,7 @@ from livekit.rtc import RemoteParticipant
 from app.core.config import settings
 from app.core.logger import logger
 from app.features.langgraph.services.chat_service import chat_service
+from app.features.langgraph.tools.sandbox.sandbox_tool_ee import release_call_sandbox
 from app.features.litellm.core.background_usage import drain_usage_posts
 from app.features.litellm.tts.litellm_tts_provider import LiteLLMTTSProvider, supports_streaming
 from app.features.redaction import RedactionPolicy
@@ -2785,6 +2786,13 @@ async def run_session(
     ctx.room.on("participant_disconnected", _on_participant_disconnected)
     events.on_end_call = session.request_end_call
     ctx.add_shutdown_callback(_on_shutdown)
+
+    # IMPORTANT NOTE: a shutdown callback, not part of `_finish`: code still running at hang-up takes longer than
+    # the 15 seconds LiveKit gives the teardown, and must not cost the call its usage, recording or transcript.
+    async def _release_code_sandbox(_reason: str) -> None:
+        await _close_logged(session, "code sandbox", release_call_sandbox(claims.conversation_id))
+
+    ctx.add_shutdown_callback(_release_code_sandbox)
 
     if not await _join(session, started_at):
         return

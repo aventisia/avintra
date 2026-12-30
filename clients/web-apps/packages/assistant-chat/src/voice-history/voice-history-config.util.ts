@@ -84,7 +84,7 @@ export const formatVoiceHistoryConfig = (
             .join(", ")
         : "";
       return {
-        label: String(record.tool ?? "Tool"),
+        label: record.tool === "builtin.run_python" ? "Run Python" : String(record.tool ?? "Tool"),
         value: actions || "No actions recorded",
       };
     }),

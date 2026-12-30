@@ -49,6 +49,8 @@ export type ChatRuntimeInput = {
   onConversationMissing?: () => void;
   /** Read on every send; null lets the server pick the tenant's default model. */
   getModelSelection?: () => ChatModelSelection | null;
+  /** Read on every send; keeps the variables of this chat's Python runs. */
+  getKeepVariables?: () => boolean;
   /** Pages the assistant may send the user to, read on every send. */
   getDestinations?: () => readonly ChatDestination[];
   /** Files the user can `@`-mention, read on every send. */
@@ -82,6 +84,7 @@ export const useChatRuntime = ({
   onConversationCreated,
   onConversationMissing,
   getModelSelection,
+  getKeepVariables,
   getDestinations,
   getMentions,
   getConnectorTurn,
@@ -106,6 +109,7 @@ export const useChatRuntime = ({
     prepare,
     sendBlockedNotice,
     getModelSelection,
+    getKeepVariables,
     getDestinations,
     getMentions,
     getConnectorTurn,
@@ -121,6 +125,7 @@ export const useChatRuntime = ({
     prepare,
     sendBlockedNotice,
     getModelSelection,
+    getKeepVariables,
     getDestinations,
     getMentions,
     getConnectorTurn,
@@ -166,6 +171,7 @@ export const useChatRuntime = ({
           isTempChat: isTemporary,
           getExtraHeaders: () => latest.current.host.getHeaders(),
           getModelSelection: () => latest.current.getModelSelection?.() ?? null,
+          getKeepVariables: () => latest.current.getKeepVariables?.() ?? false,
           getDestinations: () => latest.current.getDestinations?.() ?? NO_DESTINATIONS,
           getConnectorTurn: (text) => latest.current.getConnectorTurn?.(text),
           getKeepUserTurns: isTemporary ? undefined : getKeepUserTurns,

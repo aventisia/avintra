@@ -16,6 +16,7 @@ public class CodeAuditController : BaseApiController
     /// Stores one code sandbox run under the caller's workspace and user when the LLM Pipeline signed the request.
     /// </summary>
     [HttpPost("entries")]
+    [AllowVoiceWorker]
     [RequestSizeLimit(2 * 1024 * 1024)]
     public async Task<ActionResult<ServiceResponse<CodeAuditEntryCreatedDto>>> InsertCodeAuditEntry([FromBody] InsertCodeAuditEntryDto insertCodeAuditEntryDto)
     {
