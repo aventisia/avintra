@@ -6,9 +6,9 @@ Wants=network-online.target
 
 [Service]
 Type=notify
-ExecStartPre=-/usr/sbin/ip link add docker-avsandbox0 type bridge
-ExecStartPre=-/usr/sbin/ip addr add 172.30.250.1/24 dev docker-avsandbox0
-ExecStartPre=/usr/sbin/ip link set docker-avsandbox0 up
+ExecStartPre=-/usr/sbin/ip link add docker-avsbx0 type bridge
+ExecStartPre=-/usr/sbin/ip addr add 172.30.250.1/24 dev docker-avsbx0
+ExecStartPre=/usr/sbin/ip link set docker-avsbx0 up
 ExecStart=/usr/bin/dockerd --config-file /etc/avintra/sandbox/daemon.json
 ExecReload=/bin/kill -s HUP $MAINPID
 LimitNOFILE=infinity
