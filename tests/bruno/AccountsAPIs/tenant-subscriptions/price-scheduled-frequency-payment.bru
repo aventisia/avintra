@@ -1,0 +1,44 @@
+meta {
+  name: Price payment for scheduled frequency change
+  type: http
+  seq: 4
+}
+
+post {
+  url: {{ACCOUNTS_API_BASE_URL}}/top-up
+  body: json
+  auth: bearer
+}
+
+auth:bearer {
+  token: {{ACCESS_TOKEN}}
+}
+
+body:json {
+  {
+    "type": "Subscription",
+    "amount": 1,
+    "currency": "{{FREQ_CURRENT_CURRENCY}}",
+    "credits": 0,
+    "subscriptionId": "{{FREQ_SUBSCRIPTION_ID}}"
+  }
+}
+
+tests {
+  test("responds with 200", function() {
+    expect(res.getStatus()).to.equal(200);
+  });
+
+  test("charges the scheduled plan price instead of the amount sent", function() {
+    expect(res.getBody().data.amount).to.equal(Number(bru.getVar("FREQ_EXPECTED_CHARGE")));
+  });
+}
+
+script:post-response {
+  bru.setVar("FREQ_PRICE_ORDER_ID", res.getBody().data?.razorpayId || "");
+}
+
+docs {
+  > Needs Razorpay test keys. Creates an unpaid order; run `Settle payment for scheduled frequency
+  > change` next, or the pending payment blocks further frequency changes.
+}

@@ -105,14 +105,26 @@ public class TenantCreditAllocationJob : IJob
                         continue;
                     }
 
-                    // Reference to the subscription plan
+                    // The next renewal is charged at the scheduled plan when a frequency change is pending
                     var plan = subscription.Plan;
+                    var frequency = subscription.Frequency;
+                    if (subscription.PendingPlanId.HasValue)
+                    {
+                        var pendingPlan = await _unitOfWork.SubscriptionPlanRepo
+                            .GetByConditionAsync(w => w.Id == subscription.PendingPlanId.Value)
+                            .FirstOrDefaultAsync();
+                        if (pendingPlan != null)
+                        {
+                            plan = pendingPlan;
+                            frequency = pendingPlan.Frequency;
+                        }
+                    }
 
                     // Variable to determine which email template will be used
                     EmailTypesEnum emailType;
 
                     // Calculate billing amount If the billing country is India, include 18% GST
-                    decimal amount = subscription.Plan.Price;
+                    decimal amount = plan.Price;
 
                     if (billingDetail.Country == CountriesEnum.India)
                     {
@@ -133,9 +145,9 @@ public class TenantCreditAllocationJob : IJob
                     var placeholderValues = new Dictionary<string, string>
                     {
                         { "{{UserName}}", billingDetail.ContactPerson },
-                        { "{{Amount}}", $"{subscription.Plan.Currency} {amount}" },
+                        { "{{Amount}}", $"{plan.Currency} {amount}" },
                         { "{{PlanName}}", plan.Name },
-                        { "{{BillingFrequency}}", subscription.Frequency.ToString() },
+                        { "{{BillingFrequency}}", frequency.ToString() },
                         { "{{ExpiryDate}}", $"{subscription.NextBillingDate:MMM dd, yyyy · hh:mm tt} - UTC" },
                         { "{{BillingUrl}}", $"{billingUrl}"}
                     };
