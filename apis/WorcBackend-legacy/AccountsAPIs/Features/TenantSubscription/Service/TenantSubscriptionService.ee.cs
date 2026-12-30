@@ -95,7 +95,7 @@ public class TenantSubscriptionService : ITenantSubscriptionService
 
             // Query tenant subscription by ID with related plan and creator
             var subscription = await _unitOfWork.TenantSubscriptionRepo
-                .GetByConditionAsync(w => w.Id == tenantSubscriptionId)
+                .GetByConditionAsync(w => w.Id == tenantSubscriptionId && w.TenantId == _tenantId)
                 .Include(i => i.Plan)
                 .Include(i => i.CreatedByUser)
                 .SingleOrDefaultAsync();
@@ -171,6 +171,7 @@ public class TenantSubscriptionService : ITenantSubscriptionService
             var newSubscription = tenantSubscriptionDto.Adapt<TenantSubscription>();
             newSubscription.MaxCredits = subscriptionPlan.MaxCredits;
             newSubscription.TenantId = _tenantId;
+            newSubscription.IsActive = false;
             newSubscription.MaxPublishedItems = subscriptionPlan.MaxPublishedItems;
             newSubscription.MaxSpaces = subscriptionPlan.MaxSpaces;
             newSubscription.MaxUsers = subscriptionPlan.MaxUsers;
@@ -219,7 +220,7 @@ public class TenantSubscriptionService : ITenantSubscriptionService
 
             // Retrieve existing subscription from DB
             var existingSubscription = await _unitOfWork.TenantSubscriptionRepo
-                .GetByConditionAsync(w => w.Id == tenantSubscriptionDto.Id)
+                .GetByConditionAsync(w => w.Id == tenantSubscriptionDto.Id && w.TenantId == _tenantId)
                 .SingleOrDefaultAsync();
 
             if (existingSubscription == null)
@@ -232,11 +233,12 @@ public class TenantSubscriptionService : ITenantSubscriptionService
             // Ensure string properties in the DTO are trimmed
             tenantSubscriptionDto = TrimDtoStringPropsUtil.TrimDtoStringProps(tenantSubscriptionDto);
 
-            // If TenantId is not provided, set it to the default tenant ID
-            if (tenantSubscriptionDto.TenantId == Guid.Empty || tenantSubscriptionDto.TenantId == null)
-            {
-                tenantSubscriptionDto.TenantId = _tenantId;
-            }
+            // IMPORTANT NOTE: only a payment may change the plan, frequency, or active state,
+            // and a subscription never moves to another tenant.
+            tenantSubscriptionDto.TenantId = existingSubscription.TenantId;
+            tenantSubscriptionDto.PlanId = existingSubscription.PlanId;
+            tenantSubscriptionDto.Frequency = existingSubscription.Frequency;
+            tenantSubscriptionDto.IsActive = existingSubscription.IsActive;
 
             // Map updated data onto existing entity
             tenantSubscriptionDto.Adapt(existingSubscription);
@@ -282,7 +284,7 @@ public class TenantSubscriptionService : ITenantSubscriptionService
 
             // Fetch subscription to ensure existence
             var subscription = await _unitOfWork.TenantSubscriptionRepo
-                .GetByConditionAsync(w => w.Id == tenantSubscriptionId)
+                .GetByConditionAsync(w => w.Id == tenantSubscriptionId && w.TenantId == _tenantId)
                 .SingleOrDefaultAsync();
 
             if (subscription == null)
@@ -331,7 +333,7 @@ public class TenantSubscriptionService : ITenantSubscriptionService
 
             // Fetch subscriptions to delete
             var subscriptions = await _unitOfWork.TenantSubscriptionRepo
-                .GetByConditionAsync(w => tenantSubscriptionIds.Contains(w.Id))
+                .GetByConditionAsync(w => tenantSubscriptionIds.Contains(w.Id) && w.TenantId == _tenantId)
                 .ToListAsync();
 
             if (subscriptions == null || subscriptions.Count == 0)
