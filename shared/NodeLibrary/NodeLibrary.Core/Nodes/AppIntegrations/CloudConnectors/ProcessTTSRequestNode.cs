@@ -75,6 +75,7 @@ public class ProcessTTSRequestNode : BaseNode
 
             // Forward the execution environment so backend resources resolve in the same env.
             NodeHttpHeaders.ApplyEnvHeader(request, callerContext);
+            NodeHttpHeaders.ApplySpaceHeader(request, callerContext.SpaceId);
 
             // Attach the serialized JSON payload.
             request.Content = new StringContent(

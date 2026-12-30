@@ -93,6 +93,7 @@ const JobPayloadSection = ({ title, payload, action, subtitle }: JobPayloadSecti
           jsonData={json}
           enableValueClipboard
           viewportClassName=""
+          parseNestedStrings
           shortenTextAfterLength={70}
         />
       </RecordPanel>
