@@ -35,6 +35,7 @@ public static class NodeLogRedactionTestHarness
         failures += RunCase("PluralTokensWithSecretValueIsMasked", PluralTokensWithSecretValueIsMasked);
         failures += RunCase("TokenKeyVariantsAreMasked", TokenKeyVariantsAreMasked);
         failures += RunCase("TruncationLimitsUnchanged", TruncationLimitsUnchanged);
+        failures += RunCase("LongJsonTextStaysValidJson", LongJsonTextStaysValidJson);
         return failures;
     }
 
@@ -214,6 +215,17 @@ public static class NodeLogRedactionTestHarness
 
         AssertEqual(255 + "...".Length, logged.Length);
         AssertTrue(logged.EndsWith("..."));
+    }
+
+    private static void LongJsonTextStaysValidJson()
+    {
+        var logged = Log($$"""{"prompt":"{{new string('x', 400)}}","apiKey":"sk-hidden"}""");
+        var node = JsonNode.Parse(logged)!;
+
+        AssertEqual(255 + "...".Length, node["prompt"]!.GetValue<string>().Length);
+        AssertEqual(Placeholder, node["apiKey"]!.GetValue<string>());
+        AssertEqual("[not json", Log("[not json"));
+        AssertEqual("""{"max_tokens":"100","maxCompletionTokens":""}""", Log("""{"max_tokens":"100","maxCompletionTokens":""}"""));
     }
 
     private static string Log(object? value) => NodeLogHelper.ConvertValueForLogging(Key, value, InOrOut);
