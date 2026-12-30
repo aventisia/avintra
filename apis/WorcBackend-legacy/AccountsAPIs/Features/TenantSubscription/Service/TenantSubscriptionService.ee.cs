@@ -860,11 +860,11 @@ public class TenantSubscriptionService : ITenantSubscriptionService
 
             var subscriptionFee = pendingPlan?.Price ?? currentPlan.Price;
 
-            // Calculate the tax (18% of the subscription fee)
-            var tax = subscriptionFee * 0.18m;  // 'm' denotes decimal literal
-
-            // Calculate the total amount (subscription fee + tax)
-            var totalAmount = subscriptionFee + tax;
+            // Match the charge: only tenants in India pay the 18% tax
+            var totalAmount = tenant?.Country == CountriesEnum.India
+                ? Math.Round(subscriptionFee * 1.18m, 2)
+                : subscriptionFee;
+            var tax = totalAmount - subscriptionFee;
             // Check if the NextBillingDate is not set (i.e., it's null)
             if (tenantSubscription?.NextBillingDate == null) // TO CHECK
             {

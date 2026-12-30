@@ -16,7 +16,6 @@ interface UpgradePlanState {
   paymentId: string;
   planFrequency: PlanFrequency;
   currency: string;
-  billingCountry: string;
   topUp: TopUp;
 }
 interface UpgradePlanDialogActions {
@@ -28,9 +27,6 @@ interface UpgradePlanDialogActions {
 
   /** Set the payment id received on Success of razorpay payment */
   setPaymentId: (paymentId: string) => void;
-
-  /** Set the billing country */
-  setBillingCountry: (billingCountry: string) => void;
 
   /** Set the form data for creating an account */
   setPlanFrequency: (planFrequency: PlanFrequency) => void;
@@ -50,7 +46,6 @@ export const useUpgradePlanDialogStore = create<UpgradePlanState & UpgradePlanDi
     chosenPlan: null,
     planId: "",
     paymentId: localStorage.getItem("payment_id") || "",
-    billingCountry: "India",
     planFrequency: "monthly",
     topUp: {
       credits: 0,
@@ -62,7 +57,6 @@ export const useUpgradePlanDialogStore = create<UpgradePlanState & UpgradePlanDi
 
     setCurrency: (currency) => set({ currency }),
     setPlanFrequency: (planFrequency) => set({ planFrequency }),
-    setBillingCountry: (billingCountry) => set({ billingCountry }),
     setPlanId: (planId) => set({ planId }),
     setPaymentId: (paymentId) => set({ paymentId }),
     setOpen: (open) => set({ isOpen: open }),
@@ -89,7 +83,6 @@ export const useUpgradePlanDialogStore = create<UpgradePlanState & UpgradePlanDi
         isOpen: false,
         chosenPlan: null,
         planId: "",
-        billingCountry: "India",
         planFrequency: "monthly",
         currency: "USD",
         topUp: {

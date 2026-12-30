@@ -31,6 +31,7 @@ const ChargeSummary = ({
   const { basePrice, tax, total, isTaxApplicable, topUpBreakdown, GST } = useChargeSummary(
     plan,
     planFrequency,
+    billingData?.country,
   );
 
   const { chosenPlan, currency, topUp } = useUpgradePlanDialogStore();
