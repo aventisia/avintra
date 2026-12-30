@@ -125,13 +125,18 @@ class TransferCoordinator:
 
         self._transferring = True
         self._suppress_reply = True
+        controller = getattr(self._session, "call_controller", None)
         try:
+            if controller is not None:
+                controller.pause()
             self._session.speak_verbatim(WORKING_LINE)
             if self._session.claims.mode == "test":
                 return await self._simulate(rule, reason)
             return await self._attempt(rule, reason)
         finally:
             self._transferring = False
+            if controller is not None and not self._connected:
+                controller.resume()
 
     async def aclose(self) -> None:
         """Cancel a human leg that is still ringing when the call ends."""

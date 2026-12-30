@@ -158,6 +158,48 @@ events, and clean shutdown.
 - Noise cancellation works as in the pipeline engine; see
   [Noise cancellation](#noise-cancellation).
 
+## Call control and silence timeouts
+
+Caller speech can control an active call without a model round-trip. Commands
+match only once the caller's turn is complete, using the combined final
+transcript segments for that turn, as the whole utterance, case- and
+punctuation-insensitive, with short fillers such as "please" and "can you".
+Negations and partial phrases ("hold my order", "don't hang up", "should I hang
+up", "I was on hold for an hour") remain ordinary conversation even when
+streaming speech-to-text commits them as separate final segments.
+
+| Caller says | Effect |
+| --- | --- |
+| "end call", "hang up", "disconnect" (short variants) | Ends the call with no spoken reply, reason `user_initiated`, code `1000`, and conversation status `Completed`. Works while held too. |
+| "hold", "hold on", "hold until I speak", "hold on a moment" | Mutes agent audio and interrupts current speech until the caller speaks again. |
+| "hold for 2 minutes" (seconds, minutes, or hours, including "an hour and a half"; capped at one hour) | Mutes the agent for the duration, then restores audio and speaks a short resume notice. |
+| "resume", "continue", "I'm back", "go ahead" | Cancels an active hold immediately. Outside a hold these are ordinary conversation. |
+| Any caller speech during a hold | Cancels the hold timer, restores audio, and the utterance is answered normally. |
+
+Two 30-second timers close abandoned calls with the conversation marked
+`Completed`:
+
+- `inactivity`: neither caller nor agent produced audio or a transcript for 30
+  seconds. A long agent answer is not cut off because agent speech suspends the
+  timer.
+- `no_response`: the caller finished a turn and the agent produced no speech or
+  transcript for 30 seconds. The timer starts after the caller stops speaking,
+  not on a streaming final transcript that arrives mid-turn. A long tool call
+  does not pause this timer.
+
+Both holds suspend the two timers, and resume restarts the 30-second checks.
+A hold is ignored while the recording consent prompt awaits an answer (ending
+the call still works), so the consent re-ask is not muted and consent does not
+expire unheard.
+While a human transfer is dialing or a person handles the call, voice commands
+and both timeouts stay off and the existing human-handoff flow and its time
+limits apply. Hold and the
+timeouts are internal state only: no new live-call event is added, and
+`session.closed` carries the new reasons with normal close code `1000`. Realtime
+holds mute the agent's audio output and interrupt current speech; the provider
+may keep generating audio, so stopping provider-side generation or billing is
+not guaranteed.
+
 ## Noise cancellation
 
 | Mode | Behaviour |
@@ -345,10 +387,11 @@ Error codes come from `voice_agent/contracts.py`:
 | `credentials_unavailable` | `4403` | BYOK is enabled but the credential name is missing or unresolvable. |
 | `upstream_error` | `1011` | Provider, join, or runtime failure. `retryable` is currently `false`. |
 
-A normal caller disconnect, job shutdown, or completed task closes with `1000`.
-Provider failures are reported as `error` events and a `1011` close; a missing
-provider configuration closes before the worker connects. A rejected job
-(invalid metadata, expired credential, unreachable settings) emits no room
+A normal caller disconnect, caller end command (`user_initiated`), silence
+timeout (`inactivity` or `no_response`), job shutdown, or completed task closes
+with `1000`. Provider failures are reported as `error` events and a `1011` close;
+a missing provider configuration closes before the worker connects. A rejected
+job (invalid metadata, expired credential, unreachable settings) emits no room
 events because the worker never joins.
 
 ## Persistence and cleanup
@@ -360,9 +403,13 @@ events because the worker never joins.
   turn timing is merged into the latest assistant UI transcript row's metadata as
   `voice_turn_timing`; realtime timing stays in the assistant message metadata.
   `test` and `live` sessions share this path.
-- On normal disconnect or job shutdown the worker closes the agent session,
-  flushes queued events, deletes the LiveKit room, and writes `Completed`.
-  Configuration errors, join failures, and runtime errors write `Failed`.
+- On normal disconnect, job shutdown, caller end command, `inactivity`, or
+  `no_response` the worker writes `Completed`, closes the agent session, flushes
+  queued events, and deletes the LiveKit room. A caller end command publishes
+  `session.closed` and deletes the room before the slower flushes so the caller
+  screen and room close promptly; the remaining teardown continues best-effort
+  and idempotently. Configuration errors, join failures, and runtime errors
+  write `Failed`.
 - The caller join is bounded. If the worker joins the room but never sees
   `user-<userId>`, it waits `CALLER_JOIN_TIMEOUT_SECONDS` (30 seconds), publishes
   an `error` and `session.closed`, deletes the room, and writes `Failed`, so the
@@ -505,6 +552,7 @@ From `apis/llmpipeline`:
 ./venv/Scripts/python.exe -m pytest tests/test_voice_stt.py tests/test_voice_tts.py -q
 ./venv/Scripts/python.exe -m pytest tests/test_voice_chat_bridge.py -q
 ./venv/Scripts/python.exe -m pytest tests/test_voice_orchestration.py -q
+./venv/Scripts/python.exe -m pytest tests/test_voice_call_control.py -q
 ./venv/Scripts/python.exe -m pytest tests/test_voice_persistence.py -q
 ./venv/Scripts/python.exe -m pytest tests/test_voice_reconciler.py -q
 ./venv/Scripts/python.exe -m pytest tests/test_voice_realtime.py -q

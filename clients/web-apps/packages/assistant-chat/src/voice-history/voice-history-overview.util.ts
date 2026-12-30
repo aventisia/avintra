@@ -16,6 +16,9 @@ const END_REASON_LABELS: Record<string, string> = {
   participant_disconnected: "Caller hung up",
   agent_ended_call: "Agent ended the call",
   max_duration: "Time limit reached",
+  user_initiated: "Caller ended the call",
+  inactivity: "Ended after inactivity",
+  no_response: "Ended with no response",
   error: "Error",
   connection_lost: "Connection lost",
 };

@@ -365,9 +365,11 @@ def test_a_new_agent_inherits_the_active_agents_chat_context():
 
     chat_ctx = llm.ChatContext()
     chat_ctx.add_message(role="user", content="I need a refund")
+    controller = object()
     session = SimpleNamespace(
         current_agent=SimpleNamespace(chat_ctx=chat_ctx),
         history=llm.ChatContext.empty(),
+        call_controller=controller,
     )
     pipeline = _new_pipeline_agent(session, _pipeline_runtime())
     realtime = _new_realtime_agent(session, _realtime_runtime())
@@ -376,6 +378,7 @@ def test_a_new_agent_inherits_the_active_agents_chat_context():
         [item] = agent.chat_ctx.items
         assert isinstance(item, llm.ChatMessage)
         assert item.text_content == "I need a refund"
+        assert agent._call_controller is controller
     assert pipeline._turn_handling["turn_detection"] == "vad"
     assert realtime._turn_handling["turn_detection"] == "realtime_llm"
 
