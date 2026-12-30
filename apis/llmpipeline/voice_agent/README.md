@@ -35,6 +35,53 @@ bind every configured tool and skill for the whole call, so a voice turn pays
 no extra model call. Both engines publish each configured skill once as `skill.call` when
 the call starts.
 
+## Call control
+
+Caller commands are matched only once the caller's turn is complete, using the
+combined final transcript segments for that turn, as the whole utterance, case-
+and punctuation-insensitive, with short fillers such as "please" and "can you"
+allowed. English only. Negations and partial phrases such as "hold my order",
+"should I hang up", "don't hang up", and "I was on hold for an hour" stay
+ordinary conversation even when streaming speech-to-text commits them in
+pieces.
+
+- **End:** "end call", "hang up", "disconnect", and short variants close the call
+  immediately with no spoken reply and reason `user_initiated`. The worker stops
+  responding, publishes `session.closed` with code `1000`, deletes the room
+  ahead of slow teardown, and persists `Completed`.
+- **Hold:** a bare "hold" or "hold on", "hold on a moment", or "hold until I
+  speak", mutes the agent and interrupts current speech until the caller
+  speaks. "Hold for 2 minutes" holds for a spoken duration in seconds, minutes,
+  or hours (including "an hour and a half" and "one hundred minutes"), capped at
+  one hour, then restores audio and speaks a short resume notice. During either
+  hold the
+  first caller speech or a resume phrase ("resume", "continue", "I'm back", "go
+  ahead") cancels the hold timer, restores audio, and continues the conversation.
+  Resume phrases outside a hold are ordinary conversation. A hold is ignored
+  while the recording consent prompt is still awaiting an answer (an end command
+  still works), so the consent re-ask is never muted or allowed to expire
+  unheard.
+- **Silence timeouts:** 30 seconds with no caller or agent audio/transcript ends
+  the call with reason `inactivity`; 30 seconds after a caller turn with no
+  agent speech or transcript ends it with reason `no_response`. Both persist
+  `Completed` and close normally. The no-response timer starts only after the
+  caller stops speaking, not on a streaming final transcript that arrives
+  mid-turn. A long agent answer or speech keeps the inactivity timer from
+  firing; a slow tool does not pause the no-response timer. Holds suspend both
+  timeouts.
+- **Person handoff:** while a human transfer is dialing or `PassiveAgent` owns
+  the call, voice commands and both timeouts stay off and the existing
+  human-handoff flow and its time limits apply.
+- **Teardown:** repeated commands are no-ops, and closing a held call cancels its
+  hold timer. Teardown steps are best-effort and idempotent, so a failed agent
+  session close or provider flush still expands to room deletion and the final
+  conversation status; a failed room deletion is not marked done and is retried
+  at the end of teardown. Realtime holds mute `AgentSession.output` and interrupt
+  playback; provider-side generation or billing is not stopped. Commands work in
+  pipeline mode and in realtime when LiveKit can stop the reply; when a realtime
+  provider answers turns itself, suppressing the reply relies on muting and the
+  interrupt instead of `StopResponse`.
+
 ## Manager handover
 
 A voice flow may select up to 10 manager agents. The registry is flat: every

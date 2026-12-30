@@ -35,6 +35,7 @@ from app.features.litellm.tts.litellm_tts_provider import (
     supports_streaming,
 )
 
+from .call_control import CallControlAgent
 from .chat_bridge import (
     KnowledgePrefetcher,
     VoiceChatBridge,
@@ -473,7 +474,11 @@ def _new_realtime_agent(session: AgentSession, runtime: RealtimeRuntime) -> Agen
     chat_ctx = _history_for(session)
     if chat_ctx is not None:
         options["chat_ctx"] = chat_ctx
-    return Agent(**options)
+    return CallControlAgent(
+        controller=getattr(session, "call_controller", None),
+        on_turn_completed=getattr(session, "on_caller_turn_completed", None),
+        **options,
+    )
 
 
 def _new_pipeline_agent(session: AgentSession, runtime: PipelineRuntime) -> Agent:
@@ -497,7 +502,11 @@ def _new_pipeline_agent(session: AgentSession, runtime: PipelineRuntime) -> Agen
     chat_ctx = _history_for(session)
     if chat_ctx is not None:
         options["chat_ctx"] = chat_ctx
-    return Agent(**options)
+    return CallControlAgent(
+        controller=getattr(session, "call_controller", None),
+        on_turn_completed=getattr(session, "on_caller_turn_completed", None),
+        **options,
+    )
 
 
 def start_pipeline_kickoff(engine: Any, instruction: str) -> None:

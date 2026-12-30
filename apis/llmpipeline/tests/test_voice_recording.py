@@ -130,7 +130,7 @@ def _fake_recording(tmp_path, *, path=None, create=True):
 
 def _finish_session(recording_manager=None, *, uncertain=False, withdrawn=False):
     return SimpleNamespace(
-        ctx=SimpleNamespace(),
+        ctx=SimpleNamespace(delete_room=_noop),
         claims=_claims(),
         agent_settings={},
         recording=recording_manager,
@@ -537,7 +537,6 @@ def test_finish_survives_an_uncertain_recording_without_a_manager(monkeypatch):
     monkeypatch.setattr(
         session_runtime, "write_recording_status", lambda *_args, **_kwargs: True
     )
-    monkeypatch.setattr(session_runtime, "delete_room", _noop)
 
     session = _finish_session(None, uncertain=True)
 
@@ -566,7 +565,6 @@ def test_finish_waits_for_the_start_status_before_finalizing(monkeypatch, tmp_pa
 
     monkeypatch.setattr(session_runtime, "finalize_recording", finalize)
     monkeypatch.setattr(session_runtime, "upload_raw_recording", uploaded)
-    monkeypatch.setattr(session_runtime, "delete_room", noop)
 
     session = _finish_session(_fake_recording(tmp_path))
     session.redaction_policy = RedactionPolicy.from_settings(
@@ -634,10 +632,9 @@ def test_finish_does_not_restore_the_status_after_a_withdrawal(monkeypatch):
         "write_recording_status",
         lambda *args, **kwargs: statuses.append((args, kwargs)),
     )
-    monkeypatch.setattr(session_runtime, "delete_room", noop)
 
     session = SimpleNamespace(
-        ctx=SimpleNamespace(),
+        ctx=SimpleNamespace(delete_room=noop),
         claims=_claims(),
         agent_settings={},
         recording=None,
@@ -689,7 +686,6 @@ def test_recording_finalize_timeout_writes_a_terminal_status(monkeypatch, tmp_pa
         "write_recording_status",
         lambda _claims, status, **kwargs: statuses.append((status, kwargs)),
     )
-    monkeypatch.setattr(session_runtime, "delete_room", _noop)
 
     session = _finish_session(_fake_recording(tmp_path))
     session.redaction_policy = RedactionPolicy.from_settings(
