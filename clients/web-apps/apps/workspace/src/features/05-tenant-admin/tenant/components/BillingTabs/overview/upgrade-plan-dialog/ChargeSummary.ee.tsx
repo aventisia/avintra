@@ -11,7 +11,7 @@ import { useChargeSummary } from "@/features/05-tenant-admin/tenant/hooks/useCha
 import { useCreditTopUpMutation } from "@/features/05-tenant-admin/tenant/hooks/useCreditTopUpMutation.ee";
 import { useFetchCurrentPlan } from "@/features/05-tenant-admin/tenant/hooks/useFetchCurrentPlan.ee";
 import { useInsertSubscriptionMutation } from "@/features/05-tenant-admin/tenant/hooks/useInsertSubscriptionMutation.ee";
-import { useScheduleFrequencyChangeMutation } from "@/features/05-tenant-admin/tenant/hooks/useScheduleFrequencyChangeMutation.ee";
+import { useScheduleFrequencyChangeMutation } from "@/features/05-tenant-admin/tenant/hooks/useScheduleFrequencyChangeMutation.hook.ee";
 import { useUpgradePlanDialogStore } from "@/features/05-tenant-admin/tenant/store/overview/upgrade-plan-dialog.store.ee";
 import { PlanFrequency } from "@/features/05-tenant-admin/tenant/types/plan-type.ee";
 

@@ -4,8 +4,8 @@ import { axiosInstance } from "@/react-toolkit/lib/axios-instance";
 
 import { PaymentInfoDto } from "../dtos/payment-info-dto.ee";
 import { PurchasePlanDto } from "../dtos/purchase-plan-dto.ee";
-import { SubscriptionUpdateRequestDto } from "../dtos/subscription-update-request-dto.ee";
-import { TenantSubscriptionDto } from "../dtos/tenant-subscription-dto.ee";
+import { SubscriptionUpdateRequestDto } from "../dtos/subscription-update-request.dto.ee";
+import { TenantSubscriptionDto } from "../dtos/tenant-subscription.dto.ee";
 
 const baseAPIURL: string = `${import.meta.env.VITE_ACCOUNTS_API_PATH}/tenant-subscriptions`;
 
