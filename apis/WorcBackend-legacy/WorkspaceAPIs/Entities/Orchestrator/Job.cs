@@ -126,7 +126,8 @@ public class Job
 
     /// <summary>
     /// Gets or sets the machine or environment where the job was executed.
-    /// Contains the local machine name for desktop execution, or "Web Server" for web server execution.
+    /// Machine execution snapshots the machine name with its runner version when known, for example "machine_name (v1.3.8)";
+    /// other execution locations keep values such as "Web Server" or "Cloud".
     /// </summary>
     public string? ExecutedOn { get; set; }
 
