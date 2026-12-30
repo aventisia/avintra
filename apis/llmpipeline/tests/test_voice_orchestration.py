@@ -26,7 +26,7 @@ from livekit.agents import AutoSubscribe, llm, stt
 from livekit.plugins import elevenlabs
 
 from voice_agent.call_analysis import CallAnalysis
-from voice_agent import session_runtime, stt_adapter
+from voice_agent import call_control, session_runtime, stt_adapter
 from app.features.litellm.tts.litellm_tts_provider import LiteLLMTTSProvider
 from voice_agent.chat_bridge import VoiceChatBridge, VoiceTurnFrame, build_voice_llm_request
 from voice_agent.consent.gate import RECORDING_REQUEST
@@ -247,6 +247,9 @@ def _fake_agent_session(monkeypatch, *, on_start=None, start_error=None):
             self.closed = False
             self.current_agent = "primary-agent"
             self.updated_agents: list[object] = []
+            self.audio_toggles: list[bool] = []
+            self.interrupted: list[bool] = []
+            self.output = SimpleNamespace(set_audio_enabled=self.audio_toggles.append)
             FakeAgentSession.instances.append(self)
 
         def on(self, event: str, callback) -> None:
@@ -256,6 +259,9 @@ def _fake_agent_session(monkeypatch, *, on_start=None, start_error=None):
             self.current_agent = agent
             self.updated_agents.append(agent)
             self.calls.append("update_agent")
+
+        def interrupt(self, *, force: bool = False) -> None:
+            self.interrupted.append(force)
 
         def say(self, text: str, *, add_to_chat_ctx: bool = True):
             self.said.append((text, add_to_chat_ctx))
@@ -1006,11 +1012,11 @@ def test_a_call_cancelled_after_its_transcript_was_saved_is_still_analyzed(
     async def scenario() -> None:
         slow_step = asyncio.Event()
 
-        async def hang(_ctx) -> None:
+        async def hang() -> None:
             slow_step.set()
             await asyncio.sleep(60)
 
-        monkeypatch.setattr(session_runtime, "delete_room", hang)
+        monkeypatch.setattr(ctx, "delete_room", hang)
         call = asyncio.create_task(
             run_session(ctx, _claims(), _settings(analysis={"enabled": True}))
         )
@@ -1730,6 +1736,443 @@ def test_call_stops_at_the_maximum_duration(monkeypatch, voice_persistence):
     assert closed["code"] == WS_CLOSE_NORMAL
 
 
+def test_a_caller_end_command_by_voice_closes_without_a_reply(
+    monkeypatch, voice_persistence
+):
+    ctx = _FakeJobContext()
+    order: list[str] = []
+    delete_room = ctx.delete_room
+
+    async def record_delete_room() -> None:
+        order.append("delete_room")
+        await delete_room()
+
+    ctx.delete_room = record_delete_room
+
+    def on_start(session) -> None:
+        session.handlers["user_input_transcribed"](
+            SimpleNamespace(is_final=True, transcript="hang up")
+        )
+
+    fake_session = _fake_agent_session(monkeypatch, on_start=on_start)
+
+    async def record_close(self) -> None:
+        order.append("aclose")
+        self.closed = True
+
+    fake_session.aclose = record_close
+
+    asyncio.run(
+        run_session(
+            ctx,
+            _claims(),
+            _settings(firstSpeaker="human", introduction=""),
+        )
+    )
+
+    [session] = fake_session.instances
+    assert session.started["agent"].__class__.__name__ == "CallControlAgent"
+    assert session.audio_toggles == [False]
+    assert session.interrupted == [True]
+    assert session.said == []
+    assert order == ["delete_room", "aclose"]
+    [lifecycle] = voice_persistence.lifecycles
+    assert lifecycle.calls == 1
+    assert lifecycle.failed is False
+    assert lifecycle.end_reason == "user_initiated"
+    [closed] = _of_type(_payloads(ctx), "session.closed")
+    assert closed["reason"] == "user_initiated"
+    assert closed["code"] == WS_CLOSE_NORMAL
+    assert ctx.deleted_rooms == 1
+
+
+def test_a_fast_close_teardown_survives_entrypoint_cancellation(
+    monkeypatch, voice_persistence
+):
+    ctx = _FakeJobContext()
+    opened = asyncio.Event()
+    release = asyncio.Event()
+    finished: list[str] = []
+    notifications: list = []
+
+    async def notify(claims) -> None:
+        notifications.append(claims)
+
+    monkeypatch.setattr(session_runtime, "notify_transcript_webhook_ready", notify)
+
+    def on_start(session) -> None:
+        session.handlers["user_input_transcribed"](
+            SimpleNamespace(is_final=True, transcript="hang up")
+        )
+
+    fake_session = _fake_agent_session(monkeypatch, on_start=on_start)
+
+    async def slow_close(self) -> None:
+        opened.set()
+        await release.wait()
+        finished.append("aclose")
+        self.closed = True
+
+    fake_session.aclose = slow_close
+
+    async def scenario() -> None:
+        call = asyncio.create_task(
+            run_session(
+                ctx,
+                _claims(),
+                _settings(firstSpeaker="human", introduction=""),
+            )
+        )
+        await asyncio.wait_for(opened.wait(), timeout=2)
+        assert ctx.deleted_rooms == 1
+        call.cancel()
+        await asyncio.gather(call, return_exceptions=True)
+        assert finished == []
+        release.set()
+        await asyncio.wait_for(ctx.shutdown_callbacks[-1](), timeout=2)
+
+    asyncio.run(scenario())
+
+    assert finished == ["aclose"]
+    [lifecycle] = voice_persistence.lifecycles
+    assert lifecycle.calls == 1
+    assert lifecycle.failed is False
+    assert lifecycle.end_reason == "user_initiated"
+    assert ctx.deleted_rooms == 1
+    assert len(notifications) == 1
+
+
+def test_an_idle_call_ends_with_inactivity(monkeypatch, voice_persistence):
+    monkeypatch.setattr(call_control, "INACTIVITY_TIMEOUT_SECONDS", 0.02)
+    ctx = _FakeJobContext()
+    _fake_agent_session(monkeypatch)
+
+    asyncio.run(
+        asyncio.wait_for(
+            run_session(
+                ctx,
+                _claims(),
+                _settings(firstSpeaker="human", introduction=""),
+            ),
+            timeout=2,
+        )
+    )
+
+    [lifecycle] = voice_persistence.lifecycles
+    assert lifecycle.calls == 1
+    assert lifecycle.failed is False
+    assert lifecycle.end_reason == "inactivity"
+    [closed] = _of_type(_payloads(ctx), "session.closed")
+    assert closed["reason"] == "inactivity"
+    assert closed["code"] == WS_CLOSE_NORMAL
+    assert ctx.deleted_rooms == 1
+
+
+def test_a_barged_in_turn_with_interrupted_assistant_speech_ends_with_no_response(
+    monkeypatch,
+):
+    monkeypatch.setattr(call_control, "NO_RESPONSE_TIMEOUT_SECONDS", 0.02)
+    monkeypatch.setattr(call_control, "INACTIVITY_TIMEOUT_SECONDS", 0.02)
+    events = VoiceSessionEvents("conversation-1", publish=lambda _payload: None)
+    session = session_runtime.VoiceSession(
+        ctx=None,
+        claims=_claims(),
+        agent_settings={},
+        started_at=0.0,
+        events=events,
+        lifecycle=None,
+        caller_identity="caller",
+    )
+    session.agent_session = SimpleNamespace(current_agent="primary-agent")
+
+    async def run() -> None:
+        session.call_controller.start()
+        session.on_agent_state_changed(
+            SimpleNamespace(old_state="listening", new_state="speaking")
+        )
+        await asyncio.sleep(0.005)
+        session.on_user_state_changed(
+            SimpleNamespace(old_state="listening", new_state="speaking")
+        )
+        session.on_agent_state_changed(
+            SimpleNamespace(old_state="speaking", new_state="listening")
+        )
+        session.on_assistant_speech("partial answer", True)
+        session.on_user_state_changed(
+            SimpleNamespace(old_state="speaking", new_state="listening")
+        )
+        session.on_user_input_transcribed(
+            SimpleNamespace(is_final=True, transcript="what is my order")
+        )
+        await asyncio.sleep(0.05)
+
+    asyncio.run(run())
+
+    assert session.close_reason == "no_response"
+
+
+def test_a_timed_hold_expires_and_speaks_the_resume_notice(
+    monkeypatch, voice_persistence
+):
+    monkeypatch.setattr(call_control, "MAX_HOLD_SECONDS", 0.02)
+    ctx = _FakeJobContext()
+
+    async def on_start(session) -> None:
+        session.handlers["user_input_transcribed"](
+            SimpleNamespace(is_final=True, transcript="hold for 2 minutes")
+        )
+        await asyncio.sleep(0.06)
+        ctx.room.handlers["participant_disconnected"](ctx.caller)
+
+    fake_session = _fake_agent_session(monkeypatch, on_start=on_start)
+
+    asyncio.run(
+        asyncio.wait_for(
+            run_session(
+                ctx,
+                _claims(),
+                _settings(firstSpeaker="human", introduction=""),
+            ),
+            timeout=2,
+        )
+    )
+
+    [session] = fake_session.instances
+    assert session.said == [(session_runtime.HOLD_RESUMED_NOTICE, False)]
+
+
+def test_a_caller_turn_without_a_reply_ends_with_no_response(
+    monkeypatch, voice_persistence
+):
+    monkeypatch.setattr(call_control, "NO_RESPONSE_TIMEOUT_SECONDS", 0.02)
+    monkeypatch.setattr(call_control, "INACTIVITY_TIMEOUT_SECONDS", 1.0)
+    ctx = _FakeJobContext()
+
+    def on_start(session) -> None:
+        session.handlers["user_state_changed"](
+            SimpleNamespace(old_state="listening", new_state="speaking")
+        )
+        session.handlers["user_state_changed"](
+            SimpleNamespace(old_state="speaking", new_state="listening")
+        )
+        session.handlers["user_input_transcribed"](
+            SimpleNamespace(is_final=True, transcript="what is my order")
+        )
+
+    _fake_agent_session(monkeypatch, on_start=on_start)
+
+    asyncio.run(
+        asyncio.wait_for(
+            run_session(
+                ctx,
+                _claims(),
+                _settings(firstSpeaker="human", introduction=""),
+            ),
+            timeout=2,
+        )
+    )
+
+    [lifecycle] = voice_persistence.lifecycles
+    assert lifecycle.calls == 1
+    assert lifecycle.failed is False
+    assert lifecycle.end_reason == "no_response"
+    [closed] = _of_type(_payloads(ctx), "session.closed")
+    assert closed["reason"] == "no_response"
+    assert closed["code"] == WS_CLOSE_NORMAL
+    assert ctx.deleted_rooms == 1
+
+
+def test_a_held_call_ignores_silence_timeouts_and_cleans_up_on_hang_up(
+    monkeypatch, voice_persistence
+):
+    monkeypatch.setattr(call_control, "INACTIVITY_TIMEOUT_SECONDS", 0.01)
+    monkeypatch.setattr(call_control, "NO_RESPONSE_TIMEOUT_SECONDS", 0.01)
+    ctx = _FakeJobContext()
+
+    async def on_start(session) -> None:
+        session.handlers["user_input_transcribed"](
+            SimpleNamespace(is_final=True, transcript="hold for 2 minutes")
+        )
+
+        async def hang_up() -> None:
+            await asyncio.sleep(0.05)
+            ctx.room.handlers["participant_disconnected"](ctx.caller)
+
+        asyncio.create_task(hang_up())
+
+    fake_session = _fake_agent_session(monkeypatch, on_start=on_start)
+
+    asyncio.run(
+        asyncio.wait_for(
+            run_session(
+                ctx,
+                _claims(),
+                _settings(firstSpeaker="human", introduction=""),
+            ),
+            timeout=2,
+        )
+    )
+
+    [session] = fake_session.instances
+    assert session.audio_toggles == [False]
+    assert session.interrupted == [True]
+    assert session.said == []
+    [lifecycle] = voice_persistence.lifecycles
+    assert lifecycle.calls == 1
+    assert lifecycle.failed is False
+    assert lifecycle.end_reason == "participant_disconnected"
+    [closed] = _of_type(_payloads(ctx), "session.closed")
+    assert closed["reason"] == "participant_disconnected"
+    assert closed["code"] == WS_CLOSE_NORMAL
+    assert ctx.deleted_rooms == 1
+
+
+def _call_control_session():
+    published: list[dict] = []
+    toggles: list[bool] = []
+    interrupted: list[bool] = []
+    events = VoiceSessionEvents("conversation-1", publish=published.append)
+    session = session_runtime.VoiceSession(
+        ctx=None,
+        claims=_claims(),
+        agent_settings={},
+        started_at=0.0,
+        events=events,
+        lifecycle=None,
+        caller_identity="caller",
+    )
+    session.agent_session = SimpleNamespace(
+        current_agent="primary-agent",
+        output=SimpleNamespace(set_audio_enabled=toggles.append),
+        interrupt=lambda *, force=False: interrupted.append(force),
+        say=lambda *_args, **_kwargs: None,
+    )
+    return session, published, toggles, interrupted
+
+
+def _user_state(session, old_state: str, new_state: str) -> None:
+    session.on_user_state_changed(
+        SimpleNamespace(old_state=old_state, new_state=new_state)
+    )
+
+
+def _final_transcript(session, text: str) -> None:
+    session.on_user_input_transcribed(
+        SimpleNamespace(is_final=True, transcript=text)
+    )
+
+
+def test_streaming_final_segments_do_not_end_on_a_negated_phrase():
+    session, _published, _toggles, _interrupted = _call_control_session()
+    session.call_controller.start()
+
+    async def run() -> None:
+        _user_state(session, "listening", "speaking")
+        _final_transcript(session, "don't")
+        _final_transcript(session, "hang up")
+        _user_state(session, "speaking", "listening")
+        assert session.call_controller.ended is False
+        assert session.close_reason == ""
+        session.call_controller.cancel()
+
+    asyncio.run(run())
+
+
+@pytest.mark.parametrize(
+    ("first", "second"),
+    [
+        ("hold", "my order"),
+        ("should I", "hang up"),
+    ],
+)
+def test_streaming_final_segments_do_not_hold_on_a_partial_phrase(first, second):
+    session, _published, _toggles, _interrupted = _call_control_session()
+
+    async def run() -> None:
+        _user_state(session, "listening", "speaking")
+        _final_transcript(session, first)
+        _final_transcript(session, second)
+        _user_state(session, "speaking", "listening")
+        assert session.call_controller.held is False
+        assert session.call_controller.ended is False
+        session.call_controller.cancel()
+
+    asyncio.run(run())
+
+
+def test_a_split_end_command_ends_once_the_caller_turn_completes():
+    session, _published, _toggles, _interrupted = _call_control_session()
+
+    async def run() -> None:
+        _user_state(session, "listening", "speaking")
+        _final_transcript(session, "hang")
+        _final_transcript(session, "up")
+        assert session.call_controller.ended is False
+        _user_state(session, "speaking", "listening")
+        assert session.call_controller.ended is True
+        session.call_controller.cancel()
+
+    asyncio.run(run())
+
+    assert session.close_reason == "user_initiated"
+
+
+def test_a_split_timed_hold_starts_once_the_caller_turn_completes():
+    session, _published, toggles, interrupted = _call_control_session()
+
+    async def run() -> None:
+        _user_state(session, "listening", "speaking")
+        _final_transcript(session, "hold")
+        _final_transcript(session, "for 2 minutes")
+        assert session.call_controller.held is False
+        _user_state(session, "speaking", "listening")
+        assert session.call_controller.held is True
+        assert session.call_controller.hold_duration_seconds == 120.0
+        session.call_controller.cancel()
+
+    asyncio.run(run())
+
+    assert toggles == [False]
+    assert interrupted == [True]
+
+
+def test_a_hold_during_pending_recording_consent_is_ordinary_conversation():
+    session, _published, toggles, interrupted = _call_control_session()
+    session.consent_gate = SimpleNamespace(awaiting=True)
+
+    async def run() -> None:
+        _final_transcript(session, "hold on")
+        assert session.call_controller.held is False
+        assert session.consent_gate.awaiting is True
+        _user_state(session, "listening", "speaking")
+        _final_transcript(session, "end call")
+        assert session.call_controller.ended is False
+        _user_state(session, "speaking", "listening")
+        assert session.call_controller.ended is True
+        session.call_controller.cancel()
+
+    asyncio.run(run())
+
+    assert toggles == [False]
+    assert interrupted == [True]
+    assert session.close_reason == "user_initiated"
+
+
+def test_a_hold_works_after_recording_consent_resolves():
+    session, _published, toggles, interrupted = _call_control_session()
+    session.consent_gate = SimpleNamespace(awaiting=False)
+
+    async def run() -> None:
+        _final_transcript(session, "hold on")
+        assert session.call_controller.held is True
+        session.call_controller.cancel()
+
+    asyncio.run(run())
+
+    assert toggles == [False]
+    assert interrupted == [True]
+
+
 def test_hung_teardown_still_signals_the_webhook_and_does_not_hold_the_job_process(
     monkeypatch, voice_persistence
 ):
@@ -2282,6 +2725,93 @@ def _passive_session():
     session.agent_session = agent
     session.escalation = _ConnectedEscalation()
     return session, agent, published
+
+
+def test_a_ringing_escalation_disables_voice_commands_and_silence_timeouts(monkeypatch):
+    monkeypatch.setattr(call_control, "INACTIVITY_TIMEOUT_SECONDS", 0.01)
+    monkeypatch.setattr(call_control, "NO_RESPONSE_TIMEOUT_SECONDS", 0.01)
+    session, _agent, _published = _passive_session()
+    session.escalation = SimpleNamespace(is_transferring=True, is_connected=False)
+
+    async def run() -> None:
+        session.call_controller.start()
+        session.on_user_input_transcribed(
+            SimpleNamespace(is_final=True, transcript="end call")
+        )
+        session.on_user_input_transcribed(
+            SimpleNamespace(is_final=True, transcript="hold on")
+        )
+        session.on_user_state_changed(
+            SimpleNamespace(old_state="listening", new_state="speaking")
+        )
+        session.on_user_state_changed(
+            SimpleNamespace(old_state="speaking", new_state="listening")
+        )
+        await asyncio.sleep(0.04)
+        assert session.close_reason == ""
+        assert session.call_controller.held is False
+
+    asyncio.run(run())
+
+
+def test_call_control_passive_check_survives_an_unstarted_agent_session():
+    session, _agent, _published = _passive_session()
+
+    class _UnstartedAgentSession:
+        @property
+        def current_agent(self):
+            raise RuntimeError("VoiceAgent isn't running")
+
+    session.agent_session = _UnstartedAgentSession()
+    session.escalation = None
+
+    assert session._agent_is_passive() is False
+
+
+def test_human_left_while_held_cancels_the_hold_before_speaking():
+    session, agent, _published = _passive_session()
+
+    async def run() -> None:
+        session.call_controller.handle_caller_transcript("hold for 5 minutes")
+        session.enter_passive_mode()
+        await session.human_left(reason="participant_disconnected")
+        session.call_controller.cancel()
+
+    asyncio.run(run())
+
+    assert session.call_controller.held is False
+    assert agent.said == [(session_runtime.HUMAN_LEFT_MESSAGE, False)]
+
+
+def test_passive_handoff_disables_voice_commands_and_silence_timeouts(monkeypatch):
+    monkeypatch.setattr(call_control, "INACTIVITY_TIMEOUT_SECONDS", 0.01)
+    monkeypatch.setattr(call_control, "NO_RESPONSE_TIMEOUT_SECONDS", 0.01)
+    session, _agent, _published = _passive_session()
+
+    async def run() -> None:
+        session.enter_passive_mode()
+        session.on_user_input_transcribed(
+            SimpleNamespace(is_final=True, transcript="end call")
+        )
+        session.on_user_input_transcribed(
+            SimpleNamespace(is_final=True, transcript="hold on")
+        )
+        session.on_user_state_changed(
+            SimpleNamespace(old_state="listening", new_state="speaking")
+        )
+        session.on_user_state_changed(
+            SimpleNamespace(old_state="speaking", new_state="listening")
+        )
+        assert session.close_reason == ""
+        assert session.call_controller.held is False
+        await asyncio.sleep(0.04)
+        assert session.close_reason == ""
+        await session.human_left(reason="participant_disconnected")
+        await asyncio.sleep(0.04)
+
+    asyncio.run(run())
+
+    assert session.close_reason == "inactivity"
 
 
 def test_enter_passive_mode_marks_transferred_and_human_left_resumes_agent():

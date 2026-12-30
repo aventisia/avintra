@@ -997,6 +997,37 @@ def test_coordinator_human_left_restores_audio_and_emits_escalation_ended() -> N
     ]
 
 
+def test_transfer_pauses_call_control_while_dialing_and_resumes_on_failure() -> None:
+    session = _Session(_instructions(), mode="live")
+    calls: list[str] = []
+
+    class _Controller:
+        def pause(self) -> None:
+            calls.append("pause")
+
+        def resume(self) -> None:
+            calls.append("resume")
+
+    session.call_controller = _Controller()
+    coordinator = _coordinator(
+        session,
+        [
+            TransferOutcome(False, "timeout", "phone"),
+            TransferOutcome(False, "sip_rejected", "sip"),
+        ],
+    )
+
+    asyncio.run(coordinator.transfer("caller asked for billing", "rule-1"))
+    assert calls == ["pause", "resume"]
+    assert session.passive is False
+
+    calls.clear()
+    coordinator._handler._outcomes = [TransferOutcome(True, "connected", "phone")]
+    asyncio.run(coordinator.transfer("caller asked for billing", "rule-1"))
+    assert calls == ["pause"]
+    assert session.passive is True
+
+
 def test_coordinator_human_left_is_a_noop_when_no_human_is_connected() -> None:
     session = _Session(_instructions(), mode="live")
     coordinator = _coordinator(session)
