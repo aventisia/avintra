@@ -1,3 +1,5 @@
+import { getConnectorDisplayName } from "@avplatform/ui/connector-display-name";
+
 import { PrimaryCategoryType } from "../types/primary-category-type";
 
 // IMPORTANT NOTE: these mirror the Corsair DCP generator (build-mapping.ts,
@@ -35,6 +37,32 @@ export function filterLibraryAppIntegrations(
           };
         })
         .filter((actionCategory) => actionCategory.actions?.length),
+    };
+  });
+}
+
+/**
+ * Shows library integrations under their UI names; matching against enabled tools has to run first.
+ */
+export function withConnectorDisplayNames(
+  categories: PrimaryCategoryType[],
+): PrimaryCategoryType[] {
+  return categories.map((primary) => {
+    if (primary.label !== APP_INTEGRATIONS_L1_LABEL) return primary;
+
+    return {
+      ...primary,
+      actionCategories: primary.actionCategories
+        .map((actionCategory) => {
+          const isLibraryIntegration = actionCategory.actions?.some((action) =>
+            action.name.startsWith(CORSAIR_ACTION_NAME_PREFIX),
+          );
+
+          return isLibraryIntegration
+            ? { ...actionCategory, label: getConnectorDisplayName(actionCategory.label) }
+            : actionCategory;
+        })
+        .sort((a, b) => a.label.localeCompare(b.label)),
     };
   });
 }

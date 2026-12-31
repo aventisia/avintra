@@ -64,7 +64,8 @@ export const ToolDetailsPage = ({
         )
       : undefined;
 
-  const toolName = getToolDisplayName(tool?.name ?? searchParams.get("tool") ?? "") || "Tool";
+  const toolName =
+    getToolDisplayName(tool?.name ?? searchParams.get("tool") ?? "", tool?.type) || "Tool";
   const toolsPath = backPath ?? getToolsListPath(isPlatformTab);
   useDocumentTitle(`${toolName} - ${backLabel}`);
 

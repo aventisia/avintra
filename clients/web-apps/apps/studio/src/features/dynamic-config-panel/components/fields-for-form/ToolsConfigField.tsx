@@ -1,5 +1,6 @@
 /* eslint-disable @typescript-eslint/no-explicit-any */
 import { Button } from "@avplatform/ui/buttons";
+import { getConnectorDisplayName } from "@avplatform/ui/connector-display-name";
 import { useSandboxAvailability, useShowAlertHandler } from "@avplatform/ui/hooks";
 import { cn } from "@avplatform/ui/lib";
 import {
@@ -52,11 +53,12 @@ const BUILTIN_QUEUES_TOOL_ID = "1b3c9e0a-6f2d-4a7b-9c1e-5d8f0a2b4c6e";
 
 const isBuiltinQueueTool = (toolName?: string) => toolName?.toLowerCase() === BUILTIN_QUEUE_TOOL;
 
-const toolLabel = (tool: string) => (tool === RUN_PYTHON_TOOL ? RUN_PYTHON_LABEL : tool);
+const toolLabel = (tool: string, type?: string) =>
+  tool === RUN_PYTHON_TOOL ? RUN_PYTHON_LABEL : getConnectorDisplayName(tool, type);
 
-const displayToolName = (toolName?: string) => {
+const displayToolName = (toolName?: string, type?: string) => {
   if (isBuiltinQueueTool(toolName)) return "Queues";
-  return toolName ? toolLabel(toolName) : "";
+  return toolName ? toolLabel(toolName, type) : "";
 };
 
 export function ToolsConfigField({
@@ -145,7 +147,7 @@ export function ToolsConfigField({
 
   const toolOptions = useMemo(() => {
     const options = usableTools.map((tool) => ({
-      label: displayToolName(tool.name),
+      label: displayToolName(tool.name, tool.type),
       value: tool.name,
       icon: tool.icon,
     }));
@@ -339,6 +341,10 @@ export function ToolsConfigField({
     <ul aria-label="Configured tools" className="space-y-2">
       {fields.map((field: any, index) => {
         const toolConfigInfo = toolByName.get(field.tool);
+        const rowDisplayName = displayToolName(
+          toolConfigInfo?.name || field.tool,
+          toolConfigInfo?.type,
+        );
         const actionNames: string[] = field.actions.map((a: any) => a.action);
         const approval = field.actions[0]?.approval || defaultApproval;
         const credentialName = field.credential_name || "";
@@ -362,9 +368,7 @@ export function ToolsConfigField({
 
             <div className="min-w-0 flex-1 space-y-1.5">
               <div className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1">
-                <h4 className="truncate text-body-sm font-semibold text-ink">
-                  {displayToolName(toolConfigInfo?.name || field.tool)}
-                </h4>
+                <h4 className="truncate text-body-sm font-semibold text-ink">{rowDisplayName}</h4>
                 {(field.tool === RUN_PYTHON_TOOL
                   ? !isSandboxAvailable && !isSandboxLoading
                   : !toolConfigInfo && !isUsableToolsLoading) && (
@@ -432,7 +436,7 @@ export function ToolsConfigField({
                 type="button"
                 variant="ghost"
                 size="icon6"
-                aria-label={`Edit ${displayToolName(toolConfigInfo?.name || field.tool)}`}
+                aria-label={`Edit ${rowDisplayName}`}
                 onClick={() => onEditClick(index)}
                 disabled={readOnly || (isEditing && !isRowEditing)}
                 className="text-muted-foreground"
@@ -443,7 +447,7 @@ export function ToolsConfigField({
                 type="button"
                 variant="ghost"
                 size="icon6"
-                aria-label={`Remove ${displayToolName(toolConfigInfo?.name || field.tool)}`}
+                aria-label={`Remove ${rowDisplayName}`}
                 onClick={() => onDeleteClick(index)}
                 disabled={readOnly || isRowEditing}
                 className="text-muted-foreground hover:bg-bad/10 hover:text-bad"

@@ -1,3 +1,5 @@
+import { getConnectorDisplayName } from "@avplatform/ui/connector-display-name";
+
 /**
  * Format tool name for display - converts to PascalCase with spaces.
  * Examples:
@@ -32,9 +34,9 @@ export function formatToolName(name?: string): string {
  * Get the tool display name by converting to PascalCase with spaces.
  * Falls back to the name as-is if formatting fails.
  */
-export function getToolDisplayName(toolName?: string): string {
+export function getToolDisplayName(toolName?: string, type?: string): string {
   try {
-    return formatToolName(toolName);
+    return formatToolName(toolName && getConnectorDisplayName(toolName, type));
   } catch {
     return toolName || "";
   }

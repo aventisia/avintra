@@ -1,5 +1,6 @@
 import { Checkbox } from "@avplatform/ui";
 import { Badge } from "@avplatform/ui/badge";
+import { getConnectorDisplayName } from "@avplatform/ui/connector-display-name";
 import { getFieldInputClassName, getFieldTextareaClassName } from "@avplatform/ui/lib";
 
 import { ThirdPartyToolDto } from "../../dtos/third-party-tool-dto";
@@ -54,7 +55,7 @@ export const ThirdPartyToolsUsedSection = () => {
         {tools.map((tool, index) => (
           <div key={index} className="space-y-3 rounded-lg border border-line bg-sunken/20 p-4">
             <div className="flex flex-wrap items-center gap-2">
-              <Badge variant="outline">{tool.tool}</Badge>
+              <Badge variant="outline">{tool.tool && getConnectorDisplayName(tool.tool)}</Badge>
               {tool.credentialName && (
                 <span className="text-xs text-muted-foreground">· {tool.credentialName}</span>
               )}
