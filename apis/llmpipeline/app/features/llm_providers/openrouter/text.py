@@ -9,12 +9,12 @@ from fastapi import HTTPException
 
 from app.features.auth.authenticated_user import User
 from app.features.litellm.core.credentials import resolve_credentials
+from app.features.litellm.core.provider_registry import normalize_openrouter_model_id
 from app.features.litellm.core.schemas import LLMGenerationRequest
 from app.utils.errors import one_line
 
 from .sdk import (
     GENERATION_TIMEOUT_SECONDS,
-    _model_name,
     build_client,
     raise_if_failed,
     readable_error,
@@ -85,7 +85,7 @@ def _messages(messages: list[dict]) -> list[dict]:
 
 def _chat_kwargs(req: LLMGenerationRequest, messages: list[dict], response_format: dict | None, *, stream: bool) -> dict:
     kwargs: dict = {
-        "model": _model_name(req.model),
+        "model": normalize_openrouter_model_id(req.model),
         "messages": _messages(messages),
         "stream": stream,
     }

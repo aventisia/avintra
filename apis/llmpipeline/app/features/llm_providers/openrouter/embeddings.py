@@ -7,10 +7,11 @@ from fastapi import HTTPException
 
 from app.features.auth.authenticated_user import User
 from app.features.litellm.core.credentials import resolve_credentials
+from app.features.litellm.core.provider_registry import normalize_openrouter_model_id
 from app.features.litellm.core.schemas import EmbeddingRequest
 from app.utils.errors import one_line
 
-from .sdk import EMBEDDING_TIMEOUT_SECONDS, _model_name, build_client, readable_error, response_dict
+from .sdk import EMBEDDING_TIMEOUT_SECONDS, build_client, readable_error, response_dict
 
 
 def _embedding_values(response) -> tuple[list, object | None]:
@@ -53,7 +54,7 @@ async def embed(req: EmbeddingRequest, input_texts: list[str], user: User) -> tu
         req.credential_name = resolution.credential_name
         api_key = resolution.kwargs.get("api_key")
         kwargs: dict = {
-            "model": _model_name(req.model),
+            "model": normalize_openrouter_model_id(req.model),
             "input": input_texts,
             "encoding_format": req.encoding_format,
         }
