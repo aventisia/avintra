@@ -7,7 +7,11 @@ meta {
 put {
   url: {{ACCOUNTS_API_BASE_URL}}/auth/tenant-info
   body: json
-  auth: none
+  auth: bearer
+}
+
+auth:bearer {
+  token: {{SIGNUP_TOKEN}}
 }
 
 body:json {
@@ -21,4 +25,10 @@ body:json {
     "role": "Developer"
   }
   
+}
+
+script:post-response {
+  if (res.getStatus() == 200) {
+    bru.setVar("SIGNUP_TOKEN", res.getBody().data.accessToken);
+  }
 }

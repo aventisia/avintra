@@ -159,26 +159,40 @@ public partial class TenantAccountService : ITenantAccountService
                 .OrderByDescending(o => o.CreatedOn)
                 .FirstOrDefaultAsync();
 
-            // Existing Billing detail is null
-            if (existingBillingDetail == null)
-            {
-                serviceResponse.Message = "No existing billing detail found to update.";
-                return serviceResponse;
-            }
-
             // Get count of billing histories attached to the billing detail
-            var billingHistoriesCount = existingBillingDetail.BillingHistories.Where(w =>
+            var billingHistoriesCount = existingBillingDetail?.BillingHistories?.Count(w =>
                                         w.PaymentStatus == PaymentStatusTypesEnum.Captured ||
                                         w.PaymentStatus == PaymentStatusTypesEnum.Refunded ||
-                                        w.PaymentStatus == PaymentStatusTypesEnum.Failed).Count();
-
-
+                                        w.PaymentStatus == PaymentStatusTypesEnum.Failed) ?? 0;
 
             // Check if billing history exists or not and decide to update or create new billing detail
-            var billingDetailObjForResponse = existingBillingDetail;
-            if (billingHistoriesCount == 0)
+            BillingDetail billingDetailObjForResponse;
+            if (existingBillingDetail == null || billingHistoriesCount > 0)
             {
+                // Create a new Billing Detail
+                var newBillingDetail = organizationBillingDto.Adapt<BillingDetail>();
 
+                // Set necessary properties for the billing detail
+                newBillingDetail.TenantId = _tenantId;
+                newBillingDetail.SubscriptionId = tenantSubscription.Id;
+                newBillingDetail.Country = organizationBillingDto.Country;
+                newBillingDetail.CreatedByUserId = _userId;
+                newBillingDetail.LastModifiedByUserId = _userId;
+
+                // Insert new billing detail
+                await _unitOfWork.BillingDetailRepo.InsertAsync(newBillingDetail);
+
+                if (!await _unitOfWork.SaveAsync())
+                {
+                    _logger.LogWarning("Failed to save new billing detail for TenantId: {TenantId}", _tenantId);
+                    return serviceResponse;
+                }
+
+                // Set the response object to the newly created billing detail
+                billingDetailObjForResponse = newBillingDetail;
+            }
+            else
+            {
                 // Update existing Billing Detail
                 organizationBillingDto.Adapt(existingBillingDetail);
 
@@ -196,34 +210,8 @@ public partial class TenantAccountService : ITenantAccountService
                     return serviceResponse;
                 }
 
-
                 // Set the response object to the updated billing detail
                 billingDetailObjForResponse = existingBillingDetail;
-            }
-            else
-            {
-
-                // Create a new Billing Detail
-                var newBillingDetail = organizationBillingDto.Adapt<BillingDetail>();
-
-                // Set necessary properties for the billing detail
-                newBillingDetail.TenantId = _tenantId;
-                newBillingDetail.SubscriptionId = tenantSubscription.Id;
-                newBillingDetail.CreatedByUserId = _userId;
-                newBillingDetail.LastModifiedByUserId = _userId;
-
-                // Insert new billing detail
-                await _unitOfWork.BillingDetailRepo.InsertAsync(newBillingDetail);
-
-                if (!await _unitOfWork.SaveAsync())
-                {
-                    _logger.LogWarning("Failed to save new billing detail for TenantId: {TenantId}", _tenantId);
-                    return serviceResponse;
-                }
-
-
-                // Set the response object to the newly created billing detail
-                billingDetailObjForResponse = newBillingDetail;
             }
 
             // Map the updated or newly created billing details to the response DTO

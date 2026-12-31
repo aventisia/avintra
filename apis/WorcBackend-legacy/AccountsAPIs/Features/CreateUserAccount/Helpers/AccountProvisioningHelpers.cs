@@ -53,7 +53,17 @@ public static class AccountProvisioningHelpers
             await DefaultSpaceHelpers.EnsureDefaultSpaceAsync(
                 accountsDbContext, userTenant.Id, userTenant.CreatedByUserId, userTenant.LastModifiedByUserId, logger);
 
-            await CreateDefaultTenantSubscriptionAsync(unitOfWork, environmentConfig, logger, userTenant.Id, user.Id);
+            var contactPerson = $"{user.FirstName} {user.LastName}".Trim();
+            await CreateDefaultTenantSubscriptionAsync(
+                unitOfWork,
+                accountsDbContext,
+                environmentConfig,
+                logger,
+                userTenant.Id,
+                user.Id,
+                userTenant.Country,
+                user.Email,
+                string.IsNullOrWhiteSpace(contactPerson) ? null : contactPerson);
 
             tenantId = userTenant.Id;
             userRoles = new List<string>
@@ -115,15 +125,19 @@ public static class AccountProvisioningHelpers
     }
 
     /// <summary>
-    /// Subscribes the tenant to the deployment edition's default sign-up plan. Returns false when
-    /// the default plan is missing or the subscription could not be saved.
+    /// Subscribes the tenant to the deployment edition's default sign-up plan and seeds its billing
+    /// detail. Returns whether the subscription and the billing detail were saved.
     /// </summary>
-    public static async Task<bool> CreateDefaultTenantSubscriptionAsync(
+    public static async Task<(bool SubscriptionSaved, bool BillingDetailSaved)> CreateDefaultTenantSubscriptionAsync(
         IUnitOfWork unitOfWork,
+        AccountsDbContext accountsDbContext,
         EnvironmentConfig environmentConfig,
         ILogger logger,
         Guid tenantId,
-        Guid userId)
+        Guid userId,
+        CountriesEnum country,
+        string? billingEmail,
+        string? contactPerson)
     {
         var signupPlanUniqueName = EditionSubscriptionPlanHelpers.GetSignupPlan(environmentConfig, userId).UniqueName;
 
@@ -134,7 +148,7 @@ public static class AccountProvisioningHelpers
         if (subscriptionPlan == null)
         {
             logger.LogError("Signup subscription plan not found while creating the subscription for TenantId: {TenantId}.", tenantId);
-            return false;
+            return (false, false);
         }
 
         var isStarterPlan = subscriptionPlan.Type == SubscriptionPlanTypeEnum.Starter;
@@ -199,9 +213,19 @@ public static class AccountProvisioningHelpers
         if (!saved)
         {
             logger.LogWarning("Failed to save the default tenant subscription for TenantId: {TenantId}.", tenantId);
-            return false;
+            return (false, false);
         }
 
-        return true;
+        var billingDetailSaved = await BillingDetailHelpers.EnsureDefaultBillingDetailAsync(
+            accountsDbContext,
+            tenantId,
+            tenantSubscription.Id,
+            country,
+            billingEmail,
+            contactPerson,
+            userId,
+            logger);
+
+        return (true, billingDetailSaved);
     }
 }

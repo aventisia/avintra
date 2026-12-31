@@ -462,11 +462,23 @@ public class TenantsTableService : ITenantsTableService
             var centralSpaceId = await DefaultSpaceHelpers.EnsureDefaultSpaceAsync(
                 _accountsDbContext, newTenant.Id, newTenant.CreatedByUserId, newTenant.LastModifiedByUserId, _logger);
 
+            var billingContact = tenantsTableDto.ClientFirstUser ?? tenantsTableDto.SupportUser;
+            var billingContactName = billingContact == null ? null : $"{billingContact.FirstName} {billingContact.LastName}".Trim();
+
             var subscriptionAttached = false;
+            var billingDetailSeeded = false;
             try
             {
-                subscriptionAttached = await AccountProvisioningHelpers.CreateDefaultTenantSubscriptionAsync(
-                    _unitOfWork, _environmentConfig, _logger, newTenant.Id, _userId);
+                (subscriptionAttached, billingDetailSeeded) = await AccountProvisioningHelpers.CreateDefaultTenantSubscriptionAsync(
+                    _unitOfWork,
+                    _accountsDbContext,
+                    _environmentConfig,
+                    _logger,
+                    newTenant.Id,
+                    _userId,
+                    newTenant.Country,
+                    billingContact?.Email,
+                    string.IsNullOrWhiteSpace(billingContactName) ? null : billingContactName);
             }
             catch (Exception ex)
             {
@@ -479,6 +491,10 @@ public class TenantsTableService : ITenantsTableService
             if (!subscriptionAttached)
             {
                 creationIssues.Add("the default subscription could not be attached");
+            }
+            else if (!billingDetailSeeded)
+            {
+                creationIssues.Add("the billing detail could not be created");
             }
             if (userProvisioningFailures.Count > 0)
             {

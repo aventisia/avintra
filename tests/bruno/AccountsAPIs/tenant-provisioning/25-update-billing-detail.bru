@@ -1,0 +1,57 @@
+meta {
+  name: Update the new tenant's billing detail
+  type: http
+  seq: 25
+}
+
+put {
+  url: {{ACCOUNTS_API_BASE_URL}}/tenant-account/detail
+  body: json
+  auth: bearer
+}
+
+auth:bearer {
+  token: {{TP_TENANT_TOKEN}}
+}
+
+body:json {
+  {
+    "id": "{{TP_TENANT_ID}}",
+    "organizationName": "{{TP_TENANT_NAME}}",
+    "billingEmail": "billing@example.com",
+    "contactPerson": "Billing Contact",
+    "addressLine1": "123 Main Street",
+    "addressLine2": "Apt 4B",
+    "city": "Noida",
+    "postalCode": "123456",
+    "state": "Uttar Pradesh",
+    "country": "India",
+    "isWillingToFileGst": true,
+    "gstNumber": "GST1234567890"
+  }
+}
+
+tests {
+  test("responds with 200", function() {
+    expect(res.getStatus()).to.equal(200);
+  });
+
+  test("updates the existing billing detail", function() {
+    const body = res.getBody();
+
+    expect(body.message).to.equal("Tenant organization updated successfully.");
+    expect(body.data.billingEmail).to.equal("billing@example.com");
+    expect(body.data.contactPerson).to.equal("Billing Contact");
+    expect(body.data.country).to.equal("India");
+    expect(body.data.addressLine1).to.equal("123 Main Street");
+    expect(body.data.city).to.equal("Noida");
+    expect(body.data.state).to.equal("Uttar Pradesh");
+    expect(body.data.postalCode).to.equal("123456");
+    expect(body.data.gstNumber).to.equal("GST1234567890");
+  });
+}
+
+docs {
+  > Regression check for "No existing billing detail found to update.": the seeded billing detail
+  > is updated in place.
+}
