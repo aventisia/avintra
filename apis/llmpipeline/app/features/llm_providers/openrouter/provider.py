@@ -34,6 +34,7 @@ from app.features.llm_providers.llm_providers_base import BaseLLMProvider
 from app.features.llm_providers.openrouter.sdk import (
     EMBEDDING_TIMEOUT_SECONDS,
     GENERATION_TIMEOUT_SECONDS,
+    _model_name,
     build_client,
     raise_if_failed,
     readable_error,
@@ -96,7 +97,7 @@ def _model_service_map(model: str | None) -> dict:
 
 
 def _embedding_service_type(model: str | None) -> str | None:
-    raw_model = (model or "").strip().lower()
+    raw_model = _model_name(model or "").lower()
     short_model = raw_model.split("/")[-1] if "/" in raw_model else raw_model
     return _EMBEDDING_MODEL_MAP.get(raw_model) or _EMBEDDING_MODEL_MAP.get(short_model)
 
@@ -374,7 +375,7 @@ class OpenRouterProvider(BaseLLMProvider):
             output_type = "text"
 
         kwargs: dict = {
-            "model": llm_request.model,
+            "model": _model_name(llm_request.model),
             "messages": self._messages(llm_request),
             "stream": stream_value,
             "response_format": response_format,
@@ -539,7 +540,7 @@ class OpenRouterProvider(BaseLLMProvider):
         response_data = {}
         start_time = time.perf_counter()
         payload = {
-            "model": embedding_request.model,
+            "model": _model_name(embedding_request.model),
             "input": embedding_request.input,
             "encoding_format": embedding_request.encoding_format,
         }
