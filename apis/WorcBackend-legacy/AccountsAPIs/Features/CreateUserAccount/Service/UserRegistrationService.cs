@@ -298,6 +298,18 @@ public class UserRegistrationService : IUserRegistrationService
             // Update the tenant in the repository
             _unitOfWork.TenantRepo.Update(tenant);
 
+            var billingDetail = await _unitOfWork.BillingDetailRepo
+                .GetByConditionAsync(w => w.TenantId == _tenantId)
+                .OrderByDescending(o => o.CreatedOn)
+                .FirstOrDefaultAsync();
+            if (billingDetail != null && billingDetail.Country != tenantOrganizationDto.Country)
+            {
+                billingDetail.Country = tenantOrganizationDto.Country;
+                billingDetail.LastModifiedByUserId = _userId;
+                billingDetail.LastModifiedOn = DateTimeOffset.UtcNow;
+                _unitOfWork.BillingDetailRepo.Update(billingDetail);
+            }
+
             // Save changes and verify tenant update success
             if (!await _unitOfWork.SaveAsync())
             {

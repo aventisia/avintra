@@ -1,0 +1,39 @@
+meta {
+  name: Verify the updated billing detail persisted
+  type: http
+  seq: 26
+}
+
+get {
+  url: {{ACCOUNTS_API_BASE_URL}}/tenant-account/detail
+  body: none
+  auth: bearer
+}
+
+auth:bearer {
+  token: {{TP_TENANT_TOKEN}}
+}
+
+tests {
+  test("responds with 200", function() {
+    expect(res.getStatus()).to.equal(200);
+  });
+
+  test("returns the updated billing detail", function() {
+    const detail = res.getBody().data;
+
+    expect(detail.billingEmail).to.equal("billing@example.com");
+    expect(detail.contactPerson).to.equal("Billing Contact");
+    expect(detail.country).to.equal("India");
+    expect(detail.addressLine1).to.equal("123 Main Street");
+    expect(detail.addressLine2).to.equal("Apt 4B");
+    expect(detail.city).to.equal("Noida");
+    expect(detail.state).to.equal("Uttar Pradesh");
+    expect(detail.postalCode).to.equal("123456");
+    expect(detail.gstNumber).to.equal("GST1234567890");
+  });
+}
+
+docs {
+  > Confirms the billing detail update persisted for the new tenant.
+}

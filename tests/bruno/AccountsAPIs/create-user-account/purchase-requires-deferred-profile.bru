@@ -1,13 +1,17 @@
 meta {
   name: Purchase requires deferred profile
   type: http
-  seq: 6
+  seq: 7
 }
 
 post {
   url: {{ACCOUNTS_API_BASE_URL}}/tenant-subscriptions/purchase-plan
   body: json
-  auth: none
+  auth: bearer
+}
+
+auth:bearer {
+  token: {{SIGNUP_TOKEN}}
 }
 
 body:json {
