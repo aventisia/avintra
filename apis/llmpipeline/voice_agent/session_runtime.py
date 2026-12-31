@@ -35,16 +35,18 @@ from app.core.logger import logger
 from app.features.langgraph.services.chat_service import chat_service
 from app.features.langgraph.tools.sandbox.sandbox_tool_ee import release_call_sandbox
 from app.features.litellm.core.background_usage import drain_usage_posts
+from app.features.langgraph.tools.tool_executor import TOOL_STATUS_SUCCESS
+from app.features.langgraph.tools.voice.voice_tools import (
+    END_CALL_TOOL_NAME,
+    HOLD_CALL_TOOL_NAME,
+)
 from app.features.litellm.tts.litellm_tts_provider import LiteLLMTTSProvider, supports_streaming
 from app.features.redaction import RedactionPolicy
 from app.features.voice_sessions.worker_token import MAX_CALL_DURATION_SECONDS
 
 from .call_analysis import CallAnalysis
 from .call_control import (
-    COMMAND_END,
-    COMMAND_HOLD,
     HOLD_RESUMED_NOTICE,
-    CallCommand,
     CallControlAgent,
     CallController,
 )
@@ -250,6 +252,10 @@ async def _wait_for_playout(handle: Any) -> None:
         await result
 
 
+def _scripted_text_key(text: str) -> str:
+    return "".join(char for char in (text or "").casefold() if char.isalnum())
+
+
 def introduction_for(agent_settings: dict) -> str | None:
     """Return the resolved introduction only when the agent speaks first."""
 
@@ -448,6 +454,7 @@ class VoiceSession:
     is_transcript_written: bool = False
     transcript_redaction_close: asyncio.Task[None] | None = None
     call_controller: CallController | None = None
+    handled_control_calls: set[str] = field(default_factory=set)
     caller_turn_segments: list[str] = field(default_factory=list)
     observed_caller_turn_text: str | None = None
     room_deleted: bool = False
@@ -463,6 +470,7 @@ class VoiceSession:
                 is_passive=self._agent_is_passive,
                 hold_allowed=lambda: not self.consent_pending(),
             )
+        self.events.on_control_tool = self.handle_control_tool
 
     def _end_from_call_control(self, reason: str) -> None:
         self.mark_closed(reason)
@@ -495,11 +503,34 @@ class VoiceSession:
             return False
         return isinstance(current_agent, PassiveAgent)
 
-    def _handle_call_control(self, transcript: str) -> CallCommand | None:
+    def handle_control_tool(self, payload: dict[str, Any]) -> None:
+        """Apply hold/end after an AI control tool succeeds."""
+
+        name = payload.get("name")
+        if name not in (END_CALL_TOOL_NAME, HOLD_CALL_TOOL_NAME):
+            return
+        if payload.get("status") != TOOL_STATUS_SUCCESS or self.close_reason:
+            return
+        call_id = str(payload.get("tool_call_id") or "")
+        if call_id and call_id in self.handled_control_calls:
+            return
+        if self.consent_pending() or self._agent_is_passive():
+            return
+        if call_id:
+            self.handled_control_calls.add(call_id)
+        if name == END_CALL_TOOL_NAME:
+            self.request_end_call()
+            return
         controller = self.call_controller
         if controller is None:
-            return None
-        return controller.handle_caller_transcript(transcript)
+            return
+        args = payload.get("args")
+        duration = args.get("duration_seconds") if isinstance(args, dict) else None
+        if duration is not None and (
+            isinstance(duration, bool) or not isinstance(duration, (int, float))
+        ):
+            return
+        controller.start_hold(duration)
 
     def _clear_caller_turn(self) -> None:
         self.caller_turn_segments.clear()
@@ -510,25 +541,17 @@ class VoiceSession:
         if segment:
             self.caller_turn_segments.append(segment)
 
-    def _flush_caller_turn(self, *, force: bool = False) -> bool:
+    def _flush_caller_turn(self, *, force: bool = False) -> None:
         controller = self.call_controller
         if not self.caller_turn_segments:
-            return False
+            return
         if not force and controller is not None and controller.caller_speaking:
-            return False
+            return
         text = " ".join(self.caller_turn_segments).strip()
-        if controller is not None:
-            command = self._handle_call_control(text)
-            if controller.ended or (
-                command is not None
-                and command.kind in (COMMAND_END, COMMAND_HOLD)
-            ):
-                return True
         if text != self.observed_caller_turn_text:
             self.observed_caller_turn_text = text
             self._observe_consent(text)
             self._observe_handover_answer(text)
-        return False
 
     def _complete_caller_turn(self, text: str) -> None:
         segment = (text or "").strip()
@@ -1397,9 +1420,12 @@ class VoiceSession:
             await close_pipeline_runtime(plan.pipeline)
         elif plan.realtime is not None:
             await close_realtime_runtime(plan.realtime)
+
     def request_end_call(self) -> None:
         if self.close_reason or self.end_call_requested:
             return
+        if self.call_controller is not None:
+            self.call_controller.release_hold(announce=False)
         self.end_call_requested = True
         self.end_call_spoke = self.agent_state == "speaking"
         self._schedule_end_call(END_CALL_MAX_WAIT_SECONDS)
@@ -1489,18 +1515,23 @@ class VoiceSession:
             pending.append(normalized)
 
     def _consume_realtime_scripted_item(self, text: str) -> bool:
-        normalized = " ".join((text or "").split()).strip()
-        if not normalized:
+        key = _scripted_text_key(text)
+        if not key:
             return False
         pending = getattr(self, "realtime_scripted_opening", None)
         if not pending:
             return False
-        try:
-            index = pending.index(normalized)
-        except ValueError:
-            return False
-        del pending[index]
-        return True
+        for index, opening in enumerate(pending):
+            if _scripted_text_key(opening) == key:
+                del pending[index]
+                return True
+        if getattr(self, "realtime_turn_id", None) is None:
+            # IMPORTANT NOTE: providers transcribe scripted openings imperfectly
+            # (for example spelling a brand name out), so before the caller's
+            # first turn the next assistant item is still the scripted echo.
+            pending.pop(0)
+            return True
+        return False
 
     def _log_background_failure(self, task: asyncio.Task) -> None:
         if task.cancelled():
@@ -1596,8 +1627,11 @@ class VoiceSession:
     def on_user_state_changed(self, event) -> None:
         state = str(getattr(event.new_state, "value", event.new_state))
         if state == "speaking":
-            # IMPORTANT NOTE: a caller who talks over the goodbye still has something to say.
-            self.cancel_end_call()
+            # IMPORTANT NOTE: a caller who talks over the goodbye still has something to say,
+            # but the provider's delayed VAD events from the utterance that triggered
+            # end_call arrive before that goodbye starts and must not cancel the hang-up.
+            if self.end_call_requested and self.end_call_spoke:
+                self.cancel_end_call()
             self._clear_caller_turn()
             if self.caller_speaking_started_at is None:
                 self.caller_speaking_started_at = time.perf_counter()
@@ -2784,7 +2818,6 @@ async def run_session(
     # IMPORTANT NOTE: the handler is registered before the join wait, so a caller
     # who connects and leaves while the agent is still starting cannot be missed.
     ctx.room.on("participant_disconnected", _on_participant_disconnected)
-    events.on_end_call = session.request_end_call
     ctx.add_shutdown_callback(_on_shutdown)
 
     # IMPORTANT NOTE: a shutdown callback, not part of `_finish`: code still running at hang-up takes longer than
@@ -3028,7 +3061,6 @@ async def run_pipeline_session(session: VoiceSession) -> None:
             session.agent_session.start(
                 agent=CallControlAgent(
                     instructions="",
-                    controller=session.call_controller,
                     on_turn_completed=session._complete_caller_turn,
                 ),
                 room=session.ctx.room,
@@ -3157,7 +3189,6 @@ async def run_realtime_session(
                     instructions=instructions,
                     chat_ctx=chat_ctx,
                     tools=tools,
-                    controller=session.call_controller,
                     on_turn_completed=session._complete_caller_turn,
                 ),
                 room=session.ctx.room,

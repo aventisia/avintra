@@ -1181,7 +1181,7 @@ class TestRealEngineTurn:
 
         # The engine executed the configured tool exactly once.
         assert calls == ["first question"]
-        assert conversation.bound_tools[0] == ["demo_lookup", "end_call"]
+        assert conversation.bound_tools[0] == ["demo_lookup", "end_call", "hold_call"]
         # A voice turn skips the planner and binds every configured capability.
         assert planner.calls == 0
 
