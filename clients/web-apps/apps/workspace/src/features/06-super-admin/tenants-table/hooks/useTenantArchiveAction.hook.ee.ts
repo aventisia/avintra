@@ -36,7 +36,7 @@ export const useTenantArchiveAction = () => {
     showCustomAlertDialog({
       title: `Archive ${tenant.name}?`,
       description:
-        "This ends its users' active sessions and blocks sign-in until the tenant is restored. Its data, roles, spaces and user accounts are kept.",
+        "This ends its users' active sessions and emails its Tenant Admins a 30-day deletion notice. Signing in within 30 days restores the workspace; otherwise it is permanently deleted after 30 days.",
       cancelBtnText: "Cancel",
       confirmBtnText: "Yes, archive",
       confirmActionFn: () => mutate({ id: tenant.id, archive: true }),
@@ -46,7 +46,7 @@ export const useTenantArchiveAction = () => {
     showCustomAlertDialog({
       title: `Restore ${tenant.name}?`,
       description:
-        "This restores access for the tenant's non-disabled users and starts a fresh inactivity window for its current plan. Users disabled individually stay disabled.",
+        "This clears the archived date, cancels scheduled deletion, restores access for the tenant's non-disabled users, and starts a fresh inactivity window for its current plan. Users disabled individually stay disabled.",
       cancelBtnText: "Cancel",
       confirmBtnText: "Yes, restore",
       confirmActionFn: () => mutate({ id: tenant.id, archive: false }),

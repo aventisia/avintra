@@ -1,0 +1,42 @@
+meta {
+  name: Bulk disable skips deleted tenant
+  type: http
+  seq: 32
+}
+
+post {
+  url: {{ACCOUNTS_API_BASE_URL}}/tenant/disable-multiple
+  body: json
+  auth: bearer
+}
+
+auth:bearer {
+  token: {{ARCHIVE_SA_ACCESS_TOKEN}}
+}
+
+body:json {
+  [
+    "{{DELETED_TENANT_ID}}"
+  ]
+}
+
+script:pre-request {
+  if (!bru.getProcessEnv("DELETED_TENANT_ID")) {
+    bru.runner.skipRequest();
+  }
+}
+
+tests {
+  test("responds with 400", function() {
+    expect(res.getStatus()).to.equal(400);
+  });
+
+  test("leaves the deleted tenant out of the disable", function() {
+    expect(res.getBody()).to.contain("Tenants do not exist");
+  });
+}
+
+docs {
+  > Skipped unless `DELETED_TENANT_ID` identifies a tenant already purged by the daily job. The deleted
+  > tenant is the only id supplied, so skipping deleted rows leaves nothing to disable.
+}

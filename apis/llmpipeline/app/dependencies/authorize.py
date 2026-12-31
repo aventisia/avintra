@@ -1,5 +1,6 @@
+from uuid import UUID
 from fastapi import Depends, HTTPException, Request, status
-from app.core.jwt_helper import get_jwt, get_user_from_jwt
+from app.core.jwt_helper import get_jwt, get_user_from_jwt, get_tenant_purge_tenant_id
 from app.features.auth.authenticated_user import User
 from app.core.logger import logger
 
@@ -56,6 +57,25 @@ def authorize(required_roles: list[str] | None = None, *, allow_voice_worker: bo
         # Access granted
         return user
     return dependency
+
+# Authorizes the internal tenant purge service token and returns its target tenant.
+def authorize_tenant_purge():
+    def dependency(request: Request) -> UUID:
+        auth_error = HTTPException(
+            status_code=status.HTTP_401_UNAUTHORIZED,
+            detail="Could not validate credentials",
+            headers={"WWW-Authenticate": "Bearer"},
+        )
+
+        try:
+            token = get_jwt(request)
+            return get_tenant_purge_tenant_id(token)
+        except Exception as error:
+            logger.warning(f"Tenant purge authentication failed: {error}")
+            raise auth_error
+
+    return dependency
+
 
 # Helper: Normalize role names to a consistent format (lowercase, stripped)
 def _normalize_roles(roles: list[str] | None) -> set[str]:

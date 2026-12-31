@@ -21,6 +21,11 @@ public partial class AccountsDbContext : IdentityDbContext<
     private Guid CurrentTenantId { get; set; }
     private Guid CurrentUserId { get; set; }
 
+    /// <summary>
+    /// While true, SaveChanges and SaveChangesAsync skip writing audit log entries (used by permanent tenant deletion).
+    /// </summary>
+    public bool SuppressAudit { get; set; }
+
     public AccountsDbContext(
         ICurrentTenantService currentTenantService,
         IHttpContextAccessor httpContextAccessor,
@@ -28,6 +33,7 @@ public partial class AccountsDbContext : IdentityDbContext<
     {
         _currentTenantService = currentTenantService;
         CurrentTenantId = _currentTenantService.CurrentTenantId;
+        CurrentUserId = _currentTenantService.CurrentUserId;
         _httpContextAccessor = httpContextAccessor;
 
     }
@@ -70,6 +76,7 @@ public partial class AccountsDbContext : IdentityDbContext<
                 v => System.Text.Json.JsonSerializer.Serialize(v, (System.Text.Json.JsonSerializerOptions?)null),
                 v => string.IsNullOrWhiteSpace(v) ? null : System.Text.Json.JsonSerializer.Deserialize<NotificationSettings>(v, (System.Text.Json.JsonSerializerOptions?)null));
         builder.Entity<Tenant>().Property(e => e.Country).HasConversion(new EnumToStringConverter<CountriesEnum>());
+        builder.Entity<Tenant>().Property(e => e.ArchiveStatus).HasConversion(new EnumToStringConverter<TenantArchiveStatusEnum>());
         builder.Entity<SessionLog>().Property(e => e.HowSessionEnded).HasConversion(new EnumToStringConverter<TerminateSessionReasonsEnum>());
         builder.Entity<VerificationCode>().Property(e => e.RequestType).HasConversion(new EnumToStringConverter<VerificationCodeRequestTypesEnum>());
         builder.Entity<PaymentHistory>().Property(e => e.Status).HasConversion(new EnumToStringConverter<PaymentStatusTypesEnum>());
@@ -147,27 +154,29 @@ public partial class AccountsDbContext : IdentityDbContext<
             }
         }
 
-        var auditEntries = new List<AuditLog>();
-
-        foreach (var entry in ChangeTracker.Entries())
+        if (!SuppressAudit)
         {
-            if (entry.State == EntityState.Added || entry.State == EntityState.Modified || entry.State == EntityState.Deleted)
-            {
-                var auditEntry = new AuditLog
-                {
-                    UserId = CurrentUserId, // Fetch the current user's ID
-                    EntityName = entry.Entity.GetType().Name,
-                    EntityId = entry.Properties.FirstOrDefault(p => p.Metadata.IsPrimaryKey())?.CurrentValue as Guid? ?? Guid.Empty,
-                    Action = entry.State.ToString(),
-                    Changes = GetChanges(entry),
-                    Timestamp = DateTime.UtcNow
-                };
+            var auditEntries = new List<AuditLog>();
 
-                auditEntries.Add(auditEntry);
+            foreach (var entry in ChangeTracker.Entries())
+            {
+                if (entry.State == EntityState.Added || entry.State == EntityState.Modified || entry.State == EntityState.Deleted)
+                {
+                    var auditEntry = new AuditLog
+                    {
+                        UserId = CurrentUserId, // Fetch the current user's ID
+                        EntityName = entry.Entity.GetType().Name,
+                        EntityId = entry.Properties.FirstOrDefault(p => p.Metadata.IsPrimaryKey())?.CurrentValue as Guid? ?? Guid.Empty,
+                        Action = entry.State.ToString(),
+                        Changes = GetChanges(entry),
+                        Timestamp = DateTime.UtcNow
+                    };
+
+                    auditEntries.Add(auditEntry);
+                }
             }
 
             AuditLogs.AddRange(auditEntries);
-
         }
         var result = base.SaveChanges();
         return result;
@@ -186,28 +195,31 @@ public partial class AccountsDbContext : IdentityDbContext<
                     break;
             }
         }
-        //Collect audit log entries
-        var auditEntries = new List<AuditLog>();
-        foreach (var entry in ChangeTracker.Entries())
+        if (!SuppressAudit)
         {
-            if (entry.State == EntityState.Added || entry.State == EntityState.Modified || entry.State == EntityState.Deleted)
+            //Collect audit log entries
+            var auditEntries = new List<AuditLog>();
+            foreach (var entry in ChangeTracker.Entries())
             {
-                var auditEntry = new AuditLog
+                if (entry.State == EntityState.Added || entry.State == EntityState.Modified || entry.State == EntityState.Deleted)
                 {
-                    UserId = CurrentUserId,
-                    EntityName = entry.Entity.GetType().Name,
-                    EntityId = entry.Properties.FirstOrDefault(p => p.Metadata.IsPrimaryKey())?.CurrentValue as Guid? ?? Guid.Empty,
-                    Action = entry.State.ToString(),
-                    Changes = GetChanges(entry),
-                    Timestamp = DateTime.UtcNow
-                };
+                    var auditEntry = new AuditLog
+                    {
+                        UserId = CurrentUserId,
+                        EntityName = entry.Entity.GetType().Name,
+                        EntityId = entry.Properties.FirstOrDefault(p => p.Metadata.IsPrimaryKey())?.CurrentValue as Guid? ?? Guid.Empty,
+                        Action = entry.State.ToString(),
+                        Changes = GetChanges(entry),
+                        Timestamp = DateTime.UtcNow
+                    };
 
-                auditEntries.Add(auditEntry);
+                    auditEntries.Add(auditEntry);
+                }
             }
-        }
 
-        // Add the audit log entries to the DbContext
-        AuditLogs.AddRange(auditEntries);
+            // Add the audit log entries to the DbContext
+            AuditLogs.AddRange(auditEntries);
+        }
 
         // Call base SaveChangesAsync
         var result = await base.SaveChangesAsync(cancellationToken);

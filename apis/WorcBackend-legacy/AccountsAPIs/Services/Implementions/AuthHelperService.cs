@@ -25,7 +25,7 @@ public class AuthHelperService : IAuthHelperService
     }
 
     // Validates the null, archived, disabled, and expired status of a tenant.
-    public bool IsUserTenantValid(Tenant tenant, string userName)
+    public bool IsUserTenantValid(Tenant? tenant, string userName)
     {
         try
         {
@@ -35,7 +35,15 @@ public class AuthHelperService : IAuthHelperService
                 return false;
             }
 
-            if (tenant.IsArchived)
+            var now = DateTimeOffset.UtcNow;
+
+            if (tenant.ArchiveStatus == TenantArchiveStatusEnum.Deleted)
+            {
+                return false;
+            }
+
+            if (tenant.ArchiveStatus == TenantArchiveStatusEnum.Archived
+                && !TenantsTableHelpers.IsArchivedWithinGracePeriod(tenant, now))
             {
                 return false;
             }
@@ -47,7 +55,7 @@ public class AuthHelperService : IAuthHelperService
             }
 
             // Tenant account has expired. This does not apply to default Tenant (Individual Users)
-            if (tenant.ExpiresOn < DateTimeOffset.UtcNow && tenant.IsDefault == false)
+            if (tenant.ExpiresOn < now && tenant.IsDefault == false)
             {
                 return false;
             }
@@ -71,11 +79,6 @@ public class AuthHelperService : IAuthHelperService
         if (IsDeactivated(user.DeactivatedOn))
         {
             return "Your account is deleted. Please contact support adminstrator";
-        }
-
-        if (user.TenantId != null && user.Tenant?.IsArchived == true)
-        {
-            return TenantsTableHelpers.ArchivedTenantMessage;
         }
 
         if (user.TenantId != null && !IsUserTenantValid(user.Tenant, user.UserName))

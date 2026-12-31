@@ -1,0 +1,39 @@
+meta {
+  name: Get deleted tenant
+  type: http
+  seq: 29
+}
+
+get {
+  url: {{ACCOUNTS_API_BASE_URL}}/tenant/{{DELETED_TENANT_ID}}
+  body: none
+  auth: bearer
+}
+
+auth:bearer {
+  token: {{ARCHIVE_SA_ACCESS_TOKEN}}
+}
+
+script:pre-request {
+  if (!bru.getProcessEnv("DELETED_TENANT_ID")) {
+    bru.runner.skipRequest();
+  }
+}
+
+tests {
+  test("responds with 200", function() {
+    expect(res.getStatus()).to.equal(200);
+  });
+
+  test("reports the deleted status and suffixed name", function() {
+    const tenant = res.getBody().data;
+
+    expect(tenant.archiveStatus).to.equal("Deleted");
+    expect(tenant.name).to.match(/_deleted$/);
+  });
+}
+
+docs {
+  > Skipped unless `DELETED_TENANT_ID` identifies a tenant already purged by the daily job. The record
+  > stays in the tenant table with status Deleted and its `_deleted` name.
+}

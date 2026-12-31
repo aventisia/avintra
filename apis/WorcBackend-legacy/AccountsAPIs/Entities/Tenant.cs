@@ -81,9 +81,14 @@ public class Tenant : BaseEntity
     public bool IsEditable { get; set; } = true;
 
     /// <summary>
-    /// Gets or sets a value indicating whether the tenant is archived and its users are blocked from signing in.
+    /// Gets or sets the tenant's archive lifecycle status.
     /// </summary>
-    public bool IsArchived { get; set; } = false;
+    public TenantArchiveStatusEnum ArchiveStatus { get; set; } = TenantArchiveStatusEnum.Active;
+
+    /// <summary>
+    /// Gets or sets the date and time when the tenant was archived, or null when it is not archived.
+    /// </summary>
+    public DateTimeOffset? ArchivedOn { get; set; }
 
     /// <summary>
     /// Gets or sets the single sign-on configuration of the tenant.

@@ -103,6 +103,33 @@ public static class SecurityServicesExtension
                 }
             };
         })
+        .AddJwtBearer(AllowTenantPurgeAttribute.Scheme, options =>
+        {
+            options.TokenValidationParameters = new TokenValidationParameters
+            {
+                ClockSkew = TimeSpan.Zero,
+                ValidateIssuer = true,
+                ValidateAudience = true,
+                ValidateLifetime = true,
+                ValidateIssuerSigningKey = true,
+                ValidIssuer = $"https://{environmentConfig.AppBaseUrl}",
+                ValidAudience = TenantPurgeTokenUtil.GetAudience(environmentConfig),
+                ValidAlgorithms = new[] { SecurityAlgorithms.HmacSha512 },
+                IssuerSigningKey = new SymmetricSecurityKey(Encoding.UTF8.GetBytes(environmentConfig.JwtSecretKey)),
+                AuthenticationType = AllowTenantPurgeAttribute.Scheme
+            };
+            options.SaveToken = false;
+            options.Events = new JwtBearerEvents
+            {
+                OnChallenge = context =>
+                {
+                    context.HandleResponse();
+                    context.Response.StatusCode = StatusCodes.Status401Unauthorized;
+                    context.Response.ContentType = "text/plain";
+                    return context.Response.WriteAsync("Unauthorized");
+                }
+            };
+        })
         .AddJwtBearer(AllowVoiceWorkerAttribute.Scheme, options =>
         {
             options.TokenValidationParameters = new TokenValidationParameters

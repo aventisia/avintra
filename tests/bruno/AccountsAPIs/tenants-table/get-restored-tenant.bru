@@ -22,7 +22,8 @@ tests {
   test("reports the restored status on the detail view", function() {
     const tenant = res.getBody().data;
 
-    expect(tenant.isArchived).to.equal(false);
+    expect(tenant.archiveStatus).to.equal("Active");
+    expect(tenant.archivedOn).to.equal(null);
     expect(tenant.isDisabled).to.equal(false);
   });
 }

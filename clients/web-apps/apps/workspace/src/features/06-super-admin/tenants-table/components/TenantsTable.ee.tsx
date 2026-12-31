@@ -17,6 +17,8 @@ import {
   TENANTS_INITIAL_STATE,
   TENANTS_PAGE_SIZE_OPTIONS,
 } from "../constants";
+import { TenantsTableDto } from "../dtos/tenants-table-dto.ee";
+import { TenantArchiveStatusEnum } from "../enums/tenant-archive-status.enum.ee";
 import { useFetchTenants } from "../hooks/useFetchTenants.ee";
 import { useShowArchived } from "../hooks/useShowArchived.hook.ee";
 import { DateRangeFilter } from "./DateRangeFilter.ee";
@@ -28,6 +30,10 @@ import { tenantsTableColumns } from "./TenantsTableColumns.ee";
 const PAGINATION_PROPS = {
   pageSizeOptions: TENANTS_PAGE_SIZE_OPTIONS,
 };
+
+const isArchivedOrDeleted = (tenant: TenantsTableDto) =>
+  tenant.archiveStatus === TenantArchiveStatusEnum.Archived ||
+  tenant.archiveStatus === TenantArchiveStatusEnum.Deleted;
 
 /**
  * Renders a table of tenants.
@@ -45,14 +51,16 @@ export const TenantsTable = () => {
 
   const tenants = useMemo(() => data?.data ?? [], [data]);
 
-  const archivedCount = useMemo(
-    () => tenants.filter((tenant) => tenant.isArchived).length,
-    [tenants],
-  );
+  const archivedCount = useMemo(() => tenants.filter(isArchivedOrDeleted).length, [tenants]);
 
   const visibleTenants = useMemo(
-    () => tenants.filter((tenant) => Boolean(tenant.isArchived) === showArchived),
+    () => tenants.filter((tenant) => isArchivedOrDeleted(tenant) === showArchived),
     [tenants, showArchived],
+  );
+
+  const statsTenants = useMemo(
+    () => tenants.filter((tenant) => tenant.archiveStatus !== TenantArchiveStatusEnum.Deleted),
+    [tenants],
   );
 
   // Create a TableCN table; page, size, and sorting live in the URL
@@ -107,7 +115,7 @@ export const TenantsTable = () => {
                 defaultAllPlans={showArchived}
               />
             </div>
-            <SATenantStats data={data?.data} />
+            <SATenantStats data={statsTenants} />
           </TableCN>
         </div>
       ) : (

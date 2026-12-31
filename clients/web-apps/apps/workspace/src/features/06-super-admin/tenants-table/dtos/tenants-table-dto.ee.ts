@@ -1,6 +1,7 @@
 import { CountriesEnum, CurrenciesEnum } from "@avplatform/ui/enums";
 import { DatabaseOptionsEnum } from "@avplatform/ui/enums/database-options-enum";
 
+import { TenantArchiveStatusEnum } from "../enums/tenant-archive-status.enum.ee";
 import { TenantProvisioningUserDto } from "./tenant-provisioning-user.dto.ee";
 
 /**
@@ -44,7 +45,8 @@ export interface TenantsTableDto {
   dbPort?: number;
 
   isDisabled?: boolean;
-  isArchived?: boolean;
+  archiveStatus?: TenantArchiveStatusEnum;
+  archivedOn?: Date | string;
 
   createdBy?: string;
   createdOn?: Date | string;

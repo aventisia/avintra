@@ -27,6 +27,16 @@ public interface ICorsairSidecarService
     Task<bool> DeleteCredentialAsync(Guid connectionId, string plugin, CancellationToken cancellationToken = default);
 
     /// <summary>
+    /// Removes the mirrored connection data for a vault credential across its mapped Corsair plugins.
+    /// </summary>
+    /// <param name="vaultCredentialId">The vault credential identifier.</param>
+    /// <param name="type">The vault credential type.</param>
+    /// <param name="isPersonal">Whether the credential is a personal connector credential.</param>
+    /// <param name="cancellationToken">Cancellation token.</param>
+    /// <returns><c>true</c> when nothing needed removal or every sidecar removal succeeded.</returns>
+    Task<bool> UnmirrorVaultCredentialAsync(Guid vaultCredentialId, VaultCredentialTypesEnum type, bool isPersonal = false, CancellationToken cancellationToken = default);
+
+    /// <summary>
     /// Stores tenant-scoped OAuth integration keys (client_id, client_secret, redirect_url)
     /// for a plugin in the Corsair sidecar.
     /// </summary>

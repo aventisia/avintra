@@ -12,6 +12,7 @@ import { Table } from "@tanstack/react-table";
 import { disableTenants } from "../apis/tenants-table-apis.ee";
 import { DATA_QUERY_KEY } from "../constants";
 import { TenantsTableDto } from "../dtos/tenants-table-dto.ee";
+import { TenantArchiveStatusEnum } from "../enums/tenant-archive-status.enum.ee";
 
 interface TenantsBulkActionsProps {
   table: Table<TenantsTableDto>;
@@ -36,7 +37,7 @@ export function TenantsBulkActions({ table }: TenantsBulkActionsProps) {
   // Get rowIds of selected active rows
   const selectedRowIds = table
     .getFilteredSelectedRowModel()
-    .rows.filter((row) => !row.original.isArchived)
+    .rows.filter((row) => row.original.archiveStatus === TenantArchiveStatusEnum.Active)
     .map((row) => row.original.id)
     .filter((id): id is string => id !== undefined);
 

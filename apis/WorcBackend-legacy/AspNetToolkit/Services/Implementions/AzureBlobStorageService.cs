@@ -152,6 +152,35 @@ public class AzureBlobStorageService : IAzureBlobStorageService
         return result.Value;
     }
 
+    // Deletes every blob under a prefix; a missing container means nothing remains.
+    public async Task<bool> DeleteBlobsByPrefixAsync(string containerName, string prefix)
+    {
+        try
+        {
+            var containerClient = _blobServiceClient.GetBlobContainerClient(containerName);
+            if (!await containerClient.ExistsAsync())
+                return true;
+
+            var blobNames = new List<string>();
+            await foreach (var blob in containerClient.GetBlobsAsync(BlobTraits.None, BlobStates.None, prefix, default))
+            {
+                blobNames.Add(blob.Name);
+            }
+
+            foreach (var blobName in blobNames)
+            {
+                await containerClient.DeleteBlobIfExistsAsync(blobName);
+            }
+
+            return true;
+        }
+        catch (Exception ex)
+        {
+            _logger.LogError(ex, "Failed to delete blobs with prefix '{Prefix}' from container '{ContainerName}'.", prefix, containerName);
+            return false;
+        }
+    }
+
     // Calculates the total size of all blobs within a container.
     public async Task<long> GetContainerSizeAsync(string containerName)
     {

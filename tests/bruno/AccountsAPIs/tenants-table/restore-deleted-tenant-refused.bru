@@ -1,0 +1,39 @@
+meta {
+  name: Restore deleted tenant is refused
+  type: http
+  seq: 30
+}
+
+post {
+  url: {{ACCOUNTS_API_BASE_URL}}/tenant/{{DELETED_TENANT_ID}}/restore
+  body: none
+  auth: bearer
+}
+
+headers {
+  X-App-Context: workspace
+}
+
+auth:bearer {
+  token: {{ARCHIVE_SA_ACCESS_TOKEN}}
+}
+
+script:pre-request {
+  if (!bru.getProcessEnv("DELETED_TENANT_ID")) {
+    bru.runner.skipRequest();
+  }
+}
+
+tests {
+  test("responds with 409", function() {
+    expect(res.getStatus()).to.equal(409);
+  });
+
+  test("refuses restoring a deleted tenant", function() {
+    expect(res.getBody()).to.contain("Deleted tenant cannot be restored");
+  });
+}
+
+docs {
+  > Skipped unless `DELETED_TENANT_ID` identifies a tenant already purged by the daily job.
+}

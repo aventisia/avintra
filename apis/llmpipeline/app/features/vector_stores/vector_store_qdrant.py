@@ -43,7 +43,7 @@ class QdrantVectorStore(BaseVectorStore):
 
     # TODO: Move this method to QdrantManager (shared client layer)
     # Reusable HTTP Client Method
-    async def _make_request(self, method: str, endpoint: str, payload: dict):
+    async def _make_request(self, method: str, endpoint: str, payload: dict | None = None):
         """
         Centralized HTTP request handler.
 
@@ -69,13 +69,11 @@ class QdrantVectorStore(BaseVectorStore):
             # Create async HTTP client with timeout to avoid hanging requests
             async with httpx.AsyncClient(timeout=60.0) as client:
 
-                # Execute HTTP request with given method, URL, headers, and JSON payload
-                response = await client.request(
-                    method=method,
-                    url=url,
-                    headers=headers,
-                    json=payload,
-                )
+                # Execute HTTP request with given method, URL, headers, and optional JSON payload
+                request_kwargs = {"method": method, "url": url, "headers": headers}
+                if payload is not None:
+                    request_kwargs["json"] = payload
+                response = await client.request(**request_kwargs)
 
             # Validate HTTP response status
             # Accept only success codes (200 OK, 202 Accepted)
@@ -428,6 +426,46 @@ class QdrantVectorStore(BaseVectorStore):
                 error=str(exc),
             )        
     
+    async def delete_tenant_points(self, tenant_id: str) -> int:
+        if not (self.api_url or "").strip():
+            logger.warning(
+                "[VECTOR-PURGE-QDRANT] QDRANT_URL is not configured; skipping tenant purge | tenant_id=%s",
+                tenant_id,
+            )
+            return 0
+
+        collections_response = await self._make_request("GET", "/collections")
+        collections = collections_response.get("result", {}).get("collections", [])
+        tenant_filter = {
+            "filter": {
+                "must": [
+                    {
+                        "key": "tenant_id",
+                        "match": {"value": tenant_id},
+                    }
+                ]
+            }
+        }
+
+        cleared_collections = 0
+        for collection in collections:
+            collection_name = collection.get("name")
+            if not collection_name:
+                continue
+            await self._make_request(
+                "POST",
+                f"/collections/{collection_name}/points/delete?wait=true",
+                tenant_filter,
+            )
+            cleared_collections += 1
+
+        logger.info(
+            "[VECTOR-PURGE-QDRANT] Tenant points deleted | tenant_id=%s collections=%s",
+            tenant_id,
+            cleared_collections,
+        )
+        return cleared_collections
+
     # Implement doc delete just like pgvector
     async def delete_document(
         self, delete_doc_request: DeleteDocRequest, user: User

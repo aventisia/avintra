@@ -83,9 +83,13 @@ public class TenantAuthService : ITenantAuthService
                 return serviceResponse;
             }
 
-            if (tenant.IsArchived)
+            if (!TenantsTableHelpers.IsTenantAccessible(tenant, DateTimeOffset.UtcNow))
             {
-                return serviceResponse.Update(TenantsTableHelpers.ArchivedTenantMessage, 403);
+                return serviceResponse.Update(
+                    tenant.ArchiveStatus == TenantArchiveStatusEnum.Deleted
+                        ? "Deleted tenant cannot be accessed"
+                        : "Tenant cannot be accessed",
+                    403);
             }
 
             // Read user-agent from request
@@ -255,9 +259,11 @@ public class TenantAuthService : ITenantAuthService
             // Mark session as read-only when accessing a different tenant
             var isReadOnly = isCrossTenantAccess;
 
-            if (tenant.IsArchived)
+            if (!TenantsTableHelpers.IsTenantAccessible(tenant, DateTimeOffset.UtcNow))
             {
-                serviceResponse.Message = TenantsTableHelpers.ArchivedTenantMessage;
+                serviceResponse.Message = tenant?.ArchiveStatus == TenantArchiveStatusEnum.Deleted
+                    ? "Deleted tenant cannot be accessed"
+                    : "Tenant cannot be accessed";
                 return serviceResponse;
             }
 

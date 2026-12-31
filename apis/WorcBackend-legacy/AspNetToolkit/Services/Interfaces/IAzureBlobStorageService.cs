@@ -58,6 +58,15 @@ public interface IAzureBlobStorageService
 
 
     /// <summary>
+    /// Deletes every blob whose name starts with the given prefix from the specified container.
+    /// Returns true when the container is missing or every matching blob was removed.
+    /// </summary>
+    /// <param name="containerName">The name of the blob container.</param>
+    /// <param name="prefix">The blob name prefix to delete.</param>
+    /// <returns>True when no matching blob remains; otherwise, false.</returns>
+    Task<bool> DeleteBlobsByPrefixAsync(string containerName, string prefix);
+
+    /// <summary>
     /// Calculates the total size of all blobs within the specified container.
     /// </summary>
     /// <param name="containerName">The name of the blob container.</param>

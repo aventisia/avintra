@@ -27,11 +27,13 @@ import {
   CurrencyCircleDollarIcon,
   GlobeIcon,
   IdentificationCardIcon,
+  TrashIcon,
   UserCircleIcon,
   UserGearIcon,
 } from "@phosphor-icons/react";
 
 import { dbOptionProps } from "../../constants/tenant-form-field-props.constant.ee";
+import { TenantArchiveStatusEnum } from "../../enums/tenant-archive-status.enum.ee";
 import { useFetchTenants } from "../../hooks/useFetchTenants.ee";
 
 type TenantViewProps = {
@@ -106,25 +108,38 @@ export const TenantView = ({ rowId }: TenantViewProps) => {
     tenant.renewalDate && new Date(tenant.renewalDate).getFullYear() >= 1900
       ? tenant.renewalDate
       : undefined;
-  const isArchived = Boolean(tenant.isArchived);
+  const archiveStatus = tenant.archiveStatus ?? TenantArchiveStatusEnum.Active;
+  const isArchived = archiveStatus === TenantArchiveStatusEnum.Archived;
+  const isDeleted = archiveStatus === TenantArchiveStatusEnum.Deleted;
   const isDisabled = Boolean(tenant.isDisabled);
+  const statusTitle = isDeleted
+    ? "Deleted"
+    : isArchived
+      ? "Archived"
+      : isDisabled
+        ? "Disabled"
+        : "Active";
+  const statusIcon = isDeleted ? TrashIcon : isArchived ? ArchiveIcon : IdentificationCardIcon;
+  const statusDescription = isDeleted
+    ? "This tenant and its data were permanently deleted. Only the tenant record remains."
+    : isArchived
+      ? "Sign-in within 30 days restores the workspace; otherwise it is permanently deleted."
+      : renewalDate
+        ? `Contract renews ${formatRelativeTime(renewalDate)}`
+        : undefined;
 
   return (
     <RecordSheet>
       <RecordSummary>
         <RecordStatusHero
-          Icon={isArchived ? ArchiveIcon : IdentificationCardIcon}
-          tone={isArchived || isDisabled ? "neutral" : "ok"}
-          title={isArchived ? "Archived" : isDisabled ? "Disabled" : "Active"}
-          description={
-            isArchived
-              ? "Sign-in and active sessions are blocked until the tenant is restored."
-              : renewalDate
-                ? `Contract renews ${formatRelativeTime(renewalDate)}`
-                : undefined
+          Icon={statusIcon}
+          tone={isDeleted || isArchived || isDisabled ? "neutral" : "ok"}
+          title={statusTitle}
+          description={statusDescription}
+          detail={
+            !isDeleted && !isArchived && renewalDate ? formatDate(renewalDate, true) : undefined
           }
-          detail={!isArchived && renewalDate ? formatDate(renewalDate, true) : undefined}
-          isMuted={isArchived || isDisabled}
+          isMuted={isDeleted || isArchived || isDisabled}
         />
         <RecordFactGrid>
           <RecordFact Icon={GlobeIcon} label="Domain" value={tenant.domain} />
@@ -141,6 +156,13 @@ export const TenantView = ({ rowId }: TenantViewProps) => {
             label="Contract renews"
             value={renewalDate && formatDate(renewalDate, true)}
           />
+          {tenant.archivedOn && (
+            <RecordFact
+              Icon={ArchiveIcon}
+              label="Archived on"
+              value={formatDate(tenant.archivedOn, true)}
+            />
+          )}
           <RecordFact
             Icon={UserCircleIcon}
             label="Created by"

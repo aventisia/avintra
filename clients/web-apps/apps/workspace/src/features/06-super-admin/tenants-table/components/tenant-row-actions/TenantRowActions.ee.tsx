@@ -2,6 +2,7 @@ import { CrudRowAction } from "@avplatform/ui/crud-dialog";
 import { DropdownMenuSeparator } from "@avplatform/ui/dropdown-menu";
 import { TableCNRowActionsMenu } from "@avplatform/ui/table-cn";
 
+import { TenantArchiveStatusEnum } from "../../enums/tenant-archive-status.enum.ee";
 import { TenantRowArchiveAction } from "./TenantRowArchiveAction.ee";
 import { TenantRowDeleteAction } from "./TenantRowDeleteAction.ee";
 import { TenantSwitchRowAction } from "./TenantSwitchRowAction.ee";
@@ -9,34 +10,38 @@ import { TenantSwitchRowAction } from "./TenantSwitchRowAction.ee";
 interface TenantRowActionsProps {
   rowId: string;
   tenantName: string;
-  isArchived: boolean;
+  archiveStatus?: TenantArchiveStatusEnum;
 }
 
-export const TenantRowActions = ({ rowId, tenantName, isArchived }: TenantRowActionsProps) => {
+export const TenantRowActions = ({ rowId, tenantName, archiveStatus }: TenantRowActionsProps) => {
+  const isDeleted = archiveStatus === TenantArchiveStatusEnum.Deleted;
+  const isArchived = archiveStatus === TenantArchiveStatusEnum.Archived;
+
   return (
-    // Dropdown menu for tenant table row action */}
     <TableCNRowActionsMenu ariaLabel="Open tenant actions">
-      {/* View the tenant details */}
       <CrudRowAction rowId={rowId} crudAction="read" entity="tenant" />
 
-      {isArchived ? (
-        <TenantRowArchiveAction rowId={rowId} tenantName={tenantName} isArchived />
-      ) : (
-        <>
-          {/* Edit tenant details */}
-          <CrudRowAction rowId={rowId} crudAction="update" entity="tenant" />
-
-          <TenantSwitchRowAction rowId={rowId} />
-
-          <TenantRowArchiveAction rowId={rowId} tenantName={tenantName} isArchived={false} />
-        </>
+      {!isDeleted && !isArchived && (
+        <CrudRowAction rowId={rowId} crudAction="update" entity="tenant" />
       )}
 
-      {/* DropdownMenuSeparator component */}
-      <DropdownMenuSeparator />
+      {!isDeleted && <TenantSwitchRowAction rowId={rowId} />}
 
-      {/* Triggers Tenant delete alert dialog  */}
-      <TenantRowDeleteAction rowId={rowId} />
+      {!isDeleted && (
+        <TenantRowArchiveAction
+          rowId={rowId}
+          tenantName={tenantName}
+          archiveStatus={archiveStatus}
+        />
+      )}
+
+      {!isDeleted && (
+        <>
+          <DropdownMenuSeparator />
+
+          <TenantRowDeleteAction rowId={rowId} />
+        </>
+      )}
     </TableCNRowActionsMenu>
   );
 };

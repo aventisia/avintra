@@ -238,10 +238,10 @@ public partial class LoginWithExternalAuthService : ILoginWithExternalAuthServic
         }
 
         var ssoTenant = await ResolveSsoTenantAsync(authState);
-        if (ssoTenant?.IsArchived == true)
+        if (ssoTenant != null && !TenantsTableHelpers.IsTenantAccessible(ssoTenant, DateTimeOffset.UtcNow))
         {
-            _logger.LogWarning("Entra login rejected because the tenant is archived. TenantId={TenantId}", ssoTenant.Id);
-            serviceResponse.Message = TenantsTableHelpers.ArchivedTenantMessage;
+            _logger.LogWarning("Entra login rejected because the tenant is unavailable. TenantId={TenantId}", ssoTenant.Id);
+            serviceResponse.Message = "Unable to retrieve your tenant's details. Please contact your support administrator.";
             serviceResponse.StatusCode = 400;
             return serviceResponse;
         }
@@ -608,17 +608,6 @@ public partial class LoginWithExternalAuthService : ILoginWithExternalAuthServic
 
             if (existingUser != null)
             {
-                if (existingUser.TenantId != null && existingUser.Tenant?.IsArchived == true)
-                {
-                    _logger.LogWarning(
-                        "Single sign-on sign-in rejected for an archived tenant. UserId={UserId}",
-                        existingUser.Id);
-
-                    serviceResponse.Message = TenantsTableHelpers.ArchivedTenantMessage;
-                    serviceResponse.StatusCode = 400;
-                    return serviceResponse;
-                }
-
                 if (existingUser.IsDefault)
                 {
                     _logger.LogWarning(
@@ -651,17 +640,6 @@ public partial class LoginWithExternalAuthService : ILoginWithExternalAuthServic
                     .GetByConditionAsync(t => t.Id == jitTargetTenantId)
                     .AsNoTracking()
                     .FirstOrDefaultAsync();
-
-                if (jitTargetTenant?.IsArchived == true)
-                {
-                    _logger.LogWarning(
-                        "Single sign-on sign-up rejected because the target tenant is archived. TenantId={TenantId}",
-                        jitTargetTenantId);
-
-                    serviceResponse.Message = TenantsTableHelpers.ArchivedTenantMessage;
-                    serviceResponse.StatusCode = 400;
-                    return serviceResponse;
-                }
 
                 if (jitTargetTenant == null || !_authHelperService.IsUserTenantValid(jitTargetTenant, email))
                 {

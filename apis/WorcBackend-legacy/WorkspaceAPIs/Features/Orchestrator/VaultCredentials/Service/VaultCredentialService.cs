@@ -5025,52 +5025,12 @@ public class VaultCredentialService : IVaultCredentialService
     /// <summary>
     /// Clears a previously mirrored credential from the Corsair sidecar.
     /// </summary>
-    private async Task<bool> UnmirrorCredentialFromCorsairAsync(
+    private Task<bool> UnmirrorCredentialFromCorsairAsync(
         Guid vaultCredentialId,
         VaultCredentialTypesEnum type,
         bool isPersonal = false)
     {
-        if (!isPersonal)
-        {
-            var oauthPluginInstance = MapVaultCredentialTypeToCorsairPluginInstance(type, vaultCredentialId);
-            if (!string.IsNullOrWhiteSpace(oauthPluginInstance))
-            {
-                await _corsairSidecarService.DeleteCredentialAsync(vaultCredentialId, oauthPluginInstance);
-                return true;
-            }
-
-            var plugin = MapVaultCredentialTypeToCorsairPlugin(type);
-            var plugins = _corsairConfigRepository.GetPluginIdsForVaultCredentialType(type.ToString());
-            if (string.IsNullOrWhiteSpace(plugin) && plugins.Count == 0)
-            {
-                return true;
-            }
-
-            foreach (var pluginId in plugins.Count > 0 ? plugins : new[] { plugin! })
-            {
-                await _corsairSidecarService.DeleteCredentialAsync(vaultCredentialId, pluginId);
-            }
-            return true;
-        }
-
-        var personalOAuthPlugin = MapPersonalCredentialTypeToCorsairOAuthPlugin(type);
-        var personalOAuthPluginInstance = string.IsNullOrWhiteSpace(personalOAuthPlugin)
-            ? null
-            : CorsairPluginResolver.ToPluginInstance(personalOAuthPlugin, vaultCredentialId);
-        if (!string.IsNullOrWhiteSpace(personalOAuthPluginInstance))
-        {
-            var aliasDeleted = await _corsairSidecarService.DeleteCredentialAsync(vaultCredentialId, personalOAuthPluginInstance);
-            var baseDeleted = await _corsairSidecarService.DeleteCredentialAsync(vaultCredentialId, personalOAuthPlugin!);
-            return aliasDeleted && baseDeleted;
-        }
-
-        var personalPlugin = PersonalConnectorPluginResolver.ResolveApiKeyPlugin(type, _corsairConfigRepository);
-        if (string.IsNullOrWhiteSpace(personalPlugin))
-        {
-            return true;
-        }
-
-        return await _corsairSidecarService.DeleteCredentialAsync(vaultCredentialId, personalPlugin);
+        return _corsairSidecarService.UnmirrorVaultCredentialAsync(vaultCredentialId, type, isPersonal);
     }
 
     /// <summary>

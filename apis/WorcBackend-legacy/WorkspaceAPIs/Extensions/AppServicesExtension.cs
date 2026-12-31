@@ -171,6 +171,7 @@ public static class AppServicesExtension
         services.AddSingleton<IAutomationCodeRunService, AutomationCodeRunService>();
         services.AddScoped<ILLMProviderService, LLMProviderService>();
         services.AddScoped<IManageTenantService, ManageTenantService>();
+        services.AddScoped<ITenantPurgeService, TenantPurgeService>();
         services.AddScoped<ISpaceSummaryService, SpaceSummaryService>();
         services.AddScoped<IQueueWorkItemService, QueueWorkItemService>();
         services.AddScoped<IAgentBuilderStore, AgentBuilderStore>();

@@ -3,239 +3,54 @@ namespace WorkspaceAPIs.Services;
 public class ManageTenantService : IManageTenantService
 {
     private readonly ILogger<ManageTenantService> _logger;
-    private readonly IUnitOfWork _unitOfWork;
     private readonly ICurrentTenantService _currentTenantService;
     private readonly WorkspaceInternalDbContext _workspaceInternalDbContext;
+    private readonly ITenantPurgeService _tenantPurgeService;
     private readonly Guid _userId;
     private readonly Guid _userTenantId;
 
     public ManageTenantService(
         ILogger<ManageTenantService> logger,
-        IUnitOfWork unitOfWork,
         IHttpContextAccessor httpContextAccessor,
         ICurrentTenantService currentTenantService,
-        WorkspaceInternalDbContext workspaceInternalDbContext)
+        WorkspaceInternalDbContext workspaceInternalDbContext,
+        ITenantPurgeService tenantPurgeService)
     {
         _logger = logger;
-        _unitOfWork = unitOfWork;
         _currentTenantService = currentTenantService;
-
-        // Set _userId
         _userId = Guid.Parse(httpContextAccessor.HttpContext?.User?.FindFirstValue("uid") ?? Guid.Empty.ToString());
         _userTenantId = Guid.Parse(httpContextAccessor.HttpContext?.User?.FindFirstValue("tntid") ?? Guid.Empty.ToString());
         _workspaceInternalDbContext = workspaceInternalDbContext;
+        _tenantPurgeService = tenantPurgeService;
     }
 
     // Deletes a tenant and all associated data from the database.
     public async Task<ServiceResponse<bool>> DeleteTenantAsync()
     {
-        // Initialize ServiceResponse with failed response
-        var serviceResponse = new ServiceResponse<bool>
-        {
-            Data = false,
-            Message = "Failed to delete tenant records. Please try again later."
-        };
+        var serviceResponse = ServiceResponse<bool>.Create("Failed to delete tenant records. Please try again later.", 500);
 
         try
         {
             // Check if the user's (requester) tenant ID is the same as the tenant ID to delete If the user tries to delete their own tenant, we prevent it.
             if (_currentTenantService.CurrentTenantId == _userTenantId)
             {
-                _logger.LogWarning($"Attempt to delete user's own tenant. TenantId: {_userTenantId}. Operation is not allowed.");
-                serviceResponse.Message = "You cannot delete your own tenant.";
-                return serviceResponse;
+                _logger.LogWarning("Attempt to delete user's own tenant. TenantId: {TenantId}. Operation is not allowed.", _userTenantId);
+                return serviceResponse.Update("You cannot delete your own tenant.", 409);
             }
 
             // Fetch tenant ID from current tenant service (set via passing tenantId in the header), which should be used for deletion
             var tenantIdToBeDeleted = _currentTenantService.CurrentTenantId;
+            var purgeResponse = await _tenantPurgeService.PurgeTenantAsync(tenantIdToBeDeleted, _userId);
+            if (!purgeResponse.Data)
+                return serviceResponse.Update(purgeResponse.Message, purgeResponse.StatusCode);
 
-            // Delete VectorStore
-            if (!await DeleteEntitiesAsync(_unitOfWork.VectorStoreRepo, w => w.TenantId == tenantIdToBeDeleted, nameof(VectorStore), tenantIdToBeDeleted))
-                return serviceResponse;
-
-            // Delete ConfigStore
-            if (!await DeleteEntitiesAsync(_unitOfWork.ConfigStoreRepo, w => w.TenantId == tenantIdToBeDeleted, nameof(ConfigStore), tenantIdToBeDeleted))
-                return serviceResponse;
-
-            // Delete EncryptedKeyValue - DeleteBehavior.Cascade set with VaultCredential
-
-            // Delete VaultCredential
-            if (!await DeleteEntitiesAsync(_unitOfWork.VaultCredentialRepo, a => a.TenantId == tenantIdToBeDeleted, nameof(VaultCredential), tenantIdToBeDeleted, ignoreQueryFilters: true))
-                return serviceResponse;
-
-            // Delete Job
-            if (!await DeleteEntitiesAsync(_unitOfWork.JobRepo, j => j.TenantId == tenantIdToBeDeleted, nameof(Job), tenantIdToBeDeleted))
-                return serviceResponse;
-
-            // Delete Trigger - DeleteBehavior.Cascade set with TriggerFlowVersion
-            if (!await DeleteEntitiesAsync(_unitOfWork.TriggerRepo, t => t.TenantId == tenantIdToBeDeleted, nameof(Trigger), tenantIdToBeDeleted))
-                return serviceResponse;
-
-            // Delete WorkItemEvent - DeleteBehavior.Cascade set with QueueTransaction
-            // Delete QueueTransaction - DeleteBehavior.Cascade set with Queue
-            // Delete QueueUser - DeleteBehavior.Cascade set with Queue
-
-            if (!await DeleteEntitiesAsync(_unitOfWork.ResourceFlowAccessRepo, r => r.TenantId == tenantIdToBeDeleted, nameof(ResourceFlowAccess), tenantIdToBeDeleted))
-                return serviceResponse;
-
-            // Delete ResourceUserAccess
-            if (!await DeleteEntitiesAsync(_unitOfWork.ResourceUserAccessRepo, r => r.TenantId == tenantIdToBeDeleted, nameof(ResourceUserAccess), tenantIdToBeDeleted))
-                return serviceResponse;
-
-            // Delete Queue
-            if (!await DeleteEntitiesAsync(_unitOfWork.QueueRepo, q => q.TenantId == tenantIdToBeDeleted, nameof(Queue), tenantIdToBeDeleted))
-                return serviceResponse;
-
-            // Delete Machine_FlowVersion - DeleteBehavior.Cascade set with Machine
-
-            // Delete Machine
-            if (!await DeleteEntitiesAsync(_unitOfWork.MachineRepo, m => m.TenantId == tenantIdToBeDeleted, nameof(Machine), tenantIdToBeDeleted))
-                return serviceResponse;
-
-            // Delete FlowVersion
-            if (!await DeleteEntitiesAsync(_unitOfWork.FlowVersionRepo, f => f.TenantId == tenantIdToBeDeleted, nameof(FlowVersion), tenantIdToBeDeleted))
-                return serviceResponse;
-
-            // Delete FlowVersion - DeleteBehavior.Cascade set with Flow
-            // Delete FlowUser - DeleteBehavior.Cascade set with Flow
-
-            // Delete Flow
-            if (!await DeleteEntitiesAsync(_unitOfWork.FlowRepo, f => f.TenantId == tenantIdToBeDeleted, nameof(Flow), tenantIdToBeDeleted))
-                return serviceResponse;
-
-            // Delete TicketComment/TicketAttachment/TicketHistory - DeleteBehavior.Cascade set with Ticket
-
-            // Delete Ticket
-            if (!await DeleteEntitiesAsync(_unitOfWork.TicketRepo, t => t.TenantId == tenantIdToBeDeleted, nameof(Ticket), tenantIdToBeDeleted))
-                return serviceResponse;
-
-            // Delete NotificationUser - DeleteBehavior.Cascade set with Notification
-
-            // Delete Notification
-            if (!await DeleteEntitiesAsync(_unitOfWork.NotificationRepo, n => n.TenantId == tenantIdToBeDeleted, nameof(Notification), tenantIdToBeDeleted))
-                return serviceResponse;
-
-            // Delete TemplateResource - DeleteBehavior.Cascade set with ProjectTemplate
-
-            // Delete ProjectTemplate
-            if (!await DeleteEntitiesAsync(_unitOfWork.ProjectTemplateRepo, p => p.TenantId == tenantIdToBeDeleted, nameof(ProjectTemplate), tenantIdToBeDeleted))
-                return serviceResponse;
-
-            // Delete OnPremModel
-            if (!await DeleteEntitiesAsync(_unitOfWork.OnPremModelRepo, o => o.TenantId == tenantIdToBeDeleted, nameof(OnPremModel), tenantIdToBeDeleted))
-                return serviceResponse;
-
-            // Delete TenantModelProvider
-            if (!await DeleteEntitiesAsync(_unitOfWork.TenantModelProviderRepo, t => t.TenantId == tenantIdToBeDeleted, nameof(TenantModelProvider), tenantIdToBeDeleted))
-                return serviceResponse;
-
-            // Delete TenantPlatformTool
-            if (!await DeleteEntitiesAsync(_unitOfWork.TenantPlatformToolRepo, t => t.TenantId == tenantIdToBeDeleted, nameof(TenantPlatformTool), tenantIdToBeDeleted))
-                return serviceResponse;
-
-            // Delete TenantSkill
-            if (!await DeleteEntitiesAsync(_unitOfWork.TenantSkillRepo, t => t.TenantId == tenantIdToBeDeleted, nameof(TenantSkill), tenantIdToBeDeleted))
-                return serviceResponse;
-
-            // Delete CodeAuditEntry
-            if (!await DeleteEntitiesAsync(_unitOfWork.CodeAuditEntryRepo, e => e.TenantId == tenantIdToBeDeleted, nameof(CodeAuditEntry), tenantIdToBeDeleted, ignoreQueryFilters: true))
-                return serviceResponse;
-
-            // Delete CodeAuditSettings before WorkspaceUser because its user foreign keys restrict deletion.
-            if (!await DeleteEntitiesAsync(_unitOfWork.CodeAuditSettingsRepo, s => s.TenantId == tenantIdToBeDeleted, nameof(CodeAuditSettings), tenantIdToBeDeleted, ignoreQueryFilters: true))
-                return serviceResponse;
-
-            // IMPORTANT NOTE: Delete SkillFolder before WorkspaceUser because its user foreign keys restrict deletion.
-            if (!await DeleteEntitiesAsync(_unitOfWork.SkillFolderRepo, f => !f.IsGlobal && f.TenantId == tenantIdToBeDeleted, nameof(SkillFolder), tenantIdToBeDeleted, ignoreQueryFilters: true))
-                return serviceResponse;
-
-            // IMPORTANT NOTE: Platform folders survive tenant deletion, so their user keys must move to the caller before WorkspaceUser rows go.
-            if (!await ReassignGlobalSkillFoldersAsync(tenantIdToBeDeleted))
-                return serviceResponse;
-
-            // Delete WorkspaceUser
-            if (!await DeleteEntitiesAsync(_unitOfWork.WorkspaceUserRepo, w => w.TenantId == tenantIdToBeDeleted, nameof(WorkspaceUser), tenantIdToBeDeleted))
-                return serviceResponse;
-
-            // If deletion is successful
-            serviceResponse.Data = true;
-            serviceResponse.StatusCode = 200;
-            serviceResponse.Message = "Tenant and associated data have been deleted successfully.";
+            return serviceResponse.Update("Tenant and associated data have been deleted successfully.", 200, true);
         }
         catch (Exception ex)
         {
-            // Log error and return failure
             _logger.LogError(ex, "Error occurred while attempting to delete tenant with ID {TenantId}", _currentTenantService.CurrentTenantId);
+            return serviceResponse;
         }
-
-        // Return service response
-        return serviceResponse;
-    }
-
-    // Helper: Moves platform folder user references off the departing tenant's users.
-    private async Task<bool> ReassignGlobalSkillFoldersAsync(Guid tenantIdToBeDeleted)
-    {
-        var tenantUserIds = await _unitOfWork.WorkspaceUserRepo
-            .GetByConditionAsync(w => w.TenantId == tenantIdToBeDeleted)
-            .Select(w => w.Id)
-            .ToListAsync();
-        if (tenantUserIds.Count == 0)
-            return true;
-
-        var globalFolders = await _unitOfWork.SkillFolderRepo
-            .GetByConditionAsync(f =>
-                f.IsGlobal &&
-                (tenantUserIds.Contains(f.CreatedByUserId) || tenantUserIds.Contains(f.LastModifiedByUserId)))
-            .IgnoreQueryFilters()
-            .ToListAsync();
-        if (globalFolders.Count == 0)
-            return true;
-
-        foreach (var folder in globalFolders)
-        {
-            if (tenantUserIds.Contains(folder.CreatedByUserId))
-                folder.CreatedByUserId = _userId;
-            if (tenantUserIds.Contains(folder.LastModifiedByUserId))
-                folder.LastModifiedByUserId = _userId;
-        }
-
-        _unitOfWork.SkillFolderRepo.Update(globalFolders);
-        if (!await _unitOfWork.SaveAsync())
-        {
-            _logger.LogError($"Context SaveChanges failed while reassigning global {nameof(SkillFolder)} records from tenant {tenantIdToBeDeleted}.");
-            return false;
-        }
-
-        return true;
-    }
-
-    // Helper: To delete entities with a common pattern
-    private async Task<bool> DeleteEntitiesAsync<TEntity>(
-        IRepositoryBase<TEntity, WorkspaceDbContext> repository,
-        Expression<Func<TEntity, bool>> condition,
-        string entityName,
-        Guid tenantId,
-        bool ignoreQueryFilters = false) where TEntity : class
-    {
-        // Get entities based on the provided condition
-        var query = repository.GetByConditionAsync(condition);
-        var entities = await (ignoreQueryFilters ? query.IgnoreQueryFilters() : query).ToListAsync();
-
-        // Nothing to delete
-        if (!entities.Any())
-            return true;
-
-        // Delete entities
-        repository.Delete(entities);
-
-        // Save changes and check for success
-        if (!await _unitOfWork.SaveAsync())
-        {
-            _logger.LogError($"Context SaveChanges failed while deleting {entityName} records.");
-            return false;
-        }
-
-        return true;
     }
 
     // Retrieves aggregated job metrics (execution time + published agents count) grouped by TenantId
