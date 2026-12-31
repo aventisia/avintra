@@ -121,6 +121,7 @@ public class ExecuteFlowStep1Service : IExecuteFlowStep1Service
                 flowVersion.IsPublished ? ConfigureEnvironmentType.Prod : ConfigureEnvironmentType.Dev,
                 flowVersion.Flow?.SpaceId,
                 flowVersion.FlowId,
+                flowVersion.Id,
                 flowVersion.ReactFlowObject);
             if (resourceAccess.Data != true)
             {
@@ -146,6 +147,7 @@ public class ExecuteFlowStep1Service : IExecuteFlowStep1Service
                 InputArgumentsJson = requestDto.InputArgumentsJson?.ToJsonString(),
                 OutputDataJson = null,
                 NodeExecutionLogs = new List<JobNodeExecutionLog>(),
+                RefId = triggerType == TriggerTypesEnum.Manual && _userId != Guid.Empty ? _userId : null,
             };
 
             var jobSaved = false;

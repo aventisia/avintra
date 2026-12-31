@@ -1,3 +1,4 @@
+using ExecutorLibrary.Helpers;
 using ExecutorLibrary.Models;
 
 namespace WorkspaceAPIs.Helpers;
@@ -262,6 +263,196 @@ public static class ResourceFlowAccessHelpers
         };
 
         return Guid.TryParse(value?.Trim(), out flowVersionId);
+    }
+
+    /// <summary>
+    /// Collects callable sub-flow version ids from enabled call-agent and block nodes.
+    /// </summary>
+    public static List<Guid> CollectExecutableSubFlowVersionIds(ReactFlowDataModel? flow)
+    {
+        var versionIds = new HashSet<Guid>();
+        if (flow?.Nodes is null)
+        {
+            return [];
+        }
+
+        foreach (var node in flow.Nodes)
+        {
+            if (node?.Data?.IsDisabled == true)
+            {
+                continue;
+            }
+
+            var reference = string.Equals(node.Type, "callAgentNode", StringComparison.OrdinalIgnoreCase)
+                ? node.Data?.SelectedAgent ?? node.Data?.SelectedBlock
+                : string.Equals(node.Type, "blockNode", StringComparison.OrdinalIgnoreCase)
+                    ? node.Data?.SelectedBlock ?? node.Data?.SelectedAgent
+                    : null;
+
+            if (TryExtractFlowVersionId(reference, out var flowVersionId) && flowVersionId != Guid.Empty)
+            {
+                versionIds.Add(flowVersionId);
+            }
+        }
+
+        return versionIds.ToList();
+    }
+
+    /// <summary>
+    /// Returns the user ids that may have chosen references in a flow or flow version.
+    /// </summary>
+    public static HashSet<Guid> GetFlowAuthorizingUserIds(FlowVersion? version)
+    {
+        var userIds = new HashSet<Guid>();
+        if (version is null)
+        {
+            return userIds;
+        }
+
+        AddIfNotEmpty(userIds, version.CreatedByUserId);
+        AddIfNotEmpty(userIds, version.LastModifiedByUserId);
+        if (version.Flow is not null)
+        {
+            AddIfNotEmpty(userIds, version.Flow.CreatedByUserId);
+            AddIfNotEmpty(userIds, version.Flow.LastModifiedByUserId);
+        }
+
+        return userIds;
+    }
+
+    /// <summary>
+    /// Resolves referenced flow versions that are neither archived nor inaccessible to any of the authorizing users.
+    /// </summary>
+    public static async Task<List<FlowVersion>> GetAccessibleSubFlowVersionsAsync(
+        IUnitOfWork unitOfWork,
+        Guid tenantId,
+        IEnumerable<Guid> authorizingUserIds,
+        IEnumerable<Guid> flowVersionIds)
+    {
+        var versionIdList = flowVersionIds.Where(id => id != Guid.Empty).Distinct().ToList();
+        if (versionIdList.Count == 0)
+        {
+            return [];
+        }
+
+        var versions = await unitOfWork.FlowVersionRepo
+            .GetByConditionAsync(w => versionIdList.Contains(w.Id) && w.TenantId == tenantId)
+            .IgnoreQueryFilters()
+            .Include(w => w.Flow)
+            .AsNoTracking()
+            .ToListAsync();
+
+        var candidates = versions
+            .Where(w => !w.IsArchived && w.Flow is not null && w.Flow.TenantId == tenantId)
+            .ToList();
+        if (candidates.Count == 0)
+        {
+            return [];
+        }
+
+        var userIds = authorizingUserIds.Where(id => id != Guid.Empty).Distinct().ToList();
+        var versionIds = candidates.Select(w => w.Id).ToList();
+        var flowIds = candidates.Select(w => w.FlowId).Distinct().ToList();
+        var shares = await unitOfWork.ResourceUserAccessRepo
+            .GetByConditionAsync(w =>
+                userIds.Contains(w.UserId) &&
+                (w.TenantId == tenantId || w.TenantId == Guid.Empty) &&
+                ((w.ResourceType == ResourceTypeEnum.FlowVersion && versionIds.Contains(w.ResourceId)) ||
+                 (w.ResourceType == ResourceTypeEnum.Flow && flowIds.Contains(w.ResourceId))))
+            .IgnoreQueryFilters()
+            .AsNoTracking()
+            .Select(w => new { w.UserId, w.ResourceId, w.ResourceType, w.AccessLevel })
+            .ToListAsync();
+
+        var allowedLevels = new[]
+        {
+            ResourceAccessTypeEnum.Owner,
+            ResourceAccessTypeEnum.Edit,
+            ResourceAccessTypeEnum.View
+        };
+
+        return candidates
+            .Where(version =>
+            {
+                var parentFlow = version.Flow!;
+                if (version.IsPublished)
+                {
+                    if (version.IsTenantWideAccess || userIds.Contains(version.CreatedByUserId))
+                    {
+                        return true;
+                    }
+
+                    return shares.Any(share =>
+                        share.ResourceType == ResourceTypeEnum.FlowVersion &&
+                        share.ResourceId == version.Id &&
+                        allowedLevels.Contains(share.AccessLevel));
+                }
+
+                if (parentFlow.IsTenantWideAccess || userIds.Contains(parentFlow.CreatedByUserId))
+                {
+                    return true;
+                }
+
+                return shares.Any(share =>
+                    share.ResourceType == ResourceTypeEnum.Flow &&
+                    share.ResourceId == parentFlow.Id &&
+                    allowedLevels.Contains(share.AccessLevel));
+            })
+            .OrderBy(w => w.CreatedOn)
+            .ThenBy(w => w.Id)
+            .ToList();
+    }
+
+    /// <summary>
+    /// Walks enabled sub-flow references from a root version, keeping only accessible versions and guarding cycles.
+    /// </summary>
+    public static async Task<List<FlowVersion>> CollectAccessibleSubFlowVersionsAsync(
+        IUnitOfWork unitOfWork,
+        Guid tenantId,
+        FlowVersion rootVersion,
+        ReactFlowDataModel? rootGraph)
+    {
+        var result = new List<FlowVersion>();
+        var visitedVersionIds = new HashSet<Guid> { rootVersion.Id };
+        var authorizers = GetFlowAuthorizingUserIds(rootVersion);
+        var pendingGraphs = new Queue<(ReactFlowDataModel Graph, HashSet<Guid> Authorizers)>();
+        pendingGraphs.Enqueue((rootGraph ?? new ReactFlowDataModel(), authorizers));
+
+        while (pendingGraphs.Count > 0)
+        {
+            var (graph, currentAuthorizers) = pendingGraphs.Dequeue();
+            var candidateIds = CollectExecutableSubFlowVersionIds(graph)
+                .Where(id => !visitedVersionIds.Contains(id))
+                .ToList();
+            if (candidateIds.Count == 0)
+            {
+                continue;
+            }
+
+            var versions = await GetAccessibleSubFlowVersionsAsync(unitOfWork, tenantId, currentAuthorizers, candidateIds);
+            foreach (var version in versions)
+            {
+                if (!visitedVersionIds.Add(version.Id))
+                {
+                    continue;
+                }
+
+                result.Add(version);
+                var nextAuthorizers = new HashSet<Guid>(currentAuthorizers);
+                nextAuthorizers.UnionWith(GetFlowAuthorizingUserIds(version));
+                pendingGraphs.Enqueue((ReactFlowHelper.Parse(version.ReactFlowObject) ?? new ReactFlowDataModel(), nextAuthorizers));
+            }
+        }
+
+        return result;
+    }
+
+    private static void AddIfNotEmpty(HashSet<Guid> ids, Guid id)
+    {
+        if (id != Guid.Empty)
+        {
+            ids.Add(id);
+        }
     }
 
     /// <summary>

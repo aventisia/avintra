@@ -1,0 +1,34 @@
+meta {
+  name: View share cannot comment on an Agent queue item
+  type: http
+  seq: 57
+}
+
+post {
+  url: {{WORKSPACE_API_BASE_URL}}/queue/transaction-events
+  body: json
+  auth: bearer
+}
+
+auth:bearer {
+  token: {{QA_RECIPIENT_TOKEN}}
+}
+
+body:json {
+  {
+    "queueTransactionId": "{{QA_AGENT_ITEM_ID}}",
+    "eventType": "CommentAdded",
+    "data": "denied agent comment"
+  }
+}
+
+script:post-response {
+  const body = res.getBody();
+  test("View share cannot comment on an Agent queue item returns 403", function() {
+    expect(res.getStatus()).to.equal(403);
+  });
+}
+
+docs {
+  > AC7: comments require processing access.
+}

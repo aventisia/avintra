@@ -1,0 +1,34 @@
+meta {
+  name: Unshared recipient cannot add an event
+  type: http
+  seq: 28
+}
+
+post {
+  url: {{WORKSPACE_API_BASE_URL}}/queue/transaction-events
+  body: json
+  auth: bearer
+}
+
+auth:bearer {
+  token: {{QA_RECIPIENT_TOKEN}}
+}
+
+body:json {
+  {
+    "queueTransactionId": "{{QA_USER_ITEM_ID}}",
+    "eventType": "CommentAdded",
+    "data": "denied comment"
+  }
+}
+
+script:post-response {
+  const body = res.getBody();
+  test("Unshared recipient cannot add an event returns 403", function() {
+    expect(res.getStatus()).to.equal(403);
+  });
+}
+
+docs {
+  > AC4: adding a comment or status event requires processing access.
+}

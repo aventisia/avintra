@@ -1,0 +1,34 @@
+meta {
+  name: Owner adds an event to the User queue item
+  type: http
+  seq: 13
+}
+
+post {
+  url: {{WORKSPACE_API_BASE_URL}}/queue/transaction-events
+  body: json
+  auth: bearer
+}
+
+auth:bearer {
+  token: {{QA_OWNER_TOKEN}}
+}
+
+body:json {
+  {
+    "queueTransactionId": "{{QA_USER_ITEM_ID}}",
+    "eventType": "CommentAdded",
+    "data": "owner fixture comment"
+  }
+}
+
+script:post-response {
+  const body = res.getBody();
+  test("owner event creation succeeds", function() {
+    expect(res.getStatus()).to.equal(200);
+    expect(body?.data?.id).to.be.a("string");
+  });
+  if (res.getStatus() === 200 && body?.data?.id) {
+    bru.setGlobalEnvVar("QA_EVENT_ID", body.data.id);
+  }
+}

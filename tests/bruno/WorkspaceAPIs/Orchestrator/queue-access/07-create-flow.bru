@@ -1,0 +1,34 @@
+meta {
+  name: Create an agent flow for the picker
+  type: http
+  seq: 7
+}
+
+post {
+  url: {{WORKSPACE_API_BASE_URL}}/flow
+  body: json
+  auth: bearer
+}
+
+auth:bearer {
+  token: {{QA_OWNER_TOKEN}}
+}
+
+body:json {
+  {
+    "type": "Agent",
+    "name": "{{QA_RUN}}-flow",
+    "description": "queue access picker fixture"
+  }
+}
+
+script:post-response {
+  const body = res.getBody();
+  test("the fixture flow is created", function() {
+    expect(res.getStatus()).to.equal(200);
+    expect(body?.data?.id).to.be.a("string");
+  });
+  if (res.getStatus() === 200 && body?.data?.id) {
+    bru.setGlobalEnvVar("QA_FLOW_ID", body.data.id);
+  }
+}

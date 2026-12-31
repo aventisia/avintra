@@ -4,15 +4,19 @@ public class QueueTransactionEventService : IQueueTransactionEventService
 {
     private readonly ILogger<QueueTransactionEventService> _logger;
     private readonly IUnitOfWork _unitOfWork;
+    private readonly IHttpContextAccessor _httpContextAccessor;
+    private readonly ICurrentTenantService _currentTenantService;
+    private readonly EnvironmentConfig _environmentConfig;
     private readonly Guid _userId;
     private readonly string _displayName;
 
     public QueueTransactionEventService(
         ILogger<QueueTransactionEventService> logger,
         IUnitOfWork unitOfWork,
-        IHttpContextAccessor httpContextAccessor)
+        IHttpContextAccessor httpContextAccessor,
+        ICurrentTenantService currentTenantService,
+        EnvironmentConfig environmentConfig)
     {
-        // Retrieve the current user's identifier from the HTTP context.
         _userId = Guid.Parse(
             httpContextAccessor.HttpContext?.User?.FindFirstValue("uid") ??
             Guid.Empty.ToString());
@@ -20,7 +24,28 @@ public class QueueTransactionEventService : IQueueTransactionEventService
 
         _logger = logger;
         _unitOfWork = unitOfWork;
+        _httpContextAccessor = httpContextAccessor;
+        _currentTenantService = currentTenantService;
+        _environmentConfig = environmentConfig;
     }
+
+    private Task<QueueRunClaim?> GetRunClaimAsync()
+        => QueueAccessHelpers.GetRunClaimAsync(
+            _httpContextAccessor.HttpContext,
+            _environmentConfig,
+            _unitOfWork,
+            _currentTenantService.CurrentTenantId);
+
+    private Task<QueueAccessInfo> GetAccessAsync(Queue queue, QueueRunClaim? runClaim)
+        => QueueAccessHelpers.GetAccessAsync(
+            queue,
+            _userId,
+            _unitOfWork,
+            runClaim,
+            _currentTenantService.CurrentSpaceId);
+
+    private static bool IsQueueInRequestEnvironment(Queue? queue, Guid tenantId, ConfigureEnvironmentType envType)
+        => queue != null && queue.TenantId == tenantId && queue.EnvType == envType;
 
     // Returns the user's display name (First Name + Last Name) from the "name" claim,
     // falling back to the username/email if the claim is missing.
@@ -47,9 +72,34 @@ public class QueueTransactionEventService : IQueueTransactionEventService
 
         try
         {
+            var tenantId = _currentTenantService.CurrentTenantId;
+            var queueTransaction = await _unitOfWork.QueueTransactionRepo
+                .GetByConditionAsync(w => w.TenantId == tenantId && w.Id == queueTransactionId)
+                .IgnoreQueryFilters()
+                .Include(i => i.Queue)
+                .AsNoTracking()
+                .SingleOrDefaultAsync();
+
+            if (queueTransaction == null ||
+                !IsQueueInRequestEnvironment(queueTransaction.Queue, tenantId, _currentTenantService.CurrentEnvType))
+            {
+                serviceResponse.StatusCode = 404;
+                serviceResponse.Message = "Queue transaction not found.";
+                return serviceResponse;
+            }
+
+            var access = await GetAccessAsync(queueTransaction.Queue!, await GetRunClaimAsync());
+            if (!access.CanRead)
+            {
+                serviceResponse.StatusCode = 403;
+                serviceResponse.Message = "You do not have access to this queue.";
+                return serviceResponse;
+            }
+
             // Retrieve all events associated with the specified queue transaction.
             var queueTransactionEvents = await _unitOfWork.QueueTransactionEventRepo
-                .GetByConditionAsync(w => w.QueueTransactionId == queueTransactionId)
+                .GetByConditionAsync(w => w.TenantId == tenantId && w.QueueTransactionId == queueTransactionId)
+                .IgnoreQueryFilters()
                 .Include(i => i.CreatedByUser)
                 .Include(i => i.LastModifiedByUser)
                 .OrderBy(o => o.CreatedOn)
@@ -85,18 +135,32 @@ public class QueueTransactionEventService : IQueueTransactionEventService
 
         try
         {
+            var tenantId = _currentTenantService.CurrentTenantId;
             // Retrieve the queue transaction event with its related data.
             var queueTransactionEvent = await _unitOfWork.QueueTransactionEventRepo
-                .GetByConditionAsync(w => w.Id == queueTransactionEventId)
+                .GetByConditionAsync(w => w.TenantId == tenantId && w.Id == queueTransactionEventId)
+                .IgnoreQueryFilters()
                 .Include(i => i.CreatedByUser)
                 .Include(i => i.LastModifiedByUser)
+                .Include(i => i.QueueTransaction!)
+                    .ThenInclude(t => t.Queue)
                 .AsNoTracking()
                 .SingleOrDefaultAsync();
 
             // Ensure the queue transaction event exists.
-            if (queueTransactionEvent == null)
+            if (queueTransactionEvent?.QueueTransaction?.Queue == null ||
+                !IsQueueInRequestEnvironment(queueTransactionEvent.QueueTransaction.Queue, tenantId, _currentTenantService.CurrentEnvType))
             {
+                serviceResponse.StatusCode = 404;
                 serviceResponse.Message = "Queue transaction event not found.";
+                return serviceResponse;
+            }
+
+            var access = await GetAccessAsync(queueTransactionEvent.QueueTransaction.Queue, await GetRunClaimAsync());
+            if (!access.CanRead)
+            {
+                serviceResponse.StatusCode = 403;
+                serviceResponse.Message = "You do not have access to this queue.";
                 return serviceResponse;
             }
 
@@ -120,7 +184,6 @@ public class QueueTransactionEventService : IQueueTransactionEventService
     public async Task<ServiceResponse<QueueTransactionEventDto>> CreateQueueTransactionEventAsync(
         QueueTransactionEventDto queueTransactionEventDto)
     {
-        // Initialize the service response with a default failure message.
         var serviceResponse = new ServiceResponse<QueueTransactionEventDto>
         {
             Data = null,
@@ -129,28 +192,99 @@ public class QueueTransactionEventService : IQueueTransactionEventService
 
         try
         {
-            // Ensure the associated queue transaction exists.
+            var tenantId = _currentTenantService.CurrentTenantId;
             var queueTransaction = await _unitOfWork.QueueTransactionRepo
-                .GetByConditionAsync(w => w.Id == queueTransactionEventDto.QueueTransactionId)
+                .GetByConditionAsync(w => w.TenantId == tenantId && w.Id == queueTransactionEventDto.QueueTransactionId)
+                .IgnoreQueryFilters()
+                .Include(i => i.Queue)
                 .SingleOrDefaultAsync();
 
-            if (queueTransaction == null)
+            if (queueTransaction?.Queue == null ||
+                !IsQueueInRequestEnvironment(queueTransaction.Queue, tenantId, _currentTenantService.CurrentEnvType))
             {
-                _logger.LogWarning(
-                    "Queue transaction with ID {QueueTransactionId} was not found.",
-                    queueTransactionEventDto.QueueTransactionId);
-
+                serviceResponse.StatusCode = 404;
                 serviceResponse.Message = "Queue transaction not found.";
                 return serviceResponse;
             }
 
+            var access = await GetAccessAsync(queueTransaction.Queue, await GetRunClaimAsync());
+            if (!access.CanProcess)
+            {
+                serviceResponse.StatusCode = 403;
+                serviceResponse.Message = "You do not have access to process this queue.";
+                return serviceResponse;
+            }
+
+            return await CreateQueueTransactionEventCoreAsync(queueTransactionEventDto, queueTransaction);
+        }
+        catch (Exception ex)
+        {
+            _logger.LogError(
+                ex,
+                "An error occurred while creating a queue transaction event for QueueTransactionId {QueueTransactionId}.",
+                queueTransactionEventDto.QueueTransactionId);
+        }
+
+        return serviceResponse;
+    }
+
+    // Creates a new queue transaction event after the caller has authorized the work item action.
+    public async Task<ServiceResponse<QueueTransactionEventDto>> CreateInternalQueueTransactionEventAsync(
+        QueueTransactionEventDto queueTransactionEventDto)
+    {
+        var serviceResponse = new ServiceResponse<QueueTransactionEventDto>
+        {
+            Data = null,
+            Message = "Failed to create the queue transaction event. Please try again later."
+        };
+
+        try
+        {
+            var tenantId = _currentTenantService.CurrentTenantId;
+            var queueTransaction = await _unitOfWork.QueueTransactionRepo
+                .GetByConditionAsync(w => w.TenantId == tenantId && w.Id == queueTransactionEventDto.QueueTransactionId)
+                .IgnoreQueryFilters()
+                .Include(i => i.Queue)
+                .SingleOrDefaultAsync();
+
+            if (queueTransaction?.Queue == null ||
+                !IsQueueInRequestEnvironment(queueTransaction.Queue, tenantId, _currentTenantService.CurrentEnvType))
+            {
+                serviceResponse.StatusCode = 404;
+                serviceResponse.Message = "Queue transaction not found.";
+                return serviceResponse;
+            }
+
+            return await CreateQueueTransactionEventCoreAsync(queueTransactionEventDto, queueTransaction);
+        }
+        catch (Exception ex)
+        {
+            _logger.LogError(
+                ex,
+                "An error occurred while creating a queue transaction event for QueueTransactionId {QueueTransactionId}.",
+                queueTransactionEventDto.QueueTransactionId);
+        }
+
+        return serviceResponse;
+    }
+
+    private async Task<ServiceResponse<QueueTransactionEventDto>> CreateQueueTransactionEventCoreAsync(
+        QueueTransactionEventDto queueTransactionEventDto,
+        QueueTransaction queueTransaction)
+    {
+        var serviceResponse = new ServiceResponse<QueueTransactionEventDto>
+        {
+            Data = null,
+            Message = "Failed to create the queue transaction event. Please try again later."
+        };
+
+        try
+        {
             // Trim dto' string props
             queueTransactionEventDto = TrimDtoStringPropsUtil.TrimDtoStringProps(queueTransactionEventDto);
 
             // Map the DTO to the entity.
             var queueTransactionEvent = queueTransactionEventDto.Adapt<QueueTransactionEvent>();
-
-            // TODO: Replace string with a strongly typed object or JSON document (e.g., JsonDocument/JsonNode) the event payload schema is finalized.
 
             // Populate audit fields.
             queueTransactionEvent.CreatedByUserId = _userId;
@@ -237,20 +371,60 @@ public class QueueTransactionEventService : IQueueTransactionEventService
 
         try
         {
+            var tenantId = _currentTenantService.CurrentTenantId;
             // Retrieve the queue transaction event.
             var queueTransactionEvent = await _unitOfWork.QueueTransactionEventRepo
-                .GetByConditionAsync(w => w.Id == queueTransactionEventDto.Id)
+                .GetByConditionAsync(w => w.TenantId == tenantId && w.Id == queueTransactionEventDto.Id)
+                .IgnoreQueryFilters()
+                .Include(i => i.QueueTransaction!)
+                    .ThenInclude(t => t.Queue)
                 .SingleOrDefaultAsync();
 
             // Ensure the queue transaction event exists.
-            if (queueTransactionEvent == null)
+            if (queueTransactionEvent?.QueueTransaction?.Queue == null ||
+                !IsQueueInRequestEnvironment(queueTransactionEvent.QueueTransaction.Queue, tenantId, _currentTenantService.CurrentEnvType))
             {
                 _logger.LogWarning(
                     "Queue transaction event with ID {QueueTransactionEventId} was not found.",
                     queueTransactionEventDto.Id);
 
+                serviceResponse.StatusCode = 404;
                 serviceResponse.Message = "Queue transaction event not found.";
                 return serviceResponse;
+            }
+
+            var runClaim = await GetRunClaimAsync();
+            var access = await GetAccessAsync(queueTransactionEvent.QueueTransaction.Queue, runClaim);
+            if (!access.CanEdit)
+            {
+                serviceResponse.StatusCode = 403;
+                serviceResponse.Message = "You do not have access to update events for this queue.";
+                return serviceResponse;
+            }
+
+            if (queueTransactionEvent.QueueTransactionId != queueTransactionEventDto.QueueTransactionId)
+            {
+                var targetTransaction = await _unitOfWork.QueueTransactionRepo
+                    .GetByConditionAsync(w => w.TenantId == tenantId && w.Id == queueTransactionEventDto.QueueTransactionId)
+                    .IgnoreQueryFilters()
+                    .Include(i => i.Queue)
+                    .SingleOrDefaultAsync();
+
+                if (targetTransaction?.Queue == null ||
+                    !IsQueueInRequestEnvironment(targetTransaction.Queue, tenantId, _currentTenantService.CurrentEnvType))
+                {
+                    serviceResponse.StatusCode = 404;
+                    serviceResponse.Message = "Queue transaction not found.";
+                    return serviceResponse;
+                }
+
+                var targetAccess = await GetAccessAsync(targetTransaction.Queue, runClaim);
+                if (!targetAccess.CanEdit)
+                {
+                    serviceResponse.StatusCode = 403;
+                    serviceResponse.Message = "You do not have access to update events for this queue.";
+                    return serviceResponse;
+                }
             }
 
             // Trim dto' string props
@@ -317,19 +491,33 @@ public class QueueTransactionEventService : IQueueTransactionEventService
 
         try
         {
+            var tenantId = _currentTenantService.CurrentTenantId;
             // Retrieve the queue transaction event to be deleted.
             var queueTransactionEvent = await _unitOfWork.QueueTransactionEventRepo
-                .GetByConditionAsync(w => w.Id == queueTransactionEventId)
+                .GetByConditionAsync(w => w.TenantId == tenantId && w.Id == queueTransactionEventId)
+                .IgnoreQueryFilters()
+                .Include(i => i.QueueTransaction!)
+                    .ThenInclude(t => t.Queue)
                 .SingleOrDefaultAsync();
 
             // Ensure the queue transaction event exists.
-            if (queueTransactionEvent == null)
+            if (queueTransactionEvent?.QueueTransaction?.Queue == null ||
+                !IsQueueInRequestEnvironment(queueTransactionEvent.QueueTransaction.Queue, tenantId, _currentTenantService.CurrentEnvType))
             {
                 _logger.LogWarning(
                     "Queue transaction event with ID {QueueTransactionEventId} was not found for deletion.",
                     queueTransactionEventId);
 
+                serviceResponse.StatusCode = 404;
                 serviceResponse.Message = "Queue transaction event not found.";
+                return serviceResponse;
+            }
+
+            var access = await GetAccessAsync(queueTransactionEvent.QueueTransaction.Queue, await GetRunClaimAsync());
+            if (!access.CanEdit)
+            {
+                serviceResponse.StatusCode = 403;
+                serviceResponse.Message = "You do not have access to delete events for this queue.";
                 return serviceResponse;
             }
 
@@ -374,16 +562,41 @@ public class QueueTransactionEventService : IQueueTransactionEventService
 
         try
         {
+            var tenantId = _currentTenantService.CurrentTenantId;
             // Retrieve the queue transaction events that match the provided identifiers.
             var queueTransactionEvents = await _unitOfWork.QueueTransactionEventRepo
-                .GetByConditionAsync(w => queueTransactionEventIds.Contains(w.Id))
+                .GetByConditionAsync(w => w.TenantId == tenantId && queueTransactionEventIds.Contains(w.Id))
+                .IgnoreQueryFilters()
+                .Include(i => i.QueueTransaction!)
+                    .ThenInclude(t => t.Queue)
                 .ToListAsync();
 
             // Ensure there are queue transaction events to delete.
             if (!queueTransactionEvents.Any())
             {
+                serviceResponse.StatusCode = 404;
                 serviceResponse.Message = "No queue transaction events were found for the specified identifiers.";
                 return serviceResponse;
+            }
+
+            var runClaim = await GetRunClaimAsync();
+            foreach (var queueTransactionEvent in queueTransactionEvents)
+            {
+                if (queueTransactionEvent.QueueTransaction?.Queue == null ||
+                    !IsQueueInRequestEnvironment(queueTransactionEvent.QueueTransaction.Queue, tenantId, _currentTenantService.CurrentEnvType))
+                {
+                    serviceResponse.StatusCode = 404;
+                    serviceResponse.Message = "Queue transaction event not found.";
+                    return serviceResponse;
+                }
+
+                var access = await GetAccessAsync(queueTransactionEvent.QueueTransaction.Queue, runClaim);
+                if (!access.CanEdit)
+                {
+                    serviceResponse.StatusCode = 403;
+                    serviceResponse.Message = "You do not have access to delete events for this queue.";
+                    return serviceResponse;
+                }
             }
 
             // Delete the queue transaction events.

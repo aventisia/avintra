@@ -1,0 +1,39 @@
+meta {
+  name: Login as queue fixture owner
+  type: http
+  seq: 0
+}
+
+post {
+  url: {{ACCOUNTS_API_BASE_URL}}/auth/login
+  body: json
+  auth: none
+}
+
+body:json {
+  {
+    "email": "{{MY_EMAIL}}",
+    "pwd": "{{MY_PWD}}"
+  }
+}
+
+script:post-response {
+  const body = res.getBody();
+  test("Login as queue fixture owner succeeds", function() {
+    expect(res.getStatus()).to.equal(200);
+    expect(body?.data?.accessToken).to.be.a("string");
+  });
+  if (res.getStatus() === 200 && body?.data?.accessToken) {
+    const token = body.data.accessToken;
+    bru.setGlobalEnvVar("QA_OWNER_TOKEN", token);
+    const part = token.split(".")[1].replace(/-/g, "+").replace(/_/g, "/");
+    const payload = JSON.parse(Buffer.from(part, "base64").toString("utf8"));
+    test("Login as queue fixture owner token carries user and tenant ids", function() {
+      expect(payload.uid).to.be.a("string");
+      expect(payload.tntid).to.be.a("string");
+    });
+    if (payload.uid) bru.setGlobalEnvVar("QA_OWNER_ID", payload.uid);
+    if (payload.tntid) bru.setGlobalEnvVar("QA_TENANT_ID", payload.tntid);
+    bru.setGlobalEnvVar("QA_RUN", "qa" + Date.now().toString(36) + Math.floor(Math.random() * 100000).toString(36));
+  }
+}

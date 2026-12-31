@@ -1,0 +1,36 @@
+meta {
+  name: Login as OM for API key fixtures
+  type: http
+  seq: 2
+}
+
+post {
+  url: {{ACCOUNTS_API_BASE_URL}}/auth/login
+  body: json
+  auth: none
+}
+
+body:json {
+  {
+    "email": "{{OM_EMAIL}}",
+    "pwd": "{{OM_PWD}}"
+  }
+}
+
+script:post-response {
+  const body = res.getBody();
+  test("OM login succeeds", function() {
+    expect(res.getStatus()).to.equal(200);
+    expect(body?.data?.accessToken).to.be.a("string");
+  });
+  if (res.getStatus() === 200 && body?.data?.accessToken) {
+    const token = body.data.accessToken;
+    bru.setGlobalEnvVar("QA_OM_TOKEN", token);
+    const part = token.split(".")[1].replace(/-/g, "+").replace(/_/g, "/");
+    const payload = JSON.parse(Buffer.from(part, "base64").toString("utf8"));
+    test("OM token carries tenant id", function() {
+      expect(payload.tntid).to.be.a("string");
+    });
+    if (payload.tntid) bru.setGlobalEnvVar("QA_OM_TENANT_ID", payload.tntid);
+  }
+}

@@ -1,0 +1,34 @@
+meta {
+  name: Insert a User queue work item for routing
+  type: http
+  seq: 11
+}
+
+post {
+  url: {{WORKSPACE_API_BASE_URL}}/queue/workitem
+  body: json
+  auth: bearer
+}
+
+auth:bearer {
+  token: {{QA_OWNER_TOKEN}}
+}
+
+body:json {
+  {
+    "queueId": "{{QA_USER_QUEUE_ID}}",
+    "queueName": "",
+    "workItemData": "{\"Name\": \"{{QA_RUN}}-route-item\"}"
+  }
+}
+
+script:post-response {
+  const body = res.getBody();
+  test("Insert a User queue work item for routing succeeds", function() {
+    expect(res.getStatus()).to.equal(200);
+    expect(body?.data?.id).to.be.a("string");
+  });
+  if (res.getStatus() === 200 && body?.data?.id) {
+    bru.setGlobalEnvVar("QA_ROUTE_ITEM_ID", body.data.id);
+  }
+}

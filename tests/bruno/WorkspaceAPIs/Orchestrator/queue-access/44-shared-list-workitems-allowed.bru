@@ -1,0 +1,30 @@
+meta {
+  name: View share allows listing queue work items
+  type: http
+  seq: 44
+}
+
+get {
+  url: {{WORKSPACE_API_BASE_URL}}/queue/workitem/{{QA_USER_QUEUE_ID}}/list
+  body: none
+  auth: bearer
+}
+
+auth:bearer {
+  token: {{QA_RECIPIENT_TOKEN}}
+}
+
+script:post-response {
+  const body = res.getBody();
+  test("View share allows listing queue work items returns 200", function() {
+    expect(res.getStatus()).to.equal(200);
+  });
+  test("the shared work item is listed", function() {
+    const items = Array.isArray(body?.data) ? body.data : [];
+    expect(items.some(item => item.id === bru.getGlobalEnvVar("QA_USER_ITEM_ID"))).to.equal(true);
+  });
+}
+
+docs {
+  > AC1: a shared user can read work items.
+}

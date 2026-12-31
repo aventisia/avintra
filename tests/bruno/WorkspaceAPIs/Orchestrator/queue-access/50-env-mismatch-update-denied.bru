@@ -1,0 +1,38 @@
+meta {
+  name: Dev queue item cannot be updated with a Prod header
+  type: http
+  seq: 50
+}
+
+put {
+  url: {{WORKSPACE_API_BASE_URL}}/queue/workitem
+  body: json
+  auth: bearer
+}
+
+auth:bearer {
+  token: {{QA_RECIPIENT_TOKEN}}
+}
+
+headers {
+  X-Env-Type: Prod
+}
+
+body:json {
+  {
+    "id": "{{QA_USER_ITEM_ID}}",
+    "queueId": "{{QA_USER_QUEUE_ID}}",
+    "status": "InProgress"
+  }
+}
+
+script:post-response {
+  const body = res.getBody();
+  test("Dev queue item cannot be updated with a Prod header returns 404", function() {
+    expect(res.getStatus()).to.equal(404);
+  });
+}
+
+docs {
+  > AC2: Dev updates cannot cross into Prod.
+}

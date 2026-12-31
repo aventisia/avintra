@@ -88,6 +88,15 @@ public static class SecurityServicesExtension
                     }
                     return Task.CompletedTask;
                 },
+                OnTokenValidated = context =>
+                {
+                    // IMPORTANT NOTE: queue run claims share the JWT signing key, so they must never authenticate as a sign-in token.
+                    if (context.Principal?.FindFirstValue("ctyp") == "queue-run")
+                    {
+                        context.Fail("A queue run claim cannot sign in.");
+                    }
+                    return Task.CompletedTask;
+                },
                 OnChallenge = context =>
                 {
                     context.HandleResponse();

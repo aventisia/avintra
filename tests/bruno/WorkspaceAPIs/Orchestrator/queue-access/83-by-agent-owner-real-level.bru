@@ -1,0 +1,32 @@
+meta {
+  name: Flow owner gets by-agent queue list with Owner level
+  type: http
+  seq: 83
+}
+
+get {
+  url: {{WORKSPACE_API_BASE_URL}}/queue/by-agent/{{QA_FLOW_VERSION_ID}}
+  body: none
+  auth: bearer
+}
+
+auth:bearer {
+  token: {{QA_OWNER_TOKEN}}
+}
+
+script:post-response {
+  const body = res.getBody();
+  test("Flow owner gets by-agent queue list with Owner level returns 200", function() {
+    expect(res.getStatus()).to.equal(200);
+  });
+  test("the owner sees Owner level on the assigned queue", function() {
+    const rows = Array.isArray(body?.data) ? body.data : [];
+    const row = rows.find(item => item.id === bru.getGlobalEnvVar("QA_USER_QUEUE_ID"));
+    expect(row, "assigned queue missing").to.not.equal(undefined);
+    expect(String(row.accessLevel)).to.equal("Owner");
+  });
+}
+
+docs {
+  > AC8: the creator/Owner gets Owner level.
+}

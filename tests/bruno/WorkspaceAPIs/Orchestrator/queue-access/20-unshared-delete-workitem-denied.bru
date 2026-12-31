@@ -1,0 +1,26 @@
+meta {
+  name: Unshared recipient cannot delete a work item
+  type: http
+  seq: 20
+}
+
+delete {
+  url: {{WORKSPACE_API_BASE_URL}}/queue/workitem/{{QA_USER_ITEM_ID}}
+  body: none
+  auth: bearer
+}
+
+auth:bearer {
+  token: {{QA_RECIPIENT_TOKEN}}
+}
+
+script:post-response {
+  const body = res.getBody();
+  test("Unshared recipient cannot delete a work item returns 403", function() {
+    expect(res.getStatus()).to.equal(403);
+  });
+}
+
+docs {
+  > AC1: deleting requires Owner, Edit or Delete access.
+}
