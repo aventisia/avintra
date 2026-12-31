@@ -41,7 +41,7 @@ export default function MenuItem({
       {icon && (
         <span
           className={cn(
-            "flex items-center justify-center",
+            "flex shrink-0 items-center justify-center",
             size === "sm" && "h-3.5 w-3.5",
             size === "md" && "h-4 w-4",
           )}

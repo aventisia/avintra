@@ -54,7 +54,7 @@ const FileQueueRow = ({ fileItem, isActive, isPending, onRemove }: FileQueueRowP
       )}
     >
       <div className="flex flex-1 items-center gap-3">
-        <div className="flex size-9 items-center justify-center rounded-full border border-line bg-surface">
+        <div className="flex size-9 shrink-0 items-center justify-center rounded-full border border-line bg-surface">
           {getStatusIcon(fileItem.status)}
         </div>
         <div className="flex min-w-0 flex-1 flex-col">
