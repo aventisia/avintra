@@ -2,7 +2,6 @@ import { LoadingSpinner } from "@avplatform/ui";
 import { useThemeStore } from "@avplatform/ui/stores";
 import type { Edge, Node, OnSelectionChangeParams } from "@xyflow/react";
 import { ReactFlow, ReactFlowProvider, useOnViewportChange, useReactFlow } from "@xyflow/react";
-import "@xyflow/react/dist/style.css";
 import { useCallback, useEffect, useMemo, useRef } from "react";
 import { useShallow } from "zustand/react/shallow";
 

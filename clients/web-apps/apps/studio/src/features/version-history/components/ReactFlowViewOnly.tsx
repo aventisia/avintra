@@ -1,7 +1,6 @@
 import { LoadingSpinner } from "@avplatform/ui";
 import { cn } from "@avplatform/ui/lib";
 import { ReactFlow } from "@xyflow/react";
-import "@xyflow/react/dist/style.css";
 import { useEffect, useMemo } from "react";
 import { useShallow } from "zustand/react/shallow";
 

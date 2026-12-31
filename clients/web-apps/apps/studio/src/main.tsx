@@ -5,6 +5,8 @@ import { initTheme } from "@avplatform/ui/stores";
 import "@avplatform/ui/styles/sonner.css";
 import { TooltipProvider } from "@avplatform/ui/tooltip";
 import { IconContext } from "@phosphor-icons/react";
+// IMPORTANT NOTE: must load before index.css, or React Flow's rules override our utility classes on its elements.
+import "@xyflow/react/dist/style.css";
 import React from "react";
 import ReactDOM from "react-dom/client";
 
