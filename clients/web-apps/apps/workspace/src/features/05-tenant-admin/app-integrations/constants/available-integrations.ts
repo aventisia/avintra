@@ -25,7 +25,7 @@ export const availableIntegrations: AvailableIntegrationListDTO[] = [
   },
   {
     id: window.crypto.randomUUID(),
-    name: "One Drive",
+    name: "Microsoft OneDrive",
     value: "one_drive",
     icon: "/brand-img/one_drive.svg",
     description:

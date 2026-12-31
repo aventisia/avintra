@@ -1,4 +1,5 @@
 import { type ChatConnectorItem, type ChatMention } from "@avplatform/chat";
+import { getConnectorDisplayName } from "@avplatform/ui/connector-display-name";
 import { PlugIcon } from "@phosphor-icons/react";
 import { useCallback, useMemo, useState } from "react";
 import { useNavigate } from "react-router-dom";
@@ -43,7 +44,7 @@ export const useHomeChatConnectors = (threadKey?: string | number) => {
         const isKeyConnection = isConnected && isKeyConnector(connector);
         return {
           id,
-          name: connector.name,
+          name: getConnectorDisplayName(connector.name, connector.type),
           description: connector.description ?? undefined,
           icon: connector.icon ?? undefined,
           iconUrl: connector.iconUrl ?? undefined,
@@ -70,7 +71,7 @@ export const useHomeChatConnectors = (threadKey?: string | number) => {
             ? () => {
                 if (
                   window.confirm(
-                    `Remove API key for ${connector.name}? This deletes its personal credential.`,
+                    `Remove API key for ${getConnectorDisplayName(connector.name, connector.type)}? This deletes its personal credential.`,
                   )
                 ) {
                   void disconnect(connector);
@@ -86,8 +87,8 @@ export const useHomeChatConnectors = (threadKey?: string | number) => {
     () =>
       connectors.filter(isConnectorReady).map((connector) => ({
         id: connector.userToolId!,
-        label: connector.name,
-        description: `Use ${connector.name} for this message`,
+        label: getConnectorDisplayName(connector.name, connector.type),
+        description: `Use ${getConnectorDisplayName(connector.name, connector.type)} for this message`,
         icon: PlugIcon,
         kind: "tool" as const,
       })),
@@ -102,7 +103,10 @@ export const useHomeChatConnectors = (threadKey?: string | number) => {
         .map((connector) => connector.userToolId!);
       const mentionedConnectorIds = getMentionedConnectorIds(
         text,
-        ready.map((connector) => ({ id: connector.userToolId!, name: connector.name })),
+        ready.map((connector) => ({
+          id: connector.userToolId!,
+          name: getConnectorDisplayName(connector.name, connector.type),
+        })),
       );
       if (connectorIds.length === 0 && mentionedConnectorIds.length === 0) return undefined;
       return { connectorIds, mentionedConnectorIds };

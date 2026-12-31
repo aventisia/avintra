@@ -1,4 +1,5 @@
 import { Switch } from "@avplatform/ui";
+import { getConnectorDisplayName } from "@avplatform/ui/connector-display-name";
 import { cn } from "@avplatform/ui/lib";
 import { NavLink } from "react-router-dom";
 
@@ -77,7 +78,7 @@ const TenantToolCard = ({
           to={getScopedToolDetailsPath(LIBRARY_BASE_PATH, tool.id ?? "", tool.name)}
           className="block truncate text-sm font-medium text-ink hover:underline"
         >
-          {tool.name}
+          {getConnectorDisplayName(tool.name)}
         </NavLink>
         <p className="mt-0.5 line-clamp-2 text-xs text-muted-foreground">
           {tool.description || "Library tool"}
@@ -91,7 +92,7 @@ const TenantToolCard = ({
         </p>
       </div>
       <Switch
-        aria-label={`Make ${tool.name} available to this tenant`}
+        aria-label={`Make ${getConnectorDisplayName(tool.name)} available to this tenant`}
         checked={Boolean(tool.isActive) && !isHardDisabled}
         disabled={!canToggle || isHardDisabled || isPending}
         onCheckedChange={onToggle}

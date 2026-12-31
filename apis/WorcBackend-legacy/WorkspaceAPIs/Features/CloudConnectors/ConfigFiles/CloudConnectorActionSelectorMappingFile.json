@@ -42,7 +42,7 @@
         ]
       },
       {
-        "label": "M365",
+        "label": "Microsoft 365 (application access)",
         "description": "Work with Microsoft 365 services",
         "icon": null,
         "img": "/assets/M365.svg",
@@ -64,7 +64,7 @@
         ]
       },
       {
-        "label": "M365 Excel",
+        "label": "Microsoft Excel (application access)",
         "description": "Read and write data to Excel files stored in OneDrive or SharePoint.",
         "icon": null,
         "img": "/assets/M365.svg",
@@ -360,7 +360,7 @@
         ]
       },
       {
-        "label": "Microsoft 365 Outlook",
+        "label": "Microsoft Outlook (application access)",
         "description": "Connect to Microsoft 365 Outlook to send, retrieve, organize, and manage emails and mail folders using the Microsoft Graph API.",
         "icon": null,
         "img": "/assets/M365.svg",
@@ -573,7 +573,7 @@
         ]
       },
       {
-        "label": "Microsoft 365 SharePoint",
+        "label": "Microsoft SharePoint (application access)",
         "description": "Connect to Microsoft 365 SharePoint and manage sites, document libraries, files, folders, and version history using the Microsoft Graph API.",
         "icon": null,
         "img": "/assets/M365.svg",

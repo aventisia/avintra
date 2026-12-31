@@ -1,3 +1,5 @@
+import { getConnectorDisplayName } from "@avplatform/ui/connector-display-name";
+
 import { modelProviderDefinitions } from "@/features/05-tenant-admin/model-providers/constants/model-provider-definitions";
 
 import { VaultCredentialAppsEnum } from "../../enums/vault-credential-apps.enum";
@@ -197,6 +199,10 @@ for (const integration of catalog) {
       value: integration.vaultCredentialType,
     };
   }
+}
+
+for (const option of Object.values(vaultCredentialAppsSelectOptions)) {
+  option.label = getConnectorDisplayName(option.label);
 }
 
 const oauthConfiguredTypes = new Set(

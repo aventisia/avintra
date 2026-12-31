@@ -1,3 +1,4 @@
+import { getConnectorDisplayName } from "@avplatform/ui/connector-display-name";
 import {
   OPTION_CARD,
   OPTION_CARD_FOCUS,
@@ -67,6 +68,7 @@ export const ConnectorConnectDialog = ({
   onNoCredentialConnect,
   onClose,
 }: ConnectorConnectDialogProps) => {
+  const displayName = getConnectorDisplayName(connector.name, connector.type);
   const fieldId = useId();
   const bodyRef = useRef<HTMLDivElement>(null);
   const noCredentialRequired = !connectorNeedsCredential(connector);
@@ -201,7 +203,7 @@ export const ConnectorConnectDialog = ({
       }
     : activeMethod === "oauth"
       ? {
-          label: `Connect with ${connector.name}`,
+          label: `Connect with ${displayName}`,
           onClick: startOAuth,
           isBusy: isBusy === "oauth",
           disabled: isBusy !== null,
@@ -237,7 +239,7 @@ export const ConnectorConnectDialog = ({
         />
       }
       eyebrow={eyebrow}
-      title={connector.name}
+      title={displayName}
       footer={
         <>
           {error ? (
@@ -339,7 +341,7 @@ export const ConnectorConnectDialog = ({
 
           {activeMethod === "oauth" && (
             <p className="text-[12.5px] leading-5 text-muted-foreground">
-              A browser window opens to {connector.name}. Your admin&apos;s OAuth app authorises the
+              A browser window opens to {displayName}. Your admin&apos;s OAuth app authorises the
               connection; only your consent links it to you.
             </p>
           )}
@@ -422,7 +424,7 @@ export const ConnectorConnectDialog = ({
             ) : needsOAuthApp ? (
               <div className="flex items-start gap-2 rounded-lg border border-warn/40 bg-warn/5 px-3.5 py-3 text-[12.5px] leading-5 text-ink">
                 <WarningCircleIcon className="mt-0.5 size-4 shrink-0 text-warn" />
-                <p>Ask your admin to set up {connector.name} on Tenant admin → Credentials.</p>
+                <p>Ask your admin to set up {displayName} on Tenant admin → Credentials.</p>
               </div>
             ) : (
               <p className="text-[12.5px] text-muted-foreground">

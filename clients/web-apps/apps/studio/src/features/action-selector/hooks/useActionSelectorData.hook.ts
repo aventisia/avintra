@@ -12,7 +12,10 @@ import { useCurrentFlowStore } from "@/stores/current-flow-store";
 import { useNodeSelectorStore } from "../stores/action-selector-store";
 import { canWeRenderNodeOrCategory } from "../utils/action-visibilty";
 import { getCustomTools } from "../utils/custom-tool-actions.util";
-import { filterLibraryAppIntegrations } from "../utils/library-app-integrations.util";
+import {
+  filterLibraryAppIntegrations,
+  withConnectorDisplayNames,
+} from "../utils/library-app-integrations.util";
 
 /**
  * Fetches and filters action selector data once the session and flow are ready.
@@ -87,8 +90,10 @@ export function useActionSelectorData() {
         .filter((ac) => ac.actions?.length),
     }));
 
-    setUnfilteredActionSelectorData(filtered);
-    setActionSelectorData(filterLibraryAppIntegrations(filtered, enabledLibraryToolNames));
+    setUnfilteredActionSelectorData(withConnectorDisplayNames(filtered));
+    setActionSelectorData(
+      withConnectorDisplayNames(filterLibraryAppIntegrations(filtered, enabledLibraryToolNames)),
+    );
   }, [
     rawData,
     deploymentType,

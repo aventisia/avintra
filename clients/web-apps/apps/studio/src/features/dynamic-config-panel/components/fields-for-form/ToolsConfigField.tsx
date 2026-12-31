@@ -1,5 +1,6 @@
 /* eslint-disable @typescript-eslint/no-explicit-any */
 import { Button } from "@avplatform/ui/buttons";
+import { getConnectorDisplayName } from "@avplatform/ui/connector-display-name";
 import { useShowAlertHandler } from "@avplatform/ui/hooks";
 import { cn } from "@avplatform/ui/lib";
 import {
@@ -104,12 +105,16 @@ export function ToolsConfigField({
 
   const toolOptions = useMemo(() => {
     const options = usableTools.map((tool) => ({
-      label: tool.name,
+      label: getConnectorDisplayName(tool.name, tool.type),
       value: tool.name,
       icon: tool.icon,
     }));
     if (currentTool && !options.some((option) => option.value === currentTool)) {
-      options.push({ label: currentTool, value: currentTool, icon: undefined });
+      options.push({
+        label: getConnectorDisplayName(currentTool),
+        value: currentTool,
+        icon: undefined,
+      });
     }
     return options;
   }, [usableTools, currentTool]);
@@ -283,6 +288,10 @@ export function ToolsConfigField({
     <ul aria-label="Configured tools" className="space-y-2">
       {fields.map((field: any, index) => {
         const toolConfigInfo = toolByName.get(field.tool);
+        const rowDisplayName = getConnectorDisplayName(
+          toolConfigInfo?.name || field.tool,
+          toolConfigInfo?.type,
+        );
         const actionNames: string[] = field.actions.map((a: any) => a.action);
         const approval = field.actions[0]?.approval || defaultApproval;
         const credentialName = field.credential_name || "";
@@ -306,9 +315,7 @@ export function ToolsConfigField({
 
             <div className="min-w-0 flex-1 space-y-1.5">
               <div className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1">
-                <h4 className="truncate text-body-sm font-semibold text-ink">
-                  {toolConfigInfo?.name || field.tool}
-                </h4>
+                <h4 className="truncate text-body-sm font-semibold text-ink">{rowDisplayName}</h4>
                 {!toolConfigInfo && !isUsableToolsLoading && (
                   <span className="flex h-5 items-center gap-1 rounded-sm border border-bad/30 px-1.5 font-mono text-label uppercase text-bad">
                     <WarningIcon aria-hidden="true" className="size-3" />
@@ -368,7 +375,7 @@ export function ToolsConfigField({
                 type="button"
                 variant="ghost"
                 size="icon6"
-                aria-label={`Edit ${toolConfigInfo?.name || field.tool}`}
+                aria-label={`Edit ${rowDisplayName}`}
                 onClick={() => onEditClick(index)}
                 disabled={readOnly || (isEditing && !isRowEditing)}
                 className="text-muted-foreground"
@@ -379,7 +386,7 @@ export function ToolsConfigField({
                 type="button"
                 variant="ghost"
                 size="icon6"
-                aria-label={`Remove ${toolConfigInfo?.name || field.tool}`}
+                aria-label={`Remove ${rowDisplayName}`}
                 onClick={() => onDeleteClick(index)}
                 disabled={readOnly || isRowEditing}
                 className="text-muted-foreground hover:bg-bad/10 hover:text-bad"

@@ -1,3 +1,4 @@
+import { getConnectorDisplayName } from "@avplatform/ui/connector-display-name";
 import { cn } from "@avplatform/ui/lib";
 import { WarningCircleIcon } from "@phosphor-icons/react";
 import { NavLink } from "react-router-dom";
@@ -26,6 +27,7 @@ export const LibraryToolCard = ({
   onRemove,
 }: LibraryToolCardProps) => {
   const toolId = tool.id ?? "";
+  const displayName = getConnectorDisplayName(tool.name, tool.type);
   const isAdded = Boolean(entry?.isAdded);
   const isConnected = isConnectorReady(entry);
   const tenantOn = tool.isActive && !tool.isDisabled;
@@ -52,7 +54,7 @@ export const LibraryToolCard = ({
               to={getToolDetailsPath(toolId, tool.name, true)}
               className="truncate text-sm font-medium text-ink hover:underline"
             >
-              {tool.name}
+              {displayName}
             </NavLink>
             <span
               className={cn(
@@ -86,7 +88,7 @@ export const LibraryToolCard = ({
         ) : needsAdmin ? (
           <p className="flex items-center gap-1.5 text-[12px] font-medium text-warn">
             <WarningCircleIcon className="size-4 shrink-0" />
-            Ask your admin to set up {tool.name}
+            Ask your admin to set up {displayName}
           </p>
         ) : unsupported ? (
           <p className="text-[12px] text-muted-foreground">

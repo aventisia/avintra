@@ -11,7 +11,7 @@
       "direction": "Input",
       "type": "credentials-select",
       "name": "__CredentialName__M365",
-      "label": "M365 Credential",
+      "label": "Microsoft 365 (application access) Credential",
       "description": "Select the Microsoft 365 credential used to authenticate the request.",
       "defaultValue": ""
     },

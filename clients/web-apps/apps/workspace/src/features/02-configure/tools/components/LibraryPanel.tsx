@@ -1,3 +1,4 @@
+import { getConnectorDisplayName } from "@avplatform/ui/connector-display-name";
 import { TableCNPagination, TableCNToolbar, useTableCN } from "@avplatform/ui/table-cn";
 import { useMemo } from "react";
 
@@ -68,7 +69,7 @@ export const LibraryPanel = () => {
       managed.filter(
         (connector) =>
           !needle ||
-          connector.name.toLowerCase().includes(needle) ||
+          getConnectorDisplayName(connector.name, connector.type).toLowerCase().includes(needle) ||
           (connector.description ?? "").toLowerCase().includes(needle),
       ),
     [managed, needle],

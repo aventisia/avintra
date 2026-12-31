@@ -1,3 +1,4 @@
+import { getConnectorDisplayName } from "@avplatform/ui/connector-display-name";
 import { axiosInstance } from "@avplatform/ui/lib";
 
 import { buildCustomToolNodeConfig } from "@/features/action-selector/utils/custom-tool-node-config.util";
@@ -52,6 +53,25 @@ const isCustomToolNodeName = (nodeUniqueName: string): boolean => {
     /^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$/;
   return guidPattern.test(toolRef) && operationId.length > 0;
 };
+
+const CREDENTIAL_FIELD_PREFIX = "__CredentialName__";
+
+const withCredentialDisplayNames = (config: NodeConfigSchemaType): NodeConfigSchemaType => ({
+  ...config,
+  fields: config.fields?.map((field) => {
+    if (!field.name.startsWith(CREDENTIAL_FIELD_PREFIX)) return field;
+
+    const type = field.name.slice(CREDENTIAL_FIELD_PREFIX.length);
+    const displayName = getConnectorDisplayName(type);
+    if (displayName === type) return field;
+
+    return {
+      ...field,
+      label: `${displayName} Credential`,
+      description: `Select ${displayName} credentials used to authenticate the request.`,
+    };
+  }),
+});
 
 const getJsonFilepath = (nodeUniqueName: string): string => {
   if (
@@ -115,7 +135,11 @@ export const getNodeConfig = async (nodeUniqueName: string) => {
       .get(
         `${import.meta.env.VITE_WORKSPACE_API_PATH}/cloud-connector/config-file/${nodeUniqueName}.json`,
       )
-      .then((res) => res.data);
+      .then((res) =>
+        nodeUniqueName.startsWith("Corsair/") && res.data
+          ? withCredentialDisplayNames(res.data)
+          : res.data,
+      );
     nodeConfigInFlight[nodeUniqueName] = connectorFetch;
     try {
       const connectorConfig = await connectorFetch;
