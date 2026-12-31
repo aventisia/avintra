@@ -1,0 +1,35 @@
+meta {
+  name: Owner can update an event
+  type: http
+  seq: 65
+}
+
+put {
+  url: {{WORKSPACE_API_BASE_URL}}/queue/transaction-events
+  body: json
+  auth: bearer
+}
+
+auth:bearer {
+  token: {{QA_OWNER_TOKEN}}
+}
+
+body:json {
+  {
+    "id": "{{QA_EVENT_ID}}",
+    "queueTransactionId": "{{QA_USER_ITEM_ID}}",
+    "eventType": "CommentAdded",
+    "data": "owner edited comment"
+  }
+}
+
+script:post-response {
+  const body = res.getBody();
+  test("Owner can update an event returns 200", function() {
+    expect(res.getStatus()).to.equal(200);
+  });
+}
+
+docs {
+  > AC4: Owner can update events.
+}

@@ -52,6 +52,10 @@ when it is renamed. A colliding library name is reported as "already exists as a
 library tool"; a colliding custom name keeps the existing message. Rejected requests
 create or change nothing, and tools created before this rule keep their names.
 
+`queues` is reserved for the built-in Queues tool. A custom tool created before this
+reservation keeps its name and keeps resolving from the custom store; the usable-tool
+lists hide the built-in entry while such a custom tool is visible to the caller.
+
 ## Following redirects
 
 A custom tool has a `FollowRedirects` setting, off by default, that lets its requests follow up to 5

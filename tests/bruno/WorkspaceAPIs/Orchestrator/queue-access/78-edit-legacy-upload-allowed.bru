@@ -1,0 +1,35 @@
+meta {
+  name: Edit share can upload through legacy multiple-data
+  type: http
+  seq: 78
+}
+
+post {
+  url: {{WORKSPACE_API_BASE_URL}}/queue-transaction/multiple-data
+  body: json
+  auth: bearer
+}
+
+auth:bearer {
+  token: {{QA_RECIPIENT_TOKEN}}
+}
+
+body:json {
+  {
+    "queueId": "{{QA_EDIT_QUEUE_ID}}",
+    "queueName": "",
+    "payloadData": "[{\"Name\": \"{{QA_RUN}}-edit-upload\"}]"
+  }
+}
+
+script:post-response {
+  const body = res.getBody();
+  test("Edit share can upload through legacy multiple-data returns 200", function() {
+    expect(res.getStatus()).to.equal(200);
+  });
+  if (res.getStatus() === 200 && body?.data?.id) { bru.setGlobalEnvVar("QA_EDIT_ITEM_ID", body?.data?.id); }
+}
+
+docs {
+  > AC7: Configure upload works for Edit share.
+}

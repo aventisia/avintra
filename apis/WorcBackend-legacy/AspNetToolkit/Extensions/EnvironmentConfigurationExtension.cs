@@ -92,8 +92,6 @@ public static class EnvironmentConfigurationExtension
         var GEMINI_API_KEY = Environment.GetEnvironmentVariable("GEMINI_API_KEY") ?? string.Empty;
         var OPENROUTER_API_KEY = Environment.GetEnvironmentVariable("OPENROUTER_API_KEY") ?? string.Empty;
 
-        var CUSTOM_API_KEY = Environment.GetEnvironmentVariable("CUSTOM_API_KEY") ?? string.Empty;
-
         var BRANDING_APP_NAME = NormalizeOptional("BRANDING_APP_NAME", Environment.GetEnvironmentVariable("BRANDING_APP_NAME"), BrandingNameMaxLength);
         var BRANDING_COMPANY_NAME = NormalizeOptional("BRANDING_COMPANY_NAME", Environment.GetEnvironmentVariable("BRANDING_COMPANY_NAME"), BrandingNameMaxLength);
         var BRANDING_COMPANY_LOGO_URL_LIGHT = SanitizeBrandingUrl("BRANDING_COMPANY_LOGO_URL_LIGHT", Environment.GetEnvironmentVariable("BRANDING_COMPANY_LOGO_URL_LIGHT"), APP_BASE_URL);
@@ -346,8 +344,6 @@ public static class EnvironmentConfigurationExtension
                     { "EnvironmentConfig:DeepInfraApiKey", DEEPINFRA_API_KEY },
                     { "EnvironmentConfig:GeminiApiKey", GEMINI_API_KEY },
                     { "EnvironmentConfig:OpenRouterApiKey", OPENROUTER_API_KEY },
-
-                    { "EnvironmentConfig:CUSTOM_API_KEY", CUSTOM_API_KEY },
 
                     { "EnvironmentConfig:BrandingAppName", BRANDING_APP_NAME },
                     { "EnvironmentConfig:BrandingCompanyName", BRANDING_COMPANY_NAME },

@@ -7,6 +7,8 @@ public class QueueTableService : IQueueTableService
     private readonly IResourceUserAccessService _resourceUserAccessService;
     private readonly IResourceFlowAccessService _resourceFlowAccessService;
     private readonly IUserManagementGuardService _userManagementGuardService;
+    private readonly EnvironmentConfig _environmentConfig;
+    private readonly IHttpContextAccessor _httpContextAccessor;
     private readonly Guid _userId;
     private readonly Guid _tenantId;
     private readonly ICurrentTenantService _currentTenantService;
@@ -18,7 +20,8 @@ public class QueueTableService : IQueueTableService
         IResourceUserAccessService resourceUserAccessService,
         IResourceFlowAccessService resourceFlowAccessService,
         ICurrentTenantService currentTenantService,
-        IUserManagementGuardService userManagementGuardService)
+        IUserManagementGuardService userManagementGuardService,
+        EnvironmentConfig environmentConfig)
     {
         // Set _userId and _tenantId
         _userId = Guid.Parse(httpContextAccessor.HttpContext?.User?.FindFirstValue("uid") ?? Guid.Empty.ToString());
@@ -26,11 +29,36 @@ public class QueueTableService : IQueueTableService
 
         _logger = logger;
         _unitOfWork = unitOfWork;
+        _httpContextAccessor = httpContextAccessor;
         _resourceUserAccessService = resourceUserAccessService;
         _resourceFlowAccessService = resourceFlowAccessService;
         _currentTenantService = currentTenantService;
         _userManagementGuardService = userManagementGuardService;
+        _environmentConfig = environmentConfig;
     }
+
+    private Task<QueueRunClaim?> GetRunClaimAsync()
+        => QueueAccessHelpers.GetRunClaimAsync(
+            _httpContextAccessor.HttpContext,
+            _environmentConfig,
+            _unitOfWork,
+            _currentTenantService.CurrentTenantId);
+
+    private Task<QueueAccessInfo> GetAccessAsync(Queue queue, QueueRunClaim? runClaim)
+        => QueueAccessHelpers.GetAccessAsync(
+            queue,
+            _userId,
+            _unitOfWork,
+            runClaim,
+            _currentTenantService.CurrentSpaceId,
+            QueueAccessHelpers.GetToolAllowedQueueNames(_httpContextAccessor.HttpContext));
+
+    private Task<Queue?> ResolveQueueAsync(Guid queueId)
+        => QueueAccessHelpers.ResolveQueueByIdAsync(
+            _unitOfWork,
+            queueId,
+            _currentTenantService.CurrentTenantId,
+            _currentTenantService.CurrentEnvType);
 
     // Checks the availability of a queue name.
     public async Task<ServiceResponse<TrueFalseResultDto>> IsQueueNameAvailableAsync(CheckAvailabilityDto checkAvailabilityDto)
@@ -180,57 +208,94 @@ public class QueueTableService : IQueueTableService
         {
             // IMPORTANT NOTE: grants are per-flow and space-agnostic, so the version lookup
             // bypasses the space filter and applies the tenant explicitly instead.
-            var flowId = await _unitOfWork.FlowVersionRepo
+            var flowVersion = await _unitOfWork.FlowVersionRepo
                 .GetByConditionAsync(w => w.Id == flowVersionId && w.TenantId == _currentTenantService.CurrentTenantId)
                 .IgnoreQueryFilters()
-                .Select(w => w.FlowId)
+                .AsNoTracking()
                 .FirstOrDefaultAsync();
 
-            if (flowId == Guid.Empty)
+            if (flowVersion == null)
             {
                 serviceResponse.StatusCode = 404;
                 serviceResponse.Message = "The agent does not exist.";
                 return serviceResponse;
             }
 
+            // IMPORTANT NOTE: flow access is space-agnostic, so the parent flow is loaded
+            // with query filters bypassed and its tenant checked explicitly.
+            var flow = await _unitOfWork.FlowRepo
+                .GetByConditionAsync(w => w.Id == flowVersion.FlowId && w.TenantId == _currentTenantService.CurrentTenantId)
+                .IgnoreQueryFilters()
+                .AsNoTracking()
+                .FirstOrDefaultAsync();
+
+            if (flow == null)
+            {
+                serviceResponse.StatusCode = 404;
+                serviceResponse.Message = "The agent does not exist.";
+                return serviceResponse;
+            }
+
+            var canViewAgent = flowVersion.IsPublished
+                ? flowVersion.IsTenantWideAccess || (await _resourceUserAccessService.GetResourceAccessAsync(
+                    _userId,
+                    flowVersion.Id,
+                    ResourceTypeEnum.FlowVersion,
+                    flowVersion.CreatedByUserId,
+                    flowVersion.IsTenantWideAccess,
+                    ResourceAccessTypeEnum.Owner,
+                    ResourceAccessTypeEnum.View,
+                    ResourceAccessTypeEnum.Edit)).Item1
+                : flow.IsTenantWideAccess || (await _resourceUserAccessService.GetResourceAccessAsync(
+                    _userId,
+                    flow.Id,
+                    ResourceTypeEnum.Flow,
+                    flow.CreatedByUserId,
+                    flow.IsTenantWideAccess,
+                    ResourceAccessTypeEnum.Owner,
+                    ResourceAccessTypeEnum.View,
+                    ResourceAccessTypeEnum.Edit)).Item1;
+
+            if (!canViewAgent)
+            {
+                serviceResponse.StatusCode = 403;
+                serviceResponse.Message = "You do not have access to this agent.";
+                return serviceResponse;
+            }
+
+            var flowId = flowVersion.FlowId;
             var queueIdsByFlow = await _resourceFlowAccessService.GetAssignedResourceIdsAsync(
                 ResourceTypeEnum.Queue,
                 new[] { flowId });
             var queueIds = queueIdsByFlow.GetValueOrDefault(flowId) ?? new HashSet<Guid>();
-
             var queueIdList = queueIds.ToList();
-            var accessibleQueueIds = (await _resourceUserAccessService.GetAccessibleResourcesWithAccessAsync(
-                _userId,
-                ResourceTypeEnum.Queue,
-                new[]
-                {
-                    ResourceAccessTypeEnum.Owner,
-                    ResourceAccessTypeEnum.View,
-                    ResourceAccessTypeEnum.Edit,
-                })).Keys.ToList();
 
             var queues = await _unitOfWork.QueueRepo
                 .GetByConditionAsync(w =>
                     w.EnvType == _currentTenantService.CurrentEnvType &&
-                    (queueIdList.Contains(w.Id) ||
-                     (!w.IsResourceAccessRestricted &&
-                      (w.CreatedByUserId == _userId ||
-                       w.IsTenantWideAccess ||
-                       accessibleQueueIds.Contains(w.Id) ||
-                       (w.QueueUsers != null && w.QueueUsers.Any(a => a.UserId == _userId))))))
+                    (queueIdList.Contains(w.Id) || !w.IsResourceAccessRestricted))
                 .OrderByDescending(o => o.CreatedOn)
                 .Include(i => i.CreatedByUser)
                 .ToListAsync();
 
+            var runClaim = await GetRunClaimAsync();
+            var queueDtoList = new List<QueuesTableDto>();
+            foreach (var queue in queues)
+            {
+                var access = await GetAccessAsync(queue, runClaim);
+                if (!access.CanRead)
+                {
+                    continue;
+                }
+
+                var dto = queue.Adapt<QueuesTableDto>();
+                dto.AccessLevel = access.EffectiveAccessLevel;
+                queueDtoList.Add(dto);
+            }
+
             // IMPORTANT NOTE: transactions are not loaded, so the DTO counts and averages stay
             // zero; the agent pickers read only names, schemas and statuses.
-            var queueDtoList = queues.Adapt<List<QueuesTableDto>>();
             await PopulateAgentNamesAsync(queueDtoList);
-
-            queueDtoList.ForEach(fe =>
-            {
-                fe.AccessLevel = ResourceAccessTypeEnum.Owner;
-            });
 
             serviceResponse.Data = queueDtoList;
             serviceResponse.StatusCode = 200;
@@ -333,42 +398,28 @@ public class QueueTableService : IQueueTableService
 
         try
         {
-            // Get the specific queue
-            var queue = await _unitOfWork.QueueRepo
-                .GetByConditionAsync(w => w.Id == id && w.CreatedByUserId == _userId && w.EnvType == _currentTenantService.CurrentEnvType)
-                .FirstOrDefaultAsync();
+            var queue = await ResolveQueueAsync(id);
 
             // Check if queue exists
             if (queue == null)
             {
+                serviceResponse.StatusCode = 404;
                 serviceResponse.Message = "Queue not found";
                 return serviceResponse;
             }
 
-            // Validate view permission
-            var (canView, accessLevel) = await _resourceUserAccessService.GetResourceAccessAsync(
-                _userId,
-                queue.Id,
-                ResourceTypeEnum.Queue,
-                queue.CreatedByUserId,
-                queue.IsTenantWideAccess,
-                new[]
-                {
-                    ResourceAccessTypeEnum.Owner,
-                    ResourceAccessTypeEnum.View,
-                    ResourceAccessTypeEnum.Edit,
-                }
-            );
-
-            if (!canView)
+            var access = await GetAccessAsync(queue, await GetRunClaimAsync());
+            if (!access.CanRead)
             {
                 _logger.LogWarning("Unauthorized queue access. User {UserId}, Queue {QueueId}", _userId, id);
+                serviceResponse.StatusCode = 403;
                 serviceResponse.Message = "You do not have access to this queue.";
                 return serviceResponse;
             }
 
             // Task successful
             var queueDto = queue.Adapt<QueuesTableDto>();
+            queueDto.AccessLevel = access.EffectiveAccessLevel;
             await PopulateAgentNamesAsync(new List<QueuesTableDto> { queueDto });
             serviceResponse.Data = queueDto;
             serviceResponse.StatusCode = 200;
@@ -395,17 +446,19 @@ public class QueueTableService : IQueueTableService
 
         try
         {
-            // Retrieve the queue matching the specified name within the current environment.
-            // Filter explicitly by the current tenant and bypass the global tenant/space query
-            // filters so runner/node-originated calls (which have no space context) can resolve
-            // queues scoped to the executing flow's tenant.
-            var queue = await _unitOfWork.QueueRepo
-                .GetByConditionAsync(w =>
-                    w.TenantId == _currentTenantService.CurrentTenantId &&
-                    w.Name.ToLower() == queueName.ToLower() &&
-                    w.EnvType == _currentTenantService.CurrentEnvType
-                )
-                .IgnoreQueryFilters()
+            // Retrieve one queue matching the name in the request space and environment.
+            var queuesQuery = QueueAccessHelpers.InRequestSpace(
+                _unitOfWork.QueueRepo
+                    .GetByConditionAsync(w =>
+                        w.TenantId == _currentTenantService.CurrentTenantId &&
+                        w.Name.ToLower() == queueName.ToLower() &&
+                        w.EnvType == _currentTenantService.CurrentEnvType)
+                    .IgnoreQueryFilters(),
+                _currentTenantService.CurrentSpaceId);
+
+            var queue = await queuesQuery
+                .OrderBy(q => q.CreatedOn)
+                .ThenBy(q => q.Id)
                 .Include(i => i.QueueTransactions)
                 .Include(i => i.QueueUsers)
                 .Include(i => i.CreatedByUser)
@@ -414,44 +467,27 @@ public class QueueTableService : IQueueTableService
             // Verify that the queue exists.
             if (queue == null)
             {
+                serviceResponse.StatusCode = 404;
                 serviceResponse.Message = $"Queue '{queueName}' was not found.";
                 return serviceResponse;
             }
 
-            // Verify that the user has permission to view the queue.
-            var (canView, accessLevel) = await _resourceUserAccessService.GetResourceAccessAsync(
-                _userId,
-                queue.Id,
-                ResourceTypeEnum.Queue,
-                queue.CreatedByUserId,
-                queue.IsTenantWideAccess,
-                new[]
-                {
-                    ResourceAccessTypeEnum.Owner,
-                    ResourceAccessTypeEnum.View,
-                    ResourceAccessTypeEnum.Edit,
-                }
-            );
-
-            // A user can also be associated with a queue through a legacy QueueUser
-            // record (used by the Assist "my queues" screen and agent queues), which
-            // is not represented as a ResourceUserAccess. Mirror the list endpoints so
-            // those users can resolve the queue's full schema.
-            var hasQueueUserAccess = queue.QueueUsers?.Any(a => a.UserId == _userId) == true;
-
-            if (!canView && !hasQueueUserAccess)
+            var access = await GetAccessAsync(queue, await GetRunClaimAsync());
+            if (!access.CanRead)
             {
                 _logger.LogWarning(
                     "Unauthorized queue access. User {UserId}, Queue {QueueName}",
                     _userId,
                     queueName);
 
+                serviceResponse.StatusCode = 403;
                 serviceResponse.Message = "You do not have permission to access this queue.";
                 return serviceResponse;
             }
 
             // Populate the successful response.
             var queueDto = queue.Adapt<QueuesTableDto>();
+            queueDto.AccessLevel = access.EffectiveAccessLevel;
             await PopulateAgentNamesAsync(new List<QueuesTableDto> { queueDto });
             serviceResponse.Data = queueDto;
             serviceResponse.StatusCode = 200;
@@ -608,23 +644,19 @@ public class QueueTableService : IQueueTableService
             }
 
             // Validate edit permission
-            var (canEdit, accessLevel) = await _resourceUserAccessService.GetResourceAccessAsync(
-                _userId,
-                queue.Id,
-                ResourceTypeEnum.Queue,
-                queue.CreatedByUserId,
-                false,
-                new[]
-                {
-                    ResourceAccessTypeEnum.Owner,
-                    ResourceAccessTypeEnum.Edit,
-                }
-            );
-
-            if (!canEdit)
+            var access = await GetAccessAsync(queue, null);
+            if (!access.CanEdit)
             {
                 _logger.LogWarning("Unauthorized queue update. User {UserId}, Queue {QueueId}", _userId, queue.Id);
+                serviceResponse.StatusCode = 403;
                 serviceResponse.Message = "You do not have access to update this queue.";
+                return serviceResponse;
+            }
+
+            if (queue.IsTenantWideAccess != queuesTableDto.IsTenantWideAccess && !access.IsOwner)
+            {
+                serviceResponse.StatusCode = 403;
+                serviceResponse.Message = "Only the queue owner can change Everyone access.";
                 return serviceResponse;
             }
 
@@ -810,20 +842,10 @@ public class QueueTableService : IQueueTableService
             }
 
             // Validate delete permission
-            var (canDelete, accessLevel) = await _resourceUserAccessService.GetResourceAccessAsync(
-                _userId,
-                queue.Id,
-                ResourceTypeEnum.Queue,
-                queue.CreatedByUserId,
-                false,
-                new[]
-                {
-                    ResourceAccessTypeEnum.Owner,
-                }
-            );
-
-            if (!canDelete)
+            var access = await GetAccessAsync(queue, null);
+            if (!access.IsOwner)
             {
+                serviceResponse.StatusCode = 403;
                 serviceResponse.Message = "You do not have access to delete this queue.";
                 return serviceResponse;
             }
@@ -885,20 +907,10 @@ public class QueueTableService : IQueueTableService
             var blockedNames = new List<string>();
             foreach (var queue in queues)
             {
-                var (canDelete, accessLevel) = await _resourceUserAccessService.GetResourceAccessAsync(
-                    _userId,
-                    queue.Id,
-                    ResourceTypeEnum.Queue,
-                    queue.CreatedByUserId,
-                    false,
-                    new[]
-                    {
-                        ResourceAccessTypeEnum.Owner,
-                    }
-                );
-
-                if (!canDelete)
+                var access = await GetAccessAsync(queue, null);
+                if (!access.IsOwner)
                 {
+                    serviceResponse.StatusCode = 403;
                     serviceResponse.Message =
                         "You do not have access to delete one or more queues.";
 
@@ -979,20 +991,34 @@ public class QueueTableService : IQueueTableService
 
             // Check if the queue exists
             var queue = await _unitOfWork.QueueRepo
-                        .GetByConditionAsync(w => w.Id == queueId)
+                        .GetByConditionAsync(w =>
+                            w.Id == queueId &&
+                            w.TenantId == _currentTenantService.CurrentTenantId &&
+                            w.EnvType == _currentTenantService.CurrentEnvType)
+                        .IgnoreQueryFilters()
                         .Include(i => i.QueueUsers)
                         .FirstOrDefaultAsync();
 
             if (queue == null)
             {
-                // If the queue doesn't exist or doesn't belong to the current user, return failure.
-                serviceResponse.Message = "The queue does not exist or doesn't belong to you.";
+                serviceResponse.StatusCode = 404;
+                serviceResponse.Message = "The queue does not exist.";
+                return serviceResponse;
+            }
+
+            var access = await GetAccessAsync(queue, null);
+            if (!access.CanEdit)
+            {
+                serviceResponse.StatusCode = 403;
+                serviceResponse.Message = "You do not have access to manage queue members.";
                 return serviceResponse;
             }
 
             // Retrieve users and validate if their IDs are correct.
             var validUsers = await _unitOfWork.WorkspaceUserRepo
-                        .GetByConditionAsync(u => userIds.Contains(u.Id))
+                        .GetByConditionAsync(u =>
+                            u.TenantId == _currentTenantService.CurrentTenantId &&
+                            userIds.Contains(u.Id))
                         .AsNoTracking()
                         .ToListAsync();
 
@@ -1020,6 +1046,13 @@ public class QueueTableService : IQueueTableService
                 return serviceResponse;
             }
 
+            if (usersToAssign.Contains(_userId))
+            {
+                serviceResponse.StatusCode = 403;
+                serviceResponse.Message = "You cannot add yourself to a queue.";
+                return serviceResponse;
+            }
+
             // Create new QueueUser entries for users to be assigned to the queue.
             var newQueueUsers = usersToAssign.Select(userId => new QueueUser()
             {
@@ -1027,7 +1060,7 @@ public class QueueTableService : IQueueTableService
                 UserId = userId,
                 CreatedByUserId = _userId,
                 LastModifiedByUserId = _userId,
-                TenantId = _tenantId
+                TenantId = _currentTenantService.CurrentTenantId
             }).ToList();
 
             // Identify existing QueueUser entries for users to be removed.
@@ -1082,16 +1115,29 @@ public class QueueTableService : IQueueTableService
 
         try
         {
-            // Check if the queue exists and belongs to the current user
+            // Check if the queue exists
             var queue = await _unitOfWork.QueueRepo
-                                            .GetByConditionAsync(w => w.Id == queueId)
+                                            .GetByConditionAsync(w =>
+                                                w.Id == queueId &&
+                                                w.TenantId == _currentTenantService.CurrentTenantId &&
+                                                w.EnvType == _currentTenantService.CurrentEnvType)
+                                            .IgnoreQueryFilters()
                                             .Include(i => i.QueueUsers)
                                             .FirstOrDefaultAsync();
 
             // Return an error if the queue doesn't exist
             if (queue == null)
             {
+                serviceResponse.StatusCode = 404;
                 serviceResponse.Message = "The queue does not exist.";
+                return serviceResponse;
+            }
+
+            var access = await GetAccessAsync(queue, null);
+            if (!access.CanEdit)
+            {
+                serviceResponse.StatusCode = 403;
+                serviceResponse.Message = "You do not have access to view queue members.";
                 return serviceResponse;
             }
 

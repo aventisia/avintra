@@ -1,0 +1,36 @@
+meta {
+  name: Owner assigns the flow to the User queue
+  type: http
+  seq: 80
+}
+
+post {
+  url: {{WORKSPACE_API_BASE_URL}}/resource-flows/assign
+  body: json
+  auth: bearer
+}
+
+auth:bearer {
+  token: {{QA_OWNER_TOKEN}}
+}
+
+body:json {
+  {
+    "resourceType": "Queue",
+    "resourceId": "{{QA_USER_QUEUE_ID}}",
+    "flowIds": [
+      "{{QA_FLOW_ID}}"
+    ]
+  }
+}
+
+script:post-response {
+  const body = res.getBody();
+  test("Owner assigns the flow to the User queue returns 200", function() {
+    expect(res.getStatus()).to.equal(200);
+  });
+}
+
+docs {
+  > AC8 setup: assign the fixture flow so the queue is returned by by-agent.
+}

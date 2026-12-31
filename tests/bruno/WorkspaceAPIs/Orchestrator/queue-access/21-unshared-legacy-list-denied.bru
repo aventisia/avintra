@@ -1,0 +1,26 @@
+meta {
+  name: Unshared recipient cannot list legacy queue transactions
+  type: http
+  seq: 21
+}
+
+get {
+  url: {{WORKSPACE_API_BASE_URL}}/queue-transaction/list/{{QA_USER_QUEUE_ID}}
+  body: none
+  auth: bearer
+}
+
+auth:bearer {
+  token: {{QA_RECIPIENT_TOKEN}}
+}
+
+script:post-response {
+  const body = res.getBody();
+  test("Unshared recipient cannot list legacy queue transactions returns 403", function() {
+    expect(res.getStatus()).to.equal(403);
+  });
+}
+
+docs {
+  > AC1: the legacy list route uses the same queue read check.
+}

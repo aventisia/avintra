@@ -651,7 +651,11 @@ public class ResourceFlowAccessService : IResourceFlowAccessService
     private async Task<List<LinkedResource>> ResolveLinkedResourcesAsync(AgentRunGraph agent)
     {
         var graphs = new List<(Guid FlowId, ReactFlowDataModel Graph)>();
-        await CollectRunGraphsAsync(agent.TenantId, agent.FlowId, agent.ReactFlowObject, graphs, new HashSet<Guid>());
+        var authorizingUserIds = new[] { agent.CreatedByUserId, _userId }
+            .Where(id => id != Guid.Empty)
+            .Distinct()
+            .ToList();
+        await CollectRunGraphsAsync(agent.TenantId, agent.FlowId, agent.ReactFlowObject, graphs, new HashSet<Guid>(), authorizingUserIds);
 
         if (graphs.Count == 0)
         {
@@ -814,15 +818,59 @@ public class ResourceFlowAccessService : IResourceFlowAccessService
         });
     }
 
-    public async Task<ServiceResponse<bool>> ValidateRunResourceAccessAsync(Guid tenantId, ConfigureEnvironmentType envType, Guid? spaceId, Guid flowId, string? reactFlowObject)
+    public async Task<ServiceResponse<bool>> ValidateRunResourceAccessAsync(Guid tenantId, ConfigureEnvironmentType envType, Guid? spaceId, Guid flowId, Guid? flowVersionId, string? reactFlowObject)
     {
         var serviceResponse = ServiceResponse<bool>.Create("Failed to validate run resource access", 500);
 
         try
         {
             var targetSpaceId = spaceId == Guid.Empty ? null : spaceId;
+            ResourceFlowAccessHelpers.CollectReferencedResourceNames(ReactFlowHelper.Parse(reactFlowObject));
             var graphs = new List<(Guid FlowId, ReactFlowDataModel Graph)>();
-            await CollectRunGraphsAsync(tenantId, flowId, reactFlowObject, graphs, new HashSet<Guid>());
+            var authorizingUserIds = new HashSet<Guid>();
+
+            if (flowVersionId.HasValue)
+            {
+                var rootVersion = await _unitOfWork.FlowVersionRepo
+                    .GetByConditionAsync(w => w.Id == flowVersionId.Value && w.FlowId == flowId && w.TenantId == tenantId)
+                    .IgnoreQueryFilters()
+                    .Include(w => w.Flow)
+                    .AsNoTracking()
+                    .FirstOrDefaultAsync();
+                if (rootVersion != null)
+                {
+                    authorizingUserIds = ResourceFlowAccessHelpers.GetFlowAuthorizingUserIds(rootVersion);
+                }
+            }
+
+            if (authorizingUserIds.Count == 0)
+            {
+                var rootFlow = await _unitOfWork.FlowRepo
+                    .GetByConditionAsync(w => w.Id == flowId && w.TenantId == tenantId)
+                    .IgnoreQueryFilters()
+                    .AsNoTracking()
+                    .Select(w => new { w.CreatedByUserId, w.LastModifiedByUserId })
+                    .FirstOrDefaultAsync();
+                if (rootFlow != null)
+                {
+                    if (rootFlow.CreatedByUserId != Guid.Empty)
+                    {
+                        authorizingUserIds.Add(rootFlow.CreatedByUserId);
+                    }
+                    if (rootFlow.LastModifiedByUserId != Guid.Empty)
+                    {
+                        authorizingUserIds.Add(rootFlow.LastModifiedByUserId);
+                    }
+                }
+            }
+
+            await CollectRunGraphsAsync(
+                tenantId,
+                flowId,
+                reactFlowObject,
+                graphs,
+                new HashSet<Guid>(),
+                authorizingUserIds.ToList());
 
             var blocking = new List<string>();
             var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
@@ -1162,7 +1210,13 @@ public class ResourceFlowAccessService : IResourceFlowAccessService
             .ToList();
     }
 
-    private async Task CollectRunGraphsAsync(Guid tenantId, Guid flowId, string? reactFlowObject, List<(Guid FlowId, ReactFlowDataModel Graph)> graphs, HashSet<Guid> visitedVersionIds)
+    private async Task CollectRunGraphsAsync(
+        Guid tenantId,
+        Guid flowId,
+        string? reactFlowObject,
+        List<(Guid FlowId, ReactFlowDataModel Graph)> graphs,
+        HashSet<Guid> visitedVersionIds,
+        IReadOnlyCollection<Guid> authorizingUserIds)
     {
         var graph = ReactFlowHelper.Parse(reactFlowObject);
         if (graph is null)
@@ -1172,40 +1226,33 @@ public class ResourceFlowAccessService : IResourceFlowAccessService
 
         graphs.Add((flowId, graph));
 
-        var subFlowVersionIds = new HashSet<Guid>();
-        foreach (var node in graph.Nodes)
-        {
-            var reference = string.Equals(node.Type, "callAgentNode", StringComparison.OrdinalIgnoreCase)
-                ? node.Data?.SelectedAgent ?? node.Data?.SelectedBlock
-                : string.Equals(node.Type, "blockNode", StringComparison.OrdinalIgnoreCase)
-                    ? node.Data?.SelectedBlock ?? node.Data?.SelectedAgent
-                    : null;
-
-            if (ResourceFlowAccessHelpers.TryExtractFlowVersionId(reference, out var subFlowVersionId))
-            {
-                subFlowVersionIds.Add(subFlowVersionId);
-            }
-        }
-
         // IMPORTANT NOTE: a called agent is checked as its own agent with its own grants,
         // and the visited set stops a graph that calls itself directly or indirectly from recursing forever.
         // The root version is not pre-seeded, so a graph that calls the root re-checks it once.
+        var subFlowVersionIds = ResourceFlowAccessHelpers.CollectExecutableSubFlowVersionIds(graph);
         var pendingIds = subFlowVersionIds.Where(visitedVersionIds.Add).ToList();
         if (pendingIds.Count == 0)
         {
             return;
         }
 
-        var subFlowVersions = await _unitOfWork.FlowVersionRepo
-            .GetByConditionAsync(w => pendingIds.Contains(w.Id) && w.TenantId == tenantId)
-            .IgnoreQueryFilters()
-            .AsNoTracking()
-            .Select(w => new { w.Id, w.FlowId, w.ReactFlowObject })
-            .ToListAsync();
+        var subFlowVersions = await ResourceFlowAccessHelpers.GetAccessibleSubFlowVersionsAsync(
+            _unitOfWork,
+            tenantId,
+            authorizingUserIds,
+            pendingIds);
 
         foreach (var subFlowVersion in subFlowVersions)
         {
-            await CollectRunGraphsAsync(tenantId, subFlowVersion.FlowId, subFlowVersion.ReactFlowObject, graphs, visitedVersionIds);
+            var nextAuthorizers = new HashSet<Guid>(authorizingUserIds);
+            nextAuthorizers.UnionWith(ResourceFlowAccessHelpers.GetFlowAuthorizingUserIds(subFlowVersion));
+            await CollectRunGraphsAsync(
+                tenantId,
+                subFlowVersion.FlowId,
+                subFlowVersion.ReactFlowObject,
+                graphs,
+                visitedVersionIds,
+                nextAuthorizers.ToList());
         }
     }
 

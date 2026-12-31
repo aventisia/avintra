@@ -31,15 +31,15 @@ public class QueueTransactionController : BaseApiController
     [HttpPost("multiple-data")]
     public async Task<ActionResult<ServiceResponse<QueueTransactionDto>>> InsertMultipleTransactionsAsync([FromBody] QueueTransactionDto queueTransactionDto)
     {
-        return ResultHelper(await _queueTransactionService.InsertMultipleTransactionsAsync(queueTransactionDto));
+        return ResultHelper(await _queueTransactionService.InsertMultipleTransactionsAsync(queueTransactionDto, allowApiKey: false));
     }
 
     // Add multiple transactions (work item) to the specified queue
-    [AllowAnonymous, CustomAuthorize]
+    [AllowAnonymous, ApiKeyAuthorize("createQueueWorkItem", allowJwtAuth: true)]
     [HttpPost("data-items")]
     public async Task<ActionResult<ServiceResponse<QueueTransactionDto>>> AddTransactionAsync([FromBody] QueueTransactionDto queueTransactionDto)
     {
-        return ResultHelper(await _queueTransactionService.InsertMultipleTransactionsAsync(queueTransactionDto));
+        return ResultHelper(await _queueTransactionService.InsertMultipleTransactionsAsync(queueTransactionDto, allowApiKey: true));
     }
 
     // Modify the status of an existing transaction (e.g., Pending → In Progress → Completed/Failed)

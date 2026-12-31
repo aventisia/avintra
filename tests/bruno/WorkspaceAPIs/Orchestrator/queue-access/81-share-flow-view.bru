@@ -1,0 +1,39 @@
+meta {
+  name: Share the fixture flow with the recipient as View
+  type: http
+  seq: 81
+}
+
+post {
+  url: {{WORKSPACE_API_BASE_URL}}/resource-user-access/bulk
+  body: json
+  auth: bearer
+}
+
+auth:bearer {
+  token: {{QA_OWNER_TOKEN}}
+}
+
+body:json {
+  {
+    "resourceType": "Flow",
+    "resourceId": "{{QA_FLOW_ID}}",
+    "users": [
+      {
+        "accessLevel": "View",
+        "userId": "{{QA_RECIPIENT_ID}}"
+      }
+    ]
+  }
+}
+
+script:post-response {
+  const body = res.getBody();
+  test("Share the fixture flow with the recipient as View returns 200", function() {
+    expect(res.getStatus()).to.equal(200);
+  });
+}
+
+docs {
+  > AC8 setup: flow View access for by-agent.
+}

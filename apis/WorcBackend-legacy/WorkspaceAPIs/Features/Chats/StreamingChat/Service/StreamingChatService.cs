@@ -315,6 +315,7 @@ public class StreamingChatService : IStreamingChatService
             flowVersion.IsPublished ? ConfigureEnvironmentType.Prod : ConfigureEnvironmentType.Dev,
             flowVersion.Flow?.SpaceId,
             flowVersion.FlowId,
+            flowVersion.Id,
             flowVersion.ReactFlowObject);
 
         return resourceAccess.Data == true
@@ -1156,11 +1157,23 @@ public class StreamingChatService : IStreamingChatService
                     }
                 }
 
+                var queues = new List<string>();
+                if (obj.TryGetPropertyValue("queues", out var queuesNode) && queuesNode is JsonArray queuesArray)
+                {
+                    foreach (var q in queuesArray)
+                    {
+                        var queueName = q?.ToString();
+                        if (!string.IsNullOrWhiteSpace(queueName))
+                            queues.Add(queueName);
+                    }
+                }
+
                 toolConfig.Add(new
                 {
                     tool = obj.TryGetPropertyValue("tool", out var tool) ? tool?.ToString() : null,
                     credential_name = CredentialReferenceUtil.Resolve(obj),
                     actions,
+                    queues = queues.Count > 0 ? queues : null,
                 });
             }
         }
@@ -1274,6 +1287,7 @@ public class StreamingChatService : IStreamingChatService
                     action = action.Action,
                     approval = action.Approval,
                 }).ToList(),
+                queues = tool.Queues is { Count: > 0 } ? tool.Queues : null,
             })
             .ToList();
         var pronunciations = settings.Pronunciations

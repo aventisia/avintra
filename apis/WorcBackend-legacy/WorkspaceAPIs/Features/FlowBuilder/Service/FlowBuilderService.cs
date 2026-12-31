@@ -137,34 +137,19 @@ public class FlowBuilderService : IFlowBuilderService
 
         try
         {
-            // TODO: Implement access control logic to ensure the user has permission to access the specified subFlowIds.
-            // -----------------------------
-            // // Fetch the ConfigStore ResourceIds for the current user
-            // var accessibleResourceIds = await _resourceUserAccessService.GetAccessibleResourceIdsAsync(_userId, ResourceTypeEnum.FlowVersion);
-            // // Fetch the reactFlowObject for the specified subFlowIds that the user has access to
-            // var subFlows = await _unitOfWork.FlowVersionRepo
-            //     .GetByConditionAsync(w => subFlowIds.Contains(w.Id) && (w.IsTenantWideAccess || w.CreatedByUserId == _userId || accessibleResourceIds.Contains(w.Id)))
-            //     .Select(s => new FetchSubFlowDto
-            //     {
-            //         FlowVersionId = s.Id,
-            //         ReactFlowObject = s.ReactFlowObject
-            //     })
-            //     .ToListAsync();
-
-            // Fetch the reactFlowObject for the specified subFlowIds (TODO: without checking the user access for now)
-            // IMPORTANT: Must use .IgnoreQueryFilters() to bypass TenantId/SpaceId global filters during execution
-            var subFlows = await _unitOfWork.FlowVersionRepo
-                .GetByConditionAsync(w => subFlowIds.Contains(w.Id))
-                .IgnoreQueryFilters()
+            var subFlowVersions = await ResourceFlowAccessHelpers.GetAccessibleSubFlowVersionsAsync(
+                _unitOfWork,
+                _currentTenantService.CurrentTenantId,
+                new[] { _userId },
+                subFlowIds);
+            var subFlows = subFlowVersions
                 .Select(s => new FetchSubFlowDto
                 {
                     FlowVersionId = s.Id,
-                    ReactFlowObject = s.ReactFlowObject,
+                    ReactFlowObject = VoiceAgentGraphHelpers.RedactTranscriptWebhookSecret(s.ReactFlowObject),
                     InputOutputObject = s.InputOutputObject,
                 })
-                .ToListAsync();
-            foreach (var subFlow in subFlows)
-                subFlow.ReactFlowObject = VoiceAgentGraphHelpers.RedactTranscriptWebhookSecret(subFlow.ReactFlowObject);
+                .ToList();
 
             serviceResponse.Data = subFlows;
             serviceResponse.StatusCode = 200;

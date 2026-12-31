@@ -1,0 +1,53 @@
+meta {
+  name: Owner can turn on Everyone access
+  type: http
+  seq: 85
+}
+
+put {
+  url: {{WORKSPACE_API_BASE_URL}}/queue
+  body: json
+  auth: bearer
+}
+
+auth:bearer {
+  token: {{QA_OWNER_TOKEN}}
+}
+
+body:json {
+  {
+    "id": "{{QA_EDIT_QUEUE_ID}}",
+    "name": "{{QA_EDIT_QUEUE_NAME}}",
+    "type": "User",
+    "processingMode": "Manual",
+    "description": "queue access fixture",
+    "isUniqueReferencesEnforced": false,
+    "isStoredEncrypted": false,
+    "shouldRetryFailedItems": false,
+    "shouldRetryAbandonedItems": false,
+    "maximumRetryAttempts": 5,
+    "inputSchema": [
+      {"name":"Name","description":"Name","label":"Name","type":"string","isRequired":true,"isUsedForUniqueIdentifier":false}
+    ],
+    "outputSchema": null,
+    "statuses": [],
+    "isTenantWideAccess": true,
+    "credentialName": null,
+    "isDisabled": false,
+    "routeToQueues": null
+  }
+}
+
+script:post-response {
+  const body = res.getBody();
+  test("Owner can turn on Everyone access returns 200", function() {
+    expect(res.getStatus()).to.equal(200);
+  });
+  test("Everyone access is now on", function() {
+    expect(body?.data?.isTenantWideAccess).to.equal(true);
+  });
+}
+
+docs {
+  > AC8: the creator/Owner can change Everyone access.
+}

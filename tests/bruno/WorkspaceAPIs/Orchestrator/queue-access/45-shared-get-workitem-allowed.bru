@@ -1,0 +1,26 @@
+meta {
+  name: View share allows reading a work item by id
+  type: http
+  seq: 45
+}
+
+get {
+  url: {{WORKSPACE_API_BASE_URL}}/queue/workitem/{{QA_USER_ITEM_ID}}
+  body: none
+  auth: bearer
+}
+
+auth:bearer {
+  token: {{QA_RECIPIENT_TOKEN}}
+}
+
+script:post-response {
+  const body = res.getBody();
+  test("View share allows reading a work item by id returns 200", function() {
+    expect(res.getStatus()).to.equal(200);
+  });
+}
+
+docs {
+  > AC1: View share grants read.
+}

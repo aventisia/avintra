@@ -19,6 +19,11 @@ public class ExecutionGraphDto
     public List<SubFlowGraphDto> SubFlows { get; set; } = [];
 
     /// <summary>
+    /// The server-issued, short-lived run claim that authorizes queue node calls for this job.
+    /// </summary>
+    public string RunClaim { get; set; } = string.Empty;
+
+    /// <summary>
     /// The deployment environment of the executing flow ("dev" or "prod"), derived from the
     /// flow's publication status. Seeded into the node CallerContext so nodes forward
     /// "X-Env-Type" on outbound backend calls.

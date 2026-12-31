@@ -1,0 +1,26 @@
+meta {
+  name: View share can list events
+  type: http
+  seq: 62
+}
+
+get {
+  url: {{WORKSPACE_API_BASE_URL}}/queue/transaction-events/{{QA_USER_ITEM_ID}}/list
+  body: none
+  auth: bearer
+}
+
+auth:bearer {
+  token: {{QA_RECIPIENT_TOKEN}}
+}
+
+script:post-response {
+  const body = res.getBody();
+  test("View share can list events returns 200", function() {
+    expect(res.getStatus()).to.equal(200);
+  });
+}
+
+docs {
+  > AC4: events follow read access.
+}

@@ -1,0 +1,32 @@
+meta {
+  name: Flow viewer gets by-agent queue list with View level
+  type: http
+  seq: 82
+}
+
+get {
+  url: {{WORKSPACE_API_BASE_URL}}/queue/by-agent/{{QA_FLOW_VERSION_ID}}
+  body: none
+  auth: bearer
+}
+
+auth:bearer {
+  token: {{QA_RECIPIENT_TOKEN}}
+}
+
+script:post-response {
+  const body = res.getBody();
+  test("Flow viewer gets by-agent queue list with View level returns 200", function() {
+    expect(res.getStatus()).to.equal(200);
+  });
+  test("the assigned queue is returned with the caller View level", function() {
+    const rows = Array.isArray(body?.data) ? body.data : [];
+    const row = rows.find(item => item.id === bru.getGlobalEnvVar("QA_USER_QUEUE_ID"));
+    expect(row, "assigned queue missing").to.not.equal(undefined);
+    expect(String(row.accessLevel)).to.equal("View");
+  });
+}
+
+docs {
+  > AC8: a caller with flow access sees the assigned queue and its real access level instead of Owner.
+}

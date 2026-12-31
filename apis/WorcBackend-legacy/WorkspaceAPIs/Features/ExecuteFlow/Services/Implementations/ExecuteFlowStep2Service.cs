@@ -43,7 +43,7 @@ public class ExecuteFlowStep2Service : IExecuteFlowStep2Service
         _ = Task.Run(() => ExecuteInBackgroundAsync(flowExecutionArgs));
     }
 
-    private CallerContext CreateCallerContext(FlowExecutionArgs flowExecutionArgs, Job job)
+    private CallerContext CreateCallerContext(FlowExecutionArgs flowExecutionArgs, Job job, string runClaim)
     {
         var caller = new CallerContext
         {
@@ -52,7 +52,8 @@ public class ExecuteFlowStep2Service : IExecuteFlowStep2Service
             SpaceId = job.FlowVersion?.Flow?.SpaceId,
             AccessToken = flowExecutionArgs.AccessToken ?? string.Empty,
             AppBaseUrl = _environmentConfig.AppBaseUrl,
-            EnvType = flowExecutionArgs.EnvType
+            EnvType = flowExecutionArgs.EnvType,
+            RunClaim = runClaim
         };
         var jobId = job.Id;
         caller.SetCodeRunner((code, timeoutSeconds) => _codeRunService.RunAsync(jobId, caller, code, timeoutSeconds));
@@ -179,6 +180,15 @@ public class ExecuteFlowStep2Service : IExecuteFlowStep2Service
             }
 
             // Initialize the FlowProcessor with NodeProcessor and execute the flow
+            var runClaim = job.FlowVersion is null
+                ? string.Empty
+                : QueueRunClaimHelper.CreateClaim(
+                    _environmentConfig,
+                    job.TenantId,
+                    job.Id,
+                    job.FlowVersion.FlowId,
+                    job.FlowVersion.Id,
+                    job.FlowVersion.Settings);
             var initialVariables = new Dictionary<string, object?>
             {
                 ["_agent"] = new FlowMetadata
@@ -186,7 +196,7 @@ public class ExecuteFlowStep2Service : IExecuteFlowStep2Service
                     Id = flowExecutionArgs.FlowVersionId,
                     Name = flowExecutionArgs.FlowName
                 },
-                ["_caller"] = CreateCallerContext(flowExecutionArgs, job),
+                ["_caller"] = CreateCallerContext(flowExecutionArgs, job, runClaim),
                 ["_job"] = new JobContext
                 {
                     Id = job.Id,
@@ -290,6 +300,15 @@ public class ExecuteFlowStep2Service : IExecuteFlowStep2Service
             }
 
             // Initialize the FlowProcessor with NodeProcessor and execute the flow
+            var runClaim = job.FlowVersion is null
+                ? string.Empty
+                : QueueRunClaimHelper.CreateClaim(
+                    _environmentConfig,
+                    job.TenantId,
+                    job.Id,
+                    job.FlowVersion.FlowId,
+                    job.FlowVersion.Id,
+                    job.FlowVersion.Settings);
             var initialVariables = new Dictionary<string, object?>
             {
                 ["_agent"] = new FlowMetadata
@@ -297,7 +316,7 @@ public class ExecuteFlowStep2Service : IExecuteFlowStep2Service
                     Id = flowExecutionArgs.FlowVersionId,
                     Name = flowExecutionArgs.FlowName
                 },
-                ["_caller"] = CreateCallerContext(flowExecutionArgs, job),
+                ["_caller"] = CreateCallerContext(flowExecutionArgs, job, runClaim),
                 ["_job"] = new JobContext
                 {
                     Id = job.Id,

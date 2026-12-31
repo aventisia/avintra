@@ -12,13 +12,14 @@ public class QueueWorkItemService : IQueueWorkItemService
     private readonly IQueueTransactionEventService _queueTransactionEventService;
     private readonly IQueueStatusService _queueStatusService;
     private readonly ICurrentTenantService _currentTenantService;
+    private readonly EnvironmentConfig _environmentConfig;
     private static readonly SemaphoreSlim _semaphore = new SemaphoreSlim(1, 1);
 
     public QueueWorkItemService(
         ILogger<QueueWorkItemService> logger,
         IUnitOfWork unitOfWork,
         IHttpContextAccessor httpContextAccessor, IStringEncryptionService stringEncryptionService, IQueueTransactionEventService queueTransactionEventService,
-        IQueueStatusService queueStatusService, ICurrentTenantService currentTenantService)
+        IQueueStatusService queueStatusService, ICurrentTenantService currentTenantService, EnvironmentConfig environmentConfig)
     {
         // Extract the user ID from the HTTP context (user's UID)
         _userId = Guid.Parse(httpContextAccessor.HttpContext?.User?.FindFirstValue("uid") ?? Guid.Empty.ToString());
@@ -32,6 +33,37 @@ public class QueueWorkItemService : IQueueWorkItemService
         _queueTransactionEventService = queueTransactionEventService;
         _queueStatusService = queueStatusService;
         _currentTenantService = currentTenantService;
+        _environmentConfig = environmentConfig;
+    }
+
+    private Task<QueueRunClaim?> GetRunClaimAsync()
+        => QueueAccessHelpers.GetRunClaimAsync(
+            _httpContextAccessor.HttpContext,
+            _environmentConfig,
+            _unitOfWork,
+            _currentTenantService.CurrentTenantId);
+
+    private Task<QueueAccessInfo> GetAccessAsync(Queue queue, QueueRunClaim? runClaim)
+        => QueueAccessHelpers.GetAccessAsync(
+            queue,
+            _userId,
+            _unitOfWork,
+            runClaim,
+            _currentTenantService.CurrentSpaceId,
+            QueueAccessHelpers.GetToolAllowedQueueNames(_httpContextAccessor.HttpContext));
+
+    private Task<Queue?> ResolveQueueForWriteAsync(Guid? queueId, string? queueName)
+    {
+        var tenantId = _currentTenantService.CurrentTenantId;
+        var envType = _currentTenantService.CurrentEnvType;
+        var spaceId = _currentTenantService.CurrentSpaceId;
+
+        if (string.IsNullOrEmpty(queueName))
+        {
+            return QueueAccessHelpers.ResolveQueueByIdAsync(_unitOfWork, queueId ?? Guid.Empty, tenantId, envType);
+        }
+
+        return QueueAccessHelpers.ResolveQueueByNameAsync(_unitOfWork, queueName, tenantId, envType, spaceId);
     }
 
     // Returns the user's display name (First Name + Last Name) from the "name" claim,
@@ -76,11 +108,33 @@ public class QueueWorkItemService : IQueueWorkItemService
 
         try
         {
+            var queue = await QueueAccessHelpers.ResolveQueueByIdAsync(
+                _unitOfWork,
+                queueId,
+                _currentTenantService.CurrentTenantId,
+                _currentTenantService.CurrentEnvType);
+
+            if (queue == null)
+            {
+                serviceResponse.StatusCode = 404;
+                serviceResponse.Message = "Queue not found.";
+                return serviceResponse;
+            }
+
+            var access = await GetAccessAsync(queue, await GetRunClaimAsync());
+            if (!access.CanRead)
+            {
+                serviceResponse.StatusCode = 403;
+                serviceResponse.Message = "You do not have access to this queue.";
+                return serviceResponse;
+            }
+
             // Query the workitems for the specified queue. Transactions whose RetryTime is set to a
             // future time are not eligible for processing yet and are excluded.
             var queueWorkitems = await _unitOfWork.QueueTransactionRepo
                 .GetByConditionAsync(w =>
-                    w.QueueId == queueId
+                    w.TenantId == _currentTenantService.CurrentTenantId &&
+                    w.QueueId == queue.Id
                 )
                 .Include(i => i.Queue)
                 .OrderBy(o => o.CreatedOn)
@@ -217,31 +271,31 @@ public class QueueWorkItemService : IQueueWorkItemService
             Message = "Failed to retrieve queue workitems. Please try again later."
         };
 
+        var semaphoreHeld = false;
         try
         {
-            // Retrieve the queue matching the specified name/id. Filter explicitly by the current
-            // tenant and bypass the global tenant/space query filters so runner/node-originated
-            // calls (which have no space context) can resolve queues scoped to the tenant.
-            var queue = await _unitOfWork.QueueRepo
-                .GetByConditionAsync(q =>
-                    q.EnvType == _currentTenantService.CurrentEnvType &&
-                    q.TenantId == _currentTenantService.CurrentTenantId &&
-                    (!string.IsNullOrEmpty(queueFilterRequestDto.QueueName)
-                        ? q.Name.ToLower() == queueFilterRequestDto.QueueName.ToLower()
-                        : q.Id == queueFilterRequestDto.QueueId)
-                )
-                .IgnoreQueryFilters()
-                .FirstOrDefaultAsync();
+            var queue = await ResolveQueueForWriteAsync(queueFilterRequestDto.QueueId, queueFilterRequestDto.QueueName);
 
             if (queue == null)
             {
                 _logger.LogWarning("Queue not found for Queue ID: {QueueId}", queueFilterRequestDto.QueueId);
+                serviceResponse.StatusCode = 404;
                 serviceResponse.Message = "Queue not found.";
+                return serviceResponse;
+            }
+
+            var runClaim = await GetRunClaimAsync();
+            var access = await GetAccessAsync(queue, runClaim);
+            if (!access.CanRead)
+            {
+                serviceResponse.StatusCode = 403;
+                serviceResponse.Message = "You do not have access to this queue.";
                 return serviceResponse;
             }
 
             // Ensure thread safety while processing
             await _semaphore.WaitAsync();
+            semaphoreHeld = true;
 
             var workitems = await _unitOfWork.QueueTransactionRepo
                 .GetByConditionAsync(w =>
@@ -408,7 +462,10 @@ public class QueueWorkItemService : IQueueWorkItemService
         }
         finally
         {
-            _semaphore.Release();
+            if (semaphoreHeld)
+            {
+                _semaphore.Release();
+            }
         }
 
         return serviceResponse;
@@ -426,24 +483,21 @@ public class QueueWorkItemService : IQueueWorkItemService
 
         try
         {
-            // Retrieve the queue based on name or ID. Filter explicitly by the current tenant and
-            // bypass the global tenant/space query filters so runner/node-originated calls (which
-            // have no space context) can resolve queues scoped to the tenant.
-            var queue = await _unitOfWork.QueueRepo
-                .GetByConditionAsync(w =>
-                    w.EnvType == _currentTenantService.CurrentEnvType &&
-                    w.TenantId == _currentTenantService.CurrentTenantId &&
-                    (!string.IsNullOrEmpty(queueFilterRequestDto.QueueName)
-                        ? w.Name.ToLower() == queueFilterRequestDto.QueueName.ToLower()
-                        : w.Id == queueFilterRequestDto.QueueId)
-                )
-                .IgnoreQueryFilters()
-                .FirstOrDefaultAsync();
+            var queue = await ResolveQueueForWriteAsync(queueFilterRequestDto.QueueId, queueFilterRequestDto.QueueName);
 
             if (queue == null)
             {
                 _logger.LogWarning("Queue not found for Queue ID: {QueueId}", queueFilterRequestDto.QueueId);
+                serviceResponse.StatusCode = 404;
                 serviceResponse.Message = "Queue not found.";
+                return serviceResponse;
+            }
+
+            var access = await GetAccessAsync(queue, await GetRunClaimAsync());
+            if (!access.CanProcess)
+            {
+                serviceResponse.StatusCode = 403;
+                serviceResponse.Message = "You do not have access to process this queue.";
                 return serviceResponse;
             }
 
@@ -579,7 +633,7 @@ public class QueueWorkItemService : IQueueWorkItemService
 
                     return serviceResponse;
                 }
-                await _queueTransactionEventService.CreateQueueTransactionEventAsync(new QueueTransactionEventDto()
+                await _queueTransactionEventService.CreateInternalQueueTransactionEventAsync(new QueueTransactionEventDto()
                 {
                     QueueTransactionId = nextWorkItem.Id,
                     EventType = QueueTransactionEventEnum.StatusChange,
@@ -631,11 +685,21 @@ public class QueueWorkItemService : IQueueWorkItemService
                 .AsNoTracking()
                 .SingleOrDefaultAsync();
 
-            // Check if the workitem was found
-            if (queueWorkitem == null)
+            // Check if the workitem was found and its queue is in the request environment
+            if (queueWorkitem?.Queue == null ||
+                queueWorkitem.Queue.TenantId != _currentTenantService.CurrentTenantId ||
+                queueWorkitem.Queue.EnvType != _currentTenantService.CurrentEnvType)
             {
                 serviceResponse.StatusCode = 404;
                 serviceResponse.Message = "Queue workitem not found.";
+                return serviceResponse;
+            }
+
+            var access = await GetAccessAsync(queueWorkitem.Queue, await GetRunClaimAsync());
+            if (!access.CanRead)
+            {
+                serviceResponse.StatusCode = 403;
+                serviceResponse.Message = "You do not have access to this queue.";
                 return serviceResponse;
             }
 
@@ -664,27 +728,29 @@ public class QueueWorkItemService : IQueueWorkItemService
 
         try
         {
-            // Retrieve the target queue (by ID or name). Filter explicitly by the current tenant and
-            // bypass the global tenant/space query filters so runner/node-originated calls (which
-            // have no space context) can resolve the queue scoped to the tenant.
-            var queue = await _unitOfWork.QueueRepo
-                .GetByConditionAsync(w =>
-                    w.EnvType == _currentTenantService.CurrentEnvType &&
-                    w.TenantId == _currentTenantService.CurrentTenantId &&
-                    (string.IsNullOrEmpty(queueWorkItemDto.QueueName)
-                        ? w.Id == queueWorkItemDto.QueueId
-                        : w.Name.ToLower() == queueWorkItemDto.QueueName.ToLower())
-                )
-                .IgnoreQueryFilters()
-                .Include(i => i.QueueTransactions)
-                .SingleOrDefaultAsync();
-
-            if (queue == null)
+            var resolvedQueue = await ResolveQueueForWriteAsync(queueWorkItemDto.QueueId, queueWorkItemDto.QueueName);
+            if (resolvedQueue == null)
             {
                 _logger.LogWarning("Queue not found. QueueId: {QueueId}, QueueName: {QueueName}", queueWorkItemDto.QueueId, queueWorkItemDto.QueueName);
+                serviceResponse.StatusCode = 404;
                 serviceResponse.Message = "Specified queue does not exist.";
                 return serviceResponse;
             }
+
+            var access = await GetAccessAsync(resolvedQueue, await GetRunClaimAsync());
+            var isToolCall = QueueAccessHelpers.GetToolAllowedQueueNames(_httpContextAccessor.HttpContext) is not null;
+            if ((!QueueAccessHelpers.IsApiKeyRequest(_httpContextAccessor.HttpContext) || isToolCall) && !access.CanAdd)
+            {
+                serviceResponse.StatusCode = 403;
+                serviceResponse.Message = "You do not have access to add items to this queue.";
+                return serviceResponse;
+            }
+
+            var queue = await _unitOfWork.QueueRepo
+                .GetByConditionAsync(w => w.Id == resolvedQueue.Id)
+                .IgnoreQueryFilters()
+                .Include(i => i.QueueTransactions)
+                .SingleAsync();
 
             // Deserialize input schema from the queue definition
             var inputSchema = System.Text.Json.JsonSerializer.Deserialize<List<QueueSchemaDefinitionDto>>(
@@ -1019,10 +1085,22 @@ public class QueueWorkItemService : IQueueWorkItemService
                .SingleOrDefaultAsync();
 
             // If the work item does not exist, log the issue and return early with a failure message
-            if (queueWorkItem == null)
+            if (queueWorkItem?.Queue == null ||
+                queueWorkItem.Queue.TenantId != _currentTenantService.CurrentTenantId ||
+                queueWorkItem.Queue.EnvType != _currentTenantService.CurrentEnvType)
             {
                 _logger.LogWarning("Queue workitem ID {QueueWorkitemId} not found. Update aborted.", queueWorkItemDto.Id);
+                serviceResponse.StatusCode = 404;
                 serviceResponse.Message = "Queue workitem not found.";
+                return serviceResponse;
+            }
+
+            var runClaim = await GetRunClaimAsync();
+            var access = await GetAccessAsync(queueWorkItem.Queue, runClaim);
+            if (!access.CanProcess)
+            {
+                serviceResponse.StatusCode = 403;
+                serviceResponse.Message = "You do not have access to process this queue.";
                 return serviceResponse;
             }
 
@@ -1168,12 +1246,12 @@ public class QueueWorkItemService : IQueueWorkItemService
                 var routeQueue = _queueStatusService.GetRouteQueue(queueWorkItem.Queue, queueWorkItemDto.Status);
                 if (!string.IsNullOrWhiteSpace(routeQueue))
                 {
-                    var (routed, routeMessage) = await RouteWorkItemToQueueAsync(queueWorkItem.Id, routeQueue);
+                    var (routed, routeMessage, routeStatusCode) = await RouteWorkItemToQueueAsync(queueWorkItem.Id, routeQueue, runClaim);
 
                     if (!routed)
                     {
                         serviceResponse.Message = routeMessage;
-                        serviceResponse.StatusCode = 409;
+                        serviceResponse.StatusCode = routeStatusCode;
                         return serviceResponse;
                     }
 
@@ -1234,7 +1312,7 @@ public class QueueWorkItemService : IQueueWorkItemService
 
             if (queueWorkItem.Status == QueueTransactionStatusTypesEnum.Completed.ToString())
             {
-                await _queueTransactionEventService.CreateQueueTransactionEventAsync(new QueueTransactionEventDto()
+                await _queueTransactionEventService.CreateInternalQueueTransactionEventAsync(new QueueTransactionEventDto()
                 {
                     QueueTransactionId = queueWorkItem.Id,
                     EventType = QueueTransactionEventEnum.Closed,
@@ -1267,13 +1345,15 @@ public class QueueWorkItemService : IQueueWorkItemService
 
         try
         {
-            var (success, message) = await RouteWorkItemToQueueAsync(
+            var runClaim = await GetRunClaimAsync();
+            var (success, message, statusCode) = await RouteWorkItemToQueueAsync(
                 routeQueueWorkItemRequestDto.Id,
-                routeQueueWorkItemRequestDto.QueueName);
+                routeQueueWorkItemRequestDto.QueueName,
+                runClaim);
 
             serviceResponse.Data = success;
             serviceResponse.Message = message;
-            serviceResponse.StatusCode = success ? 200 : 409;
+            serviceResponse.StatusCode = statusCode;
         }
         catch (Exception ex)
         {
@@ -1292,8 +1372,8 @@ public class QueueWorkItemService : IQueueWorkItemService
     /// payload, inserts a new transaction into the destination queue, and marks the
     /// source work item as completed.
     /// </summary>
-    /// <returns>A tuple indicating success and a human-readable message.</returns>
-    private async Task<(bool Success, string Message)> RouteWorkItemToQueueAsync(Guid workItemId, string destinationQueueName)
+    /// <returns>A tuple indicating success, a human-readable message and the response status code.</returns>
+    private async Task<(bool Success, string Message, int StatusCode)> RouteWorkItemToQueueAsync(Guid workItemId, string destinationQueueName, QueueRunClaim? runClaim)
     {
         // Retrieve the work item to be moved, including its source queue information. Filter
         // explicitly by the current tenant and bypass the global tenant/space query filters so
@@ -1307,29 +1387,47 @@ public class QueueWorkItemService : IQueueWorkItemService
             .Include(i => i.Queue)
             .SingleOrDefaultAsync();
 
-        if (existingWorkItem == null)
+        if (existingWorkItem?.Queue == null ||
+            existingWorkItem.Queue.TenantId != _currentTenantService.CurrentTenantId ||
+            existingWorkItem.Queue.EnvType != _currentTenantService.CurrentEnvType)
         {
             _logger.LogWarning("Work item {WorkItemId} was not found.", workItemId);
-            return (false, "Work item not found.");
+            return (false, "Work item not found.", 404);
+        }
+
+        var sourceAccess = await GetAccessAsync(existingWorkItem.Queue, runClaim);
+        if (!sourceAccess.CanProcess)
+        {
+            return (false, "You do not have access to process this queue.", 403);
         }
 
         // Retrieve the destination queue and its existing transactions. Filter explicitly by the
         // current tenant and bypass the global tenant/space query filters so runner/node-originated
         // calls can resolve the destination queue scoped to the tenant.
-        var destinationQueue = await _unitOfWork.QueueRepo
-            .GetByConditionAsync(w =>
-                w.EnvType == _currentTenantService.CurrentEnvType &&
-                w.TenantId == _currentTenantService.CurrentTenantId &&
-                w.Name.ToLower() == destinationQueueName.ToLower())
-            .IgnoreQueryFilters()
-            .Include(i => i.QueueTransactions)
-            .FirstOrDefaultAsync();
+        var resolvedDestinationQueue = await QueueAccessHelpers.ResolveQueueByNameAsync(
+            _unitOfWork,
+            destinationQueueName,
+            _currentTenantService.CurrentTenantId,
+            _currentTenantService.CurrentEnvType,
+            _currentTenantService.CurrentSpaceId);
 
-        if (destinationQueue == null)
+        if (resolvedDestinationQueue == null)
         {
             _logger.LogWarning("Destination queue '{QueueName}' was not found.", destinationQueueName);
-            return (false, "Destination queue not found.");
+            return (false, "Destination queue not found.", 404);
         }
+
+        var destinationAccess = await GetAccessAsync(resolvedDestinationQueue, runClaim);
+        if (!destinationAccess.CanAdd && !destinationAccess.CanProcess)
+        {
+            return (false, "You do not have access to route items to this queue.", 403);
+        }
+
+        var destinationQueue = await _unitOfWork.QueueRepo
+            .GetByConditionAsync(w => w.Id == resolvedDestinationQueue.Id)
+            .IgnoreQueryFilters()
+            .Include(i => i.QueueTransactions)
+            .SingleAsync();
 
         // Load the destination queue schema used for validation
         var inputSchema = System.Text.Json.JsonSerializer.Deserialize<List<QueueSchemaDefinitionDto>>(
@@ -1362,7 +1460,7 @@ public class QueueWorkItemService : IQueueWorkItemService
         // Ensure the work item contains payload data
         if (string.IsNullOrWhiteSpace(existingWorkItem.PayloadData))
         {
-            return (false, "Work item payload is empty.");
+            return (false, "Work item payload is empty.", 409);
         }
 
         // Parse the existing payload and wrap it into an array for validation logic.
@@ -1455,7 +1553,7 @@ public class QueueWorkItemService : IQueueWorkItemService
         // Stop processing if validation fails
         if (hasErrors)
         {
-            return (false, "Work item validation failed. The work item was not moved.");
+            return (false, "Work item validation failed. The work item was not moved.", 409);
         }
 
         // Mark the original work item as completed.
@@ -1474,18 +1572,18 @@ public class QueueWorkItemService : IQueueWorkItemService
                 existingWorkItem.Id,
                 destinationQueue.Name);
 
-            return (false, "Failed to move the work item. Please try again.");
+            return (false, "Failed to move the work item. Please try again.", 500);
         }
 
         // Record routing and closure events for the original work item.
-        await _queueTransactionEventService.CreateQueueTransactionEventAsync(new QueueTransactionEventDto()
+        await _queueTransactionEventService.CreateInternalQueueTransactionEventAsync(new QueueTransactionEventDto()
         {
             QueueTransactionId = existingWorkItem.Id,
             EventType = QueueTransactionEventEnum.QueueTransactionRouted,
             Data = destinationQueue.Name,
         });
 
-        await _queueTransactionEventService.CreateQueueTransactionEventAsync(new QueueTransactionEventDto()
+        await _queueTransactionEventService.CreateInternalQueueTransactionEventAsync(new QueueTransactionEventDto()
         {
             QueueTransactionId = existingWorkItem.Id,
             EventType = QueueTransactionEventEnum.Closed,
@@ -1503,10 +1601,10 @@ public class QueueWorkItemService : IQueueWorkItemService
                 existingWorkItem.Id,
                 destinationQueue.Name);
 
-            return (false, "Failed to move the work item. Please try again.");
+            return (false, "Failed to move the work item. Please try again.", 500);
         }
 
-        return (true, "Work item moved successfully.");
+        return (true, "Work item moved successfully.", 200);
     }
 
     // Delete a workitem from the queue
@@ -1529,12 +1627,24 @@ public class QueueWorkItemService : IQueueWorkItemService
                     w.TenantId == _currentTenantService.CurrentTenantId &&
                     w.Id == workitemId)
                 .IgnoreQueryFilters()
+                .Include(i => i.Queue)
                 .SingleOrDefaultAsync();
 
-            if (queueWorkItem == null)
+            if (queueWorkItem?.Queue == null ||
+                queueWorkItem.Queue.TenantId != _currentTenantService.CurrentTenantId ||
+                queueWorkItem.Queue.EnvType != _currentTenantService.CurrentEnvType)
             {
                 _logger.LogWarning("Queue Workitem Id {QueueWorkitemId} not found for deletion.", workitemId);
+                serviceResponse.StatusCode = 404;
                 serviceResponse.Message = "Queue workitem not found.";
+                return serviceResponse;
+            }
+
+            var access = await GetAccessAsync(queueWorkItem.Queue, await GetRunClaimAsync());
+            if (!access.CanDeleteItem)
+            {
+                serviceResponse.StatusCode = 403;
+                serviceResponse.Message = "You do not have access to delete items from this queue.";
                 return serviceResponse;
             }
 
@@ -1576,14 +1686,40 @@ public class QueueWorkItemService : IQueueWorkItemService
         {
             // Fetch queue workitems that match the provided IDs
             var queueWorkitems = await _unitOfWork.QueueTransactionRepo
-                                                     .GetByConditionAsync(w => queueWorkitemIds.Contains(w.Id))
+                                                     .GetByConditionAsync(w =>
+                                                         w.TenantId == _currentTenantService.CurrentTenantId &&
+                                                         queueWorkitemIds.Contains(w.Id))
+                                                     .IgnoreQueryFilters()
+                                                     .Include(w => w.Queue)
                                                      .ToListAsync();
 
             // If no matching workitems are found, return early
             if (queueWorkitems.Count == 0)
             {
+                serviceResponse.StatusCode = 404;
                 serviceResponse.Message = "No queue workitems found for the given IDs.";
                 return serviceResponse;
+            }
+
+            var runClaim = await GetRunClaimAsync();
+            foreach (var queueWorkitem in queueWorkitems)
+            {
+                if (queueWorkitem.Queue == null ||
+                    queueWorkitem.Queue.TenantId != _currentTenantService.CurrentTenantId ||
+                    queueWorkitem.Queue.EnvType != _currentTenantService.CurrentEnvType)
+                {
+                    serviceResponse.StatusCode = 404;
+                    serviceResponse.Message = "Queue workitem not found.";
+                    return serviceResponse;
+                }
+
+                var access = await GetAccessAsync(queueWorkitem.Queue, runClaim);
+                if (!access.CanDeleteItem)
+                {
+                    serviceResponse.StatusCode = 403;
+                    serviceResponse.Message = "You do not have access to delete items from this queue.";
+                    return serviceResponse;
+                }
             }
 
             // Perform deletion

@@ -1,0 +1,30 @@
+meta {
+  name: Dev legacy transaction cannot be read with a Prod header
+  type: http
+  seq: 49
+}
+
+get {
+  url: {{WORKSPACE_API_BASE_URL}}/queue-transaction/{{QA_USER_ITEM_ID}}
+  body: none
+  auth: bearer
+}
+
+auth:bearer {
+  token: {{QA_RECIPIENT_TOKEN}}
+}
+
+headers {
+  X-Env-Type: Prod
+}
+
+script:post-response {
+  const body = res.getBody();
+  test("Dev legacy transaction cannot be read with a Prod header returns 404", function() {
+    expect(res.getStatus()).to.equal(404);
+  });
+}
+
+docs {
+  > AC2: legacy by-id enforces the queue environment.
+}

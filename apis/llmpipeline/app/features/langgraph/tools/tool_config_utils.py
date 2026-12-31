@@ -25,6 +25,17 @@ TOOL_SOURCE_PLATFORM = "platform"
 RUN_PYTHON_CONFIG_TOOL = "builtin.run_python"
 RUN_PYTHON_TOOL_NAME = "run_python"
 
+# Built-in platform tool that is not a library catalog row.
+BUILTIN_QUEUE_TOOL = "queues"
+
+
+def is_builtin_queues_entry(config: Any) -> bool:
+    """Whether a tool config entry targets the built-in Queues tool."""
+
+    if (field(config, "tool", "") or "").strip().lower() != BUILTIN_QUEUE_TOOL:
+        return False
+    return field(config, "queues", None) is not None
+
 
 def field(obj: Any, name: str, default: Any = None) -> Any:
     """Read ``name`` from a pydantic-style object or a plain dict.
@@ -63,6 +74,7 @@ def platform_candidate_entries(tool_config: list[Any] | None) -> list[Any]:
         for config in tool_config or []
         if explicit_tool_source(config) in (None, TOOL_SOURCE_PLATFORM)
         and field(config, "tool", "") != RUN_PYTHON_CONFIG_TOOL
+        and not is_builtin_queues_entry(config)
     ]
 
 
@@ -133,7 +145,12 @@ def configured_tool_roots(
         if exclude_source and tool_source(config) == exclude_source:
             continue
         tool = (field(config, "tool", "") or "").strip()
-        if tool and tool != RUN_PYTHON_CONFIG_TOOL and tool not in roots:
+        if (
+            tool
+            and tool != RUN_PYTHON_CONFIG_TOOL
+            and not is_builtin_queues_entry(config)
+            and tool not in roots
+        ):
             roots.append(tool)
     return roots
 

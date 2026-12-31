@@ -47,9 +47,10 @@ public interface IResourceFlowAccessService
     /// <param name="envType">The environment the run uses.</param>
     /// <param name="spaceId">The space the run resolves resources in; null or <see cref="Guid.Empty"/> means Central.</param>
     /// <param name="flowId">The flow (agent) that owns the root graph.</param>
+    /// <param name="flowVersionId">The root flow version whose graph is validated, when known.</param>
     /// <param name="reactFlowObject">The saved React Flow graph of the root flow version.</param>
     /// <returns>A service response that is 200 when every reference is allowed, 400 for invalid resource configuration, or 403 with a message naming each blocking resource.</returns>
-    Task<ServiceResponse<bool>> ValidateRunResourceAccessAsync(Guid tenantId, ConfigureEnvironmentType envType, Guid? spaceId, Guid flowId, string? reactFlowObject);
+    Task<ServiceResponse<bool>> ValidateRunResourceAccessAsync(Guid tenantId, ConfigureEnvironmentType envType, Guid? spaceId, Guid flowId, Guid? flowVersionId, string? reactFlowObject);
 
     /// <summary>
     /// Retrieves, in one query, the identifiers of the resources assigned to each of the given flows.
