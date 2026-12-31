@@ -1,0 +1,49 @@
+meta {
+  name: Insert platform folder with tenant name merges it
+  type: http
+  seq: 6
+}
+
+post {
+  url: {{WORKSPACE_API_BASE_URL}}/skill-folder/platform
+  body: json
+  auth: none
+}
+
+body:json {
+  {
+    "name": "placeholder",
+    "description": "Platform folder description",
+    "color": "violet"
+  }
+}
+
+script:pre-request {
+  const login = await bru.sendRequest({
+    url: `${bru.getEnvVar("ACCOUNTS_API_BASE_URL")}/auth/login`,
+    method: "POST",
+    data: { email: bru.getEnvVar("SA_EMAIL"), pwd: bru.getEnvVar("SA_PWD") },
+  });
+  const token = login?.data?.data?.accessToken;
+  if (!token) {
+    throw new Error("SA login failed; set SA_EMAIL and SA_PWD");
+  }
+  req.setHeader("Authorization", `Bearer ${token}`);
+  req.setBody({
+    name: bru.getGlobalEnvVar("MERGE_FOLDER_NAME"),
+    description: "Platform folder description",
+    color: "violet",
+  });
+}
+
+script:post-response {
+  const body = res.getBody();
+  test("platform skill folder is added with 201 and is global", function() {
+    expect(res.getStatus()).to.equal(201);
+    expect(body.data.isGlobal).to.equal(true);
+    expect(body.data.color).to.equal("violet");
+  });
+  if (res.getStatus() == 201) {
+    bru.setGlobalEnvVar("PLATFORM_SKILL_FOLDER_ID", body.data.id);
+  }
+}

@@ -84,6 +84,7 @@ public static class AppServicesExtension
         config.Apply(new KnowledgeBaseMappingProfile());
         config.Apply(new KnowledgeBaseFileMappingProfile());
         config.Apply(new SkillMappingProfile());
+        config.Apply(new SkillFoldersTableMappingProfile());
         config.Apply(new JobExecutionLogMappingProfile());
         config.Apply(new ResourceUserAccessMappingProfile());
         config.Apply(new ResourceFlowAccessMappingProfile());
@@ -196,6 +197,7 @@ public static class AppServicesExtension
         services.AddScoped<IKnowledgeBaseService, KnowledgeBaseService>();
         services.AddScoped<IKnowledgeBaseFileService, KnowledgeBaseFileService>();
         services.AddScoped<ISkillRegistryService, SkillRegistryService>();
+        services.AddScoped<ISkillFoldersTableService, SkillFoldersTableService>();
         services.AddScoped<ISkillRegistryFileService, SkillRegistryFileService>();
         services.AddScoped<ISkillRegistryVersionService, SkillRegistryVersionService>();
         services.AddScoped<ISkillRegistryVersionRecorder, SkillRegistryVersionRecorder>();

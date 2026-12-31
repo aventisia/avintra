@@ -1,0 +1,148 @@
+meta {
+  name: Renaming a platform folder merges the same-named tenant folder
+  type: http
+  seq: 23
+}
+
+put {
+  url: {{WORKSPACE_API_BASE_URL}}/skill-folder/platform
+  body: json
+  auth: bearer
+}
+
+auth:bearer {
+  token: {{SKILL_FOLDER_SA_TOKEN}}
+}
+
+body:json {
+  {
+    "id": "{{SKILL_FOLDER_RENAME_PLATFORM_ID}}",
+    "name": "placeholder",
+    "description": "Platform description wins",
+    "color": "violet"
+  }
+}
+
+script:pre-request {
+  const baseUrl = bru.getEnvVar("WORKSPACE_API_BASE_URL");
+  const saLogin = await bru.sendRequest({
+    url: `${bru.getEnvVar("ACCOUNTS_API_BASE_URL")}/auth/login`,
+    method: "POST",
+    data: { email: bru.getEnvVar("SA_EMAIL"), pwd: bru.getEnvVar("SA_PWD") },
+  });
+  const saToken = saLogin?.data?.data?.accessToken;
+  if (!saToken) {
+    throw new Error("SA login failed; set SA_EMAIL and SA_PWD");
+  }
+  const saHeaders = { Authorization: `Bearer ${saToken}`, "Content-Type": "application/json" };
+  const tenantHeaders = {
+    Authorization: `Bearer ${bru.getGlobalEnvVar("ACCESS_TOKEN")}`,
+    "Content-Type": "application/json",
+  };
+
+  const platformFolder = await bru.sendRequest({
+    url: `${baseUrl}/skill-folder/platform`,
+    method: "POST",
+    headers: saHeaders,
+    data: { name: `Platform Rename Fixture ${Date.now()}`, color: "rose" },
+  });
+  const platformFolderId = platformFolder?.data?.data?.id;
+  if (!platformFolderId) {
+    throw new Error("Could not create the platform folder: " + JSON.stringify(platformFolder?.data));
+  }
+  const tenantName = `Tenant Rename Merge ${Date.now()}`;
+  const tenantFolder = await bru.sendRequest({
+    url: `${baseUrl}/skill-folder`,
+    method: "POST",
+    headers: tenantHeaders,
+    data: { name: tenantName, color: "sky" },
+  });
+  const tenantFolderId = tenantFolder?.data?.data?.id;
+  if (!tenantFolderId) {
+    throw new Error("Could not create the tenant folder: " + JSON.stringify(tenantFolder?.data));
+  }
+  const tenantSkill = await bru.sendRequest({
+    url: `${baseUrl}/skill-registry`,
+    method: "POST",
+    headers: tenantHeaders,
+    data: {
+      name: `rename-merge-skill-${Date.now()}`,
+      description: "Skill in a tenant folder merged by platform rename",
+      folderId: tenantFolderId,
+      isGlobal: false,
+      isTenantWideAccess: false,
+      isActive: true,
+      isDisabled: false,
+    },
+  });
+  const tenantSkillId = tenantSkill?.data?.data?.id;
+  if (!tenantSkillId) {
+    throw new Error("Could not create the tenant skill: " + JSON.stringify(tenantSkill?.data));
+  }
+
+  bru.setVar("SKILL_FOLDER_SA_TOKEN", saToken);
+  bru.setVar("SKILL_FOLDER_RENAME_PLATFORM_ID", platformFolderId);
+  bru.setVar("SKILL_FOLDER_RENAME_TENANT_ID", tenantFolderId);
+  bru.setVar("SKILL_FOLDER_RENAME_TENANT_NAME", tenantName);
+  bru.setVar("SKILL_FOLDER_RENAME_SKILL_ID", tenantSkillId);
+  req.setBody({
+    id: platformFolderId,
+    name: tenantName,
+    description: "Platform description wins",
+    color: "violet",
+  });
+}
+
+script:post-response {
+  test("renaming the platform folder succeeds with platform details", function() {
+    expect(res.getStatus()).to.equal(200);
+    expect(res.getBody().data.description).to.equal("Platform description wins");
+    expect(res.getBody().data.color).to.equal("violet");
+  });
+
+  const baseUrl = bru.getEnvVar("WORKSPACE_API_BASE_URL");
+  const saToken = bru.getVar("SKILL_FOLDER_SA_TOKEN");
+  const platformFolderId = bru.getVar("SKILL_FOLDER_RENAME_PLATFORM_ID");
+  const tenantFolderId = bru.getVar("SKILL_FOLDER_RENAME_TENANT_ID");
+  const tenantSkillId = bru.getVar("SKILL_FOLDER_RENAME_SKILL_ID");
+  const tenantHeaders = {
+    Authorization: `Bearer ${bru.getGlobalEnvVar("ACCESS_TOKEN")}`,
+    "Content-Type": "application/json",
+  };
+
+  const folders = await bru.sendRequest({
+    url: `${baseUrl}/skill-folder/list`,
+    method: "GET",
+    headers: tenantHeaders,
+  });
+  test("the merged tenant folder is gone", function() {
+    const ids = (folders?.data?.data ?? []).map((folder) => folder.id);
+    expect(ids).to.include(platformFolderId);
+    expect(ids).to.not.include(tenantFolderId);
+  });
+
+  const skill = await bru.sendRequest({
+    url: `${baseUrl}/skill-registry/${tenantSkillId}`,
+    method: "GET",
+    headers: tenantHeaders,
+  });
+  test("the tenant skill moved into the platform folder", function() {
+    expect(skill.status).to.equal(200);
+    expect(skill?.data?.data?.folderId).to.equal(platformFolderId);
+  });
+
+  if (tenantSkillId) {
+    await bru.sendRequest({
+      url: `${baseUrl}/skill-registry/${tenantSkillId}`,
+      method: "DELETE",
+      headers: tenantHeaders,
+    });
+  }
+  if (platformFolderId && saToken) {
+    await bru.sendRequest({
+      url: `${baseUrl}/skill-folder/platform/${platformFolderId}`,
+      method: "DELETE",
+      headers: { Authorization: `Bearer ${saToken}`, "Content-Type": "application/json" },
+    });
+  }
+}

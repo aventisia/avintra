@@ -1,0 +1,97 @@
+meta {
+  name: Move skill to folder
+  type: http
+  seq: 46
+}
+
+put {
+  url: {{WORKSPACE_API_BASE_URL}}/skill-registry/folder
+  body: json
+  auth: bearer
+}
+
+auth:bearer {
+  token: {{ACCESS_TOKEN}}
+}
+
+body:json {
+  {
+    "skillId": "{{MOVE_SKILL_ID}}",
+    "folderId": "{{MOVE_SKILL_FOLDER_ID}}"
+  }
+}
+
+script:pre-request {
+  const baseUrl = bru.getEnvVar("WORKSPACE_API_BASE_URL");
+  const headers = {
+    Authorization: `Bearer ${bru.getEnvVar("ACCESS_TOKEN")}`,
+    "Content-Type": "application/json",
+  };
+  const folder = await bru.sendRequest({
+    url: `${baseUrl}/skill-folder`,
+    method: "POST",
+    headers,
+    data: { name: `Move Target ${Date.now()}`, color: "sky" },
+  });
+  const folderId = folder?.data?.data?.id;
+  if (!folderId) {
+    throw new Error("Could not create a skill folder: " + JSON.stringify(folder?.data));
+  }
+  const skill = await bru.sendRequest({
+    url: `${baseUrl}/skill-registry`,
+    method: "POST",
+    headers,
+    data: {
+      name: `move-skill-${Date.now()}`,
+      description: "Skill moved into a folder",
+      isGlobal: false,
+      isTenantWideAccess: false,
+      isActive: true,
+      isDisabled: false,
+    },
+  });
+  const skillId = skill?.data?.data?.id;
+  if (!skillId) {
+    throw new Error("Could not create a skill: " + JSON.stringify(skill?.data));
+  }
+  bru.setVar("MOVE_SKILL_ID", skillId);
+  bru.setVar("MOVE_SKILL_FOLDER_ID", folderId);
+  req.setBody({ skillId, folderId });
+}
+
+tests {
+  test("moves the skill into the folder", function () {
+    expect(res.status).to.equal(200);
+    expect(res.body.data).to.equal(true);
+  });
+}
+
+script:post-response {
+  const baseUrl = bru.getEnvVar("WORKSPACE_API_BASE_URL");
+  const headers = {
+    Authorization: `Bearer ${bru.getEnvVar("ACCESS_TOKEN")}`,
+    "Content-Type": "application/json",
+  };
+  const skillId = bru.getVar("MOVE_SKILL_ID");
+  const folderId = bru.getVar("MOVE_SKILL_FOLDER_ID");
+  if (res.getStatus() == 200) {
+    const skill = await bru.sendRequest({
+      url: `${baseUrl}/skill-registry/${skillId}`,
+      method: "GET",
+      headers,
+    });
+    test("the persisted skill points at the folder", function () {
+      expect(skill?.data?.data?.folderId).to.equal(folderId);
+    });
+  }
+  await bru.sendRequest({
+    url: `${baseUrl}/skill-registry/${skillId}`,
+    method: "DELETE",
+    headers,
+  });
+  await bru.sendRequest({
+    url: `${baseUrl}/skill-folder/${folderId}`,
+    method: "DELETE",
+    headers,
+  });
+}

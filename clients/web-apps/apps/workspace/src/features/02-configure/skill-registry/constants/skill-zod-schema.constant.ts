@@ -19,6 +19,7 @@ export const skillZodSchema = z.object({
   id: z.string(),
   name: skillNameSchema,
   description: z.string().optional(),
+  folderId: z.string().optional(),
   isDisabled: z.boolean().default(false).optional(),
   isTenantWideAccess: z.boolean().default(false).optional(),
   createdBy: z.string(),
@@ -56,5 +57,6 @@ export const githubUrlSchema = z
 export const skillGitHubImportZodSchema = z.object({
   name: skillNameSchema,
   description: z.string().optional(),
+  folderId: z.string().optional(),
   githubUrl: githubUrlSchema,
 });

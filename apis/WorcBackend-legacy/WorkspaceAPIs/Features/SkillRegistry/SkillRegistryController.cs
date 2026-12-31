@@ -75,6 +75,15 @@ public class SkillRegistryController : BaseApiController
         return ResultHelper(await _skillRegistryService.UpdateSkillAsync(skillDto));
     }
 
+    /// <summary>
+    /// Moves a skill into a folder or to the unfiled list.
+    /// </summary>
+    [HttpPut("folder")]
+    public async Task<ActionResult<ServiceResponse<bool>>> MoveSkillToFolder([FromBody] MoveSkillToFolderDto moveSkillToFolderDto)
+    {
+        return ResultHelper(await _skillRegistryService.MoveSkillToFolderAsync(moveSkillToFolderDto));
+    }
+
     // Deletes a skill by its ID.
     [HttpDelete("{skillId}")]
     public async Task<ActionResult<ServiceResponse<bool>>> DeleteSkill(Guid skillId)

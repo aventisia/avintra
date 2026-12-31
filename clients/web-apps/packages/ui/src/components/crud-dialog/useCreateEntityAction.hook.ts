@@ -8,11 +8,12 @@ import { useCrudDialogUrlState } from "./useCrudDialogUrlState";
 /**
  * Opens an entity's create dialog; Ctrl+Alt+N opens the one of `hotkeyEntity`.
  */
-export const useCreateEntityAction = (hotkeyEntity: CrudEntityKey) => {
+export const useCreateEntityAction = (hotkeyEntity: CrudEntityKey, beforeOpen?: () => void) => {
   const { openCrudDialog } = useCrudDialogUrlState();
   const { locked } = useActionLock();
 
   const openCreateDialog = (entity: CrudEntityKey) => {
+    beforeOpen?.();
     openCrudDialog({
       entity,
       crudAction: "create",

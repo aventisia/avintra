@@ -4,13 +4,13 @@ import { MetaLine } from "@avplatform/ui/meta-line";
 import { formatDate } from "@avplatform/ui/utils";
 import { NotePencilIcon, TrashIcon } from "@phosphor-icons/react";
 
+import { FolderMark } from "@/components/folder/FolderMark";
+import { getFolderColor } from "@/utils/folder-color.util";
 import { pluralize } from "@/utils/pluralize.util";
 
 import { useFolderFormDialog } from "../../hooks/useFolderFormDialog.hook";
 import { useFolderDialogStore } from "../../stores/folder-dialog.store";
 import { FolderSummary } from "../../types/folder-summary.type";
-import { getFolderColor } from "../../utils/folder-color.util";
-import { FolderMark } from "../folder/FolderMark";
 
 /**
  * Folder page banner: the folder's mark, name, description, details and Edit/Delete buttons.

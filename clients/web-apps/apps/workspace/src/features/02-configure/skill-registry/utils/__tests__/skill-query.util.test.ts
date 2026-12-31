@@ -2,7 +2,11 @@
 import { describe, expect, it } from "vitest";
 
 import { DATA_QUERY_KEY } from "../../constants";
-import { getSkillLibraryQueryKey, getSkillListQueryKey } from "../skill-query.util";
+import {
+  getSkillFoldersQueryKey,
+  getSkillLibraryQueryKey,
+  getSkillListQueryKey,
+} from "../skill-query.util";
 
 describe("skill query keys", () => {
   it("keeps the All-tab list key distinct from the space library key", () => {
@@ -22,5 +26,12 @@ describe("skill query keys", () => {
     expect(spaceKey).not.toEqual(tenantKey);
     expect(tenantKey).not.toEqual(platformKey);
     expect(spaceKey).not.toEqual(platformKey);
+  });
+
+  it("keeps the folders key distinct and under the skill invalidation prefix", () => {
+    const foldersKey = getSkillFoldersQueryKey();
+
+    expect(foldersKey).toEqual([...DATA_QUERY_KEY, "folders"]);
+    expect(foldersKey).not.toEqual(getSkillListQueryKey("space-1", "dev"));
   });
 });
