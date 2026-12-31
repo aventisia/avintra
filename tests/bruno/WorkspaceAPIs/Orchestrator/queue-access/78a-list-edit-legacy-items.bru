@@ -1,0 +1,30 @@
+meta {
+  name: Edit share can list the uploaded legacy transaction
+  type: http
+  seq: 78
+}
+
+get {
+  url: {{WORKSPACE_API_BASE_URL}}/queue-transaction/list/{{QA_EDIT_QUEUE_ID}}
+  body: none
+  auth: bearer
+}
+
+auth:bearer {
+  token: {{QA_RECIPIENT_TOKEN}}
+}
+
+script:post-response {
+  const body = res.getBody();
+  test("Edit share can list legacy transactions returns 200", function() {
+    expect(res.getStatus()).to.equal(200);
+    expect(body?.data).to.be.an("array");
+  });
+  if (res.getStatus() === 200 && body?.data?.[0]?.id) {
+    bru.setGlobalEnvVar("QA_EDIT_ITEM_ID", body.data[0].id);
+  }
+}
+
+docs {
+  > AC7: Fetch the uploaded transaction id for the legacy delete check.
+}

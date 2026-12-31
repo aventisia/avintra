@@ -53,6 +53,12 @@ public class CallerContext
     /// so space-scoped resources resolve. Null means the Central space.
     /// </summary>
     public Guid? SpaceId { get; set; }
+
+    /// <summary>
+    /// The server-issued run claim for this job/flow, forwarded as "X-Queue-Run-Claim" on
+    /// queue node calls so the backend can authorize queue operations for the running flow.
+    /// </summary>
+    public string? RunClaim { get; set; }
 }
 
 

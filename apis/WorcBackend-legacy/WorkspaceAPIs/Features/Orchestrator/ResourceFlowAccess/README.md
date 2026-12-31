@@ -78,9 +78,11 @@ only; it does not carry a space.
   from `{{__config__<name>}}` placeholders in string node input values. Definition
   resolution is the enforcement point for publish; run time uses the separate validator
   described below.
-- `GET queue/by-agent/{flowVersionId}` stays for the studio. It resolves the version to its
-  flow space-free and answers from the queue rows, then lists queues in the current space,
-  so it returns the same space-scoped queues the assignment list holds. An unknown version is a 404.
+- `GET queue/by-agent/{flowVersionId}` stays for the studio. It resolves the version space-free,
+  then requires the caller to have access to the parent flow of a draft version or to the published
+  version itself (403 otherwise). It lists the queues the caller can read among those assigned to
+  the agent plus open queues in the current space and reports each queue's effective access level,
+  omitting assigned restricted queues the caller cannot read. An unknown version is a 404.
 - PROD parity lives in `FlowBuilderService.EnsureProdToolsAsync`,
   `EnsureProdQueuesAsync`, `EnsureProdConfigStoresAsync`,
   `EnsureProdVaultCredentialsAsync`, `EnsureProdKnowledgeBasesAsync`, and
@@ -119,10 +121,14 @@ only; it does not carry a space.
   resolves each referenced queue, tool, credential, config store, knowledge base, and skill
   in the run's environment (Dev for draft versions, Prod for published ones), including
   agents and blocks called by the flow, and refuses to start when the flow is not assigned
-  to a restricted resource. The denial message names every blocking resource.
+  to a restricted resource. The denial message names every blocking resource. Called-agent
+  traversal follows only enabled call/block nodes and sub-flow versions that are not archived
+  and that a flow or version author can access; the same rule scopes run claims and the
+  sub-flow graphs returned with a job.
 - Gates: the manual/API run (`ExecuteFlowStep1Service`) returns 403 and creates no job; a
   triggered or cloud job (`CloudJobExecutionService`) is marked `Failed` with the message;
-  the desktop graph fetch (`ExecutionGraphService`) returns 403 and marks the job `Failed`;
+  the desktop graph fetch (`ExecutionGraphService`) returns 403 and marks the job `Failed`
+  (only the job owner or its assigned machine may fetch a graph);
   the chat stream (`StreamingChatService`) yields one error chunk.
 - A validator failure (500) is never reported as a denial: the manual run and the graph
   fetch return 500 without touching the job, a triggered or cloud job is marked `Failed`
@@ -146,7 +152,9 @@ only; it does not carry a space.
   custom tools and key stores. Platform tools carry no restriction flag, so they always list.
   `tools/usable/{id}/operations` stays unfiltered because it describes a tool already chosen.
 - `GET queue/by-agent/{flowVersionId}` lists the queues assigned to the agent plus open
-  (unrestricted) queues the caller can see, matching what run-time validation allows.
+  (unrestricted) queues the caller can read, matching what run-time validation allows. Queue
+  nodes also send a server-signed run claim on every call so an assigned run keeps its access
+  even when the runner has no personal queue share.
 
 ## Linked share candidates
 

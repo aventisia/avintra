@@ -8,22 +8,25 @@ public class ExecutionGraphService : IExecutionGraphService
 {
     private readonly ILogger<ExecutionGraphService> _logger;
     private readonly IUnitOfWork _unitOfWork;
-    private readonly IFlowBuilderService _flowBuilderService;
     private readonly ICurrentTenantService _currentTenantService;
     private readonly IResourceFlowAccessService _resourceFlowAccessService;
+    private readonly IHttpContextAccessor _httpContextAccessor;
+    private readonly EnvironmentConfig _environmentConfig;
 
     public ExecutionGraphService(
         ILogger<ExecutionGraphService> logger,
         IUnitOfWork unitOfWork,
-        IFlowBuilderService flowBuilderService,
         ICurrentTenantService currentTenantService,
-        IResourceFlowAccessService resourceFlowAccessService)
+        IResourceFlowAccessService resourceFlowAccessService,
+        IHttpContextAccessor httpContextAccessor,
+        EnvironmentConfig environmentConfig)
     {
         _logger = logger;
         _unitOfWork = unitOfWork;
-        _flowBuilderService = flowBuilderService;
         _currentTenantService = currentTenantService;
         _resourceFlowAccessService = resourceFlowAccessService;
+        _httpContextAccessor = httpContextAccessor;
+        _environmentConfig = environmentConfig;
     }
 
     public async Task<ServiceResponse<ExecutionGraphDto>> GetExecutionGraphAsync(Guid jobId)
@@ -48,8 +51,9 @@ public class ExecutionGraphService : IExecutionGraphService
                     .ThenInclude(fv => fv.Flow)
                 .SingleOrDefaultAsync();
 
-            if (job is null)
+            if (job is null || !await CanCallerAccessJobAsync(job))
             {
+                serviceResponse.StatusCode = 404;
                 serviceResponse.Message = "Job not found.";
                 return serviceResponse;
             }
@@ -66,6 +70,7 @@ public class ExecutionGraphService : IExecutionGraphService
                 flowVersion.IsPublished ? ConfigureEnvironmentType.Prod : ConfigureEnvironmentType.Dev,
                 flowVersion.Flow?.SpaceId,
                 flowVersion.FlowId,
+                flowVersion.Id,
                 flowVersion.ReactFlowObject);
             if (resourceAccess.Data != true)
             {
@@ -81,7 +86,7 @@ public class ExecutionGraphService : IExecutionGraphService
 
             var reactFlowObject = VoiceAgentGraphHelpers.RedactTranscriptWebhookSecret(flowVersion.ReactFlowObject) ?? "{}";
 
-            var subFlows = await CollectSubFlowGraphsAsync(reactFlowObject);
+            var subFlows = await CollectSubFlowGraphsAsync(job.TenantId, flowVersion, reactFlowObject);
 
             var dto = new ExecutionGraphDto
             {
@@ -94,6 +99,13 @@ public class ExecutionGraphService : IExecutionGraphService
                 ReactFlowObject = reactFlowObject,
                 InputOutputObject = flowVersion.InputOutputObject,
                 SubFlows = subFlows,
+                RunClaim = QueueRunClaimHelper.CreateClaim(
+                    _environmentConfig,
+                    job.TenantId,
+                    job.Id,
+                    flowVersion.FlowId,
+                    flowVersion.Id,
+                    flowVersion.Settings),
                 // Published agents run against production resources; unpublished/draft flows run
                 // against development resources.
                 EnvType = flowVersion.IsPublished ? "prod" : "dev",
@@ -129,51 +141,57 @@ public class ExecutionGraphService : IExecutionGraphService
         }
     }
 
-    private async Task<List<SubFlowGraphDto>> CollectSubFlowGraphsAsync(string reactFlowObject)
+    private async Task<bool> CanCallerAccessJobAsync(Job job)
     {
-        var subFlowIds = new HashSet<Guid>();
-
-        var flow = ReactFlowHelper.Parse(reactFlowObject);
-        if (flow is null)
-            return [];
-
-        foreach (var node in flow.Nodes)
+        var user = _httpContextAccessor.HttpContext?.User;
+        if (user?.Identity?.IsAuthenticated != true)
         {
-            var reference = string.Equals(node.Type, "callAgentNode", StringComparison.OrdinalIgnoreCase)
-                ? node.Data?.SelectedAgent ?? node.Data?.SelectedBlock
-                : string.Equals(node.Type, "blockNode", StringComparison.OrdinalIgnoreCase)
-                    ? node.Data?.SelectedBlock ?? node.Data?.SelectedAgent
-                    : null;
-
-            if (ResourceFlowAccessHelpers.TryExtractFlowVersionId(reference, out var flowVersionId))
-            {
-                subFlowIds.Add(flowVersionId);
-            }
+            return false;
         }
 
-        if (subFlowIds.Count == 0)
-            return [];
-
-        var subFlowResult = await _flowBuilderService.FetchSubFlowsAsync(subFlowIds);
-        var subFlowDtos = subFlowResult?.Data;
-
-        if (subFlowDtos is null)
-            return [];
-
-        var result = new List<SubFlowGraphDto>();
-        foreach (var sf in subFlowDtos)
+        if (MachineIdentityClaims.TryGetMachineId(user, out var machineId))
         {
-            if (!string.IsNullOrWhiteSpace(sf.ReactFlowObject))
+            if (job.MachineId == machineId)
             {
-                result.Add(new SubFlowGraphDto
-                {
-                    FlowVersionId = sf.FlowVersionId,
-                    ReactFlowObject = sf.ReactFlowObject,
-                    InputOutputObject = sf.InputOutputObject,
-                });
+                return true;
             }
+
+            if (job.Status != JobStatusEnum.Created || (job.MachineId.HasValue && job.MachineId.Value != Guid.Empty))
+            {
+                return false;
+            }
+
+            // IMPORTANT NOTE: hub dispatch persists MachineId after sending the command, so a machine mapped to the flow may fetch the fresh job it was just handed.
+            return await _unitOfWork.Machine_FlowVersionRepo
+                .GetByConditionAsync(w => w.MachineId == machineId && w.FlowVersionId == job.FlowVersionId && w.TenantId == job.TenantId)
+                .AnyAsync();
         }
 
-        return result;
+        return MachineIdentityClaims.TryGetUserId(user, out var userId) && job.RefId == userId;
+    }
+
+    private async Task<List<SubFlowGraphDto>> CollectSubFlowGraphsAsync(Guid tenantId, FlowVersion flowVersion, string reactFlowObject)
+    {
+        var rootGraph = ReactFlowHelper.Parse(reactFlowObject);
+        if (rootGraph is null)
+        {
+            return [];
+        }
+
+        var subFlowVersions = await ResourceFlowAccessHelpers.CollectAccessibleSubFlowVersionsAsync(
+            _unitOfWork,
+            tenantId,
+            flowVersion,
+            rootGraph);
+
+        return subFlowVersions
+            .Where(sf => !string.IsNullOrWhiteSpace(sf.ReactFlowObject))
+            .Select(sf => new SubFlowGraphDto
+            {
+                FlowVersionId = sf.Id,
+                ReactFlowObject = VoiceAgentGraphHelpers.RedactTranscriptWebhookSecret(sf.ReactFlowObject) ?? "{}",
+                InputOutputObject = sf.InputOutputObject,
+            })
+            .ToList();
     }
 }

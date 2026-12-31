@@ -77,7 +77,7 @@ public class GetQueueWorkItemsNode : BaseNode
                 HttpMethod.Post,
                 accessToken,
                 payload,
-                callerContext.EnvType);
+                callerContext.EnvType, spaceId: callerContext.SpaceId, runClaim: callerContext.RunClaim);
 
             Result.Set(context, retrievedWorkItems);
             IsSuccess.Set(context, true);

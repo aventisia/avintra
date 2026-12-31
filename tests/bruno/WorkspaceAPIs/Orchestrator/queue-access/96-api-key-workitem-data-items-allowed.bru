@@ -1,0 +1,36 @@
+meta {
+  name: Valid key adds through POST queue/workitem/data-items
+  type: http
+  seq: 96
+}
+
+post {
+  url: {{WORKSPACE_API_BASE_URL}}/queue/workitem/data-items
+  body: json
+  auth: none
+}
+
+headers {
+  X-TENANT-ID: {{QA_OM_TENANT_ID}}
+  X-API-KEY: {{QA_API_KEY}}
+}
+
+body:json {
+  {
+    "queueId": "{{QA_KEY_QUEUE_ID}}",
+    "queueName": "",
+    "workItemData": "{\"Name\": \"{{QA_RUN}}-key-item\"}"
+  }
+}
+
+script:post-response {
+  const body = res.getBody();
+  test("Valid key adds through POST queue/workitem/data-items returns 200", function() {
+    expect(res.getStatus()).to.equal(200);
+  });
+  if (res.getStatus() === 200 && body?.data?.id) { bru.setGlobalEnvVar("QA_KEY_WORKITEM2_ID", body?.data?.id); }
+}
+
+docs {
+  > AC5: POST queue/workitem/data-items accepts the tenant key with createQueueWorkItem.
+}

@@ -1,0 +1,37 @@
+meta {
+  name: Route refused in the wrong environment
+  type: http
+  seq: 43
+}
+
+put {
+  url: {{WORKSPACE_API_BASE_URL}}/queue/workitem/route
+  body: json
+  auth: bearer
+}
+
+auth:bearer {
+  token: {{QA_RECIPIENT_TOKEN}}
+}
+
+headers {
+  X-Env-Type: Prod
+}
+
+body:json {
+  {
+    "id": "{{QA_ROUTE_ITEM_ID}}",
+    "queueName": "{{QA_DEST_QUEUE_NAME}}"
+  }
+}
+
+script:post-response {
+  const body = res.getBody();
+  test("Route refused in the wrong environment returns 404", function() {
+    expect(res.getStatus()).to.equal(404);
+  });
+}
+
+docs {
+  > AC2: a route in Prod cannot resolve a Dev item.
+}

@@ -1,0 +1,49 @@
+meta {
+  name: Valid key cannot be used with another tenant header
+  type: http
+  seq: 93
+}
+
+post {
+  url: {{WORKSPACE_API_BASE_URL}}/queue-transaction/data-items
+  body: json
+  auth: none
+}
+
+headers {
+  X-API-KEY: {{QA_API_KEY}}
+}
+
+body:json {
+  {
+    "queueId": "{{QA_KEY_QUEUE_ID}}",
+    "queueName": "",
+    "payloadData": "[{\"Name\": \"{{QA_RUN}}-legacy-key-item\"}]"
+  }
+}
+
+script:pre-request {
+  const token = bru.getEnvVar("OTHER_TENANT_ACCESS_TOKEN") || bru.getGlobalEnvVar("OTHER_TENANT_ACCESS_TOKEN");
+  if (!token) {
+    bru.runner.skipRequest();
+    return;
+  }
+  const part = token.split(".")[1].replace(/-/g, "+").replace(/_/g, "/");
+  const payload = JSON.parse(Buffer.from(part, "base64").toString("utf8"));
+  if (!payload.tntid) {
+    bru.runner.skipRequest();
+    return;
+  }
+  req.setHeader("X-TENANT-ID", payload.tntid);
+}
+
+script:post-response {
+  const body = res.getBody();
+  test("Valid key cannot be used with another tenant header returns 401", function() {
+    expect(res.getStatus()).to.equal(401);
+  });
+}
+
+docs {
+  > AC5: a tenant API key is scoped to its tenant; the probe needs OTHER_TENANT_ACCESS_TOKEN to learn a real other tenant id and skips when absent.
+}

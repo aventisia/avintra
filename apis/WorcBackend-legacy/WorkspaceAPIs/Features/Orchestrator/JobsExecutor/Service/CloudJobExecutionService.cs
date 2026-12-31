@@ -62,6 +62,7 @@ public class CloudJobExecutionService : ICloudJobExecutionService
             flowVersion.IsPublished ? ConfigureEnvironmentType.Prod : ConfigureEnvironmentType.Dev,
             flowVersion.Flow?.SpaceId,
             flowVersion.FlowId,
+            flowVersion.Id,
             flowVersion.ReactFlowObject);
         if (resourceAccess.Data != true)
         {

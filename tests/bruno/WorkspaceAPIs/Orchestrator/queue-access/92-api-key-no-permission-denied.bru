@@ -1,0 +1,35 @@
+meta {
+  name: Legacy data-items refuses a key without permission
+  type: http
+  seq: 92
+}
+
+post {
+  url: {{WORKSPACE_API_BASE_URL}}/queue-transaction/data-items
+  body: json
+  auth: none
+}
+
+headers {
+  X-TENANT-ID: {{QA_OM_TENANT_ID}}
+  X-API-KEY: {{QA_API_KEY_NO_PERM}}
+}
+
+body:json {
+  {
+    "queueId": "{{QA_KEY_QUEUE_ID}}",
+    "queueName": "",
+    "payloadData": "[{\"Name\": \"{{QA_RUN}}-legacy-key-item\"}]"
+  }
+}
+
+script:post-response {
+  const body = res.getBody();
+  test("Legacy data-items refuses a key without permission returns 401", function() {
+    expect(res.getStatus()).to.equal(401);
+  });
+}
+
+docs {
+  > AC5: the key must hold createQueueWorkItem.
+}

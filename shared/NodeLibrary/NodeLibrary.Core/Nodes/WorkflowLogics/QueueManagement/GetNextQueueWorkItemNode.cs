@@ -63,7 +63,7 @@ public class GetNextQueueWorkItemNode : BaseNode
                 HttpMethod.Put,
                 accessToken,
                 payload,
-                callerContext.EnvType);
+                callerContext.EnvType, spaceId: callerContext.SpaceId, runClaim: callerContext.RunClaim);
 
             Result.Set(context, nextWorkItem);
             IsSuccess.Set(context, true);

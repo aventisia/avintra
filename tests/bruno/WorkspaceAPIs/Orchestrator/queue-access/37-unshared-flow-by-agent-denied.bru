@@ -1,0 +1,26 @@
+meta {
+  name: Caller without flow access cannot use by-agent
+  type: http
+  seq: 37
+}
+
+get {
+  url: {{WORKSPACE_API_BASE_URL}}/queue/by-agent/{{QA_FLOW_VERSION_ID}}
+  body: none
+  auth: bearer
+}
+
+auth:bearer {
+  token: {{QA_RECIPIENT_TOKEN}}
+}
+
+script:post-response {
+  const body = res.getBody();
+  test("Caller without flow access cannot use by-agent returns 403", function() {
+    expect(res.getStatus()).to.equal(403);
+  });
+}
+
+docs {
+  > AC8: queue/by-agent/{flowVersionId} requires access to the flow.
+}

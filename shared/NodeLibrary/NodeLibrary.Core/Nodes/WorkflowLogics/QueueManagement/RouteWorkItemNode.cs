@@ -49,7 +49,7 @@ public class RouteWorkItemNode : BaseNode
                 HttpMethod.Put,
                 accessToken,
                 payload,
-                callerContext.EnvType);
+                callerContext.EnvType, spaceId: callerContext.SpaceId, runClaim: callerContext.RunClaim);
 
             var routeResult = response.ValueKind == JsonValueKind.True ||
                 (response.ValueKind == JsonValueKind.String && bool.TryParse(response.GetString(), out var parsed) && parsed);

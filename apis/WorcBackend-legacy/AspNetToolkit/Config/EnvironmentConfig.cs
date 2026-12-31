@@ -169,9 +169,6 @@ public class EnvironmentConfig
     // Cors Origins
     public string CorsOrigins { get; set; } = string.Empty;
 
-    // Custom API Key Config
-    public string CustomApiKey { get; set; } = string.Empty;
-
     // Deployment branding (self-hosted white-label). All values are optional; any value left
     // unset falls back to the built-in Avintra/Aventisia defaults on the client.
     public string? BrandingAppName { get; set; }
