@@ -26,6 +26,7 @@ script:post-response {
         "USER_ID", 
         res.getBody().data.id
       );
+      bru.setVar("SIGNUP_TOKEN", res.getBody().data.accessToken);
   }
 }
 

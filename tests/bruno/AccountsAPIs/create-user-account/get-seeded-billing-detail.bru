@@ -1,0 +1,35 @@
+meta {
+  name: Get the seeded billing detail after onboarding
+  type: http
+  seq: 5
+}
+
+get {
+  url: {{ACCOUNTS_API_BASE_URL}}/tenant-account/detail
+  body: none
+  auth: bearer
+}
+
+auth:bearer {
+  token: {{SIGNUP_TOKEN}}
+}
+
+tests {
+  test("responds with 200", function() {
+    expect(res.getStatus()).to.equal(200);
+  });
+
+  test("returns the billing detail seeded at sign-up with the onboarding country", function() {
+    const detail = res.getBody().data;
+
+    expect(detail.billingEmail).to.equal(bru.getEnvVar("MY_EMAIL"));
+    expect(detail.country).to.equal("India");
+    expect(detail.addressLine1).to.equal("");
+    expect(detail.isWillingToFileGst).to.equal(false);
+  });
+}
+
+docs {
+  > Confirms self sign-up seeds a billing detail with the user's email and that onboarding copies
+  > the chosen country onto it, so billing updates and upgrades no longer start from an empty row.
+}

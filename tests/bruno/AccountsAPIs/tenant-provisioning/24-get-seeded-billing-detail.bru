@@ -1,0 +1,38 @@
+meta {
+  name: Get the seeded billing detail of the new tenant
+  type: http
+  seq: 24
+}
+
+get {
+  url: {{ACCOUNTS_API_BASE_URL}}/tenant-account/detail
+  body: none
+  auth: bearer
+}
+
+auth:bearer {
+  token: {{TP_TENANT_TOKEN}}
+}
+
+tests {
+  test("responds with 200", function() {
+    expect(res.getStatus()).to.equal(200);
+  });
+
+  test("returns the billing detail seeded during tenant creation", function() {
+    const detail = res.getBody().data;
+
+    expect(detail.id).to.equal(bru.getVar("TP_TENANT_ID"));
+    expect(detail.organizationName).to.equal(bru.getVar("TP_TENANT_NAME"));
+    expect(detail.billingEmail).to.equal(bru.getVar("TP_CLIENT_EMAIL"));
+    expect(detail.contactPerson).to.equal("Client Admin");
+    expect(detail.country).to.equal("UnitedStates");
+    expect(detail.addressLine1).to.equal("");
+    expect(detail.isWillingToFileGst).to.equal(false);
+  });
+}
+
+docs {
+  > Confirms tenant creation seeds a billing detail tied to the new tenant using the client first
+  > user as billing contact, so billing updates and upgrades no longer fail with a missing record.
+}

@@ -407,20 +407,92 @@ public class TenantSubscriptionService : ITenantSubscriptionService
         return (string.IsNullOrWhiteSpace(contactPerson) ? user.UserName ?? string.Empty : contactPerson, nameChanged);
     }
 
-    private async Task<bool> StageBillingContactAsync(TenantSubscriptionPurchaseDto tenantSubscriptionPurchaseDto, AccountUser user)
+    private async Task<(bool Saved, bool NameChanged)> EnsureBillingDetailAsync(
+        TenantSubscription tenantSubscription,
+        TenantSubscriptionPurchaseDto tenantSubscriptionPurchaseDto,
+        AccountUser? user)
     {
-        var (contactPerson, nameChanged) = ApplyContactName(tenantSubscriptionPurchaseDto, user);
+        var contactPerson = string.Empty;
+        var nameChanged = false;
+        if (user != null)
+        {
+            (contactPerson, nameChanged) = ApplyContactName(tenantSubscriptionPurchaseDto, user);
+        }
 
         var billingDetail = await _unitOfWork.BillingDetailRepo
             .GetByConditionAsync(w => w.TenantId == _tenantId)
+            .OrderByDescending(o => o.CreatedOn)
             .FirstOrDefaultAsync();
-        if (billingDetail != null && billingDetail.ContactPerson != contactPerson)
+
+        if (billingDetail == null)
         {
-            billingDetail.ContactPerson = contactPerson;
-            _unitOfWork.BillingDetailRepo.Update(billingDetail);
+            var newBillingDetail = tenantSubscriptionPurchaseDto.Adapt<BillingDetail>();
+            newBillingDetail.TenantId = _tenantId;
+            newBillingDetail.SubscriptionId = tenantSubscription.Id;
+            newBillingDetail.BillingEmail = user?.UserName;
+            newBillingDetail.ContactPerson = string.IsNullOrWhiteSpace(contactPerson) ? null : contactPerson;
+            newBillingDetail.CreatedByUserId = _userId;
+            newBillingDetail.LastModifiedByUserId = _userId;
+
+            await _unitOfWork.BillingDetailRepo.InsertAsync(newBillingDetail);
+        }
+        else
+        {
+            var billingDetailChanged = false;
+
+            if (billingDetail.SubscriptionId != tenantSubscription.Id)
+            {
+                billingDetail.SubscriptionId = tenantSubscription.Id;
+                billingDetailChanged = true;
+            }
+
+            if (!string.IsNullOrWhiteSpace(contactPerson) && billingDetail.ContactPerson != contactPerson)
+            {
+                billingDetail.ContactPerson = contactPerson;
+                billingDetailChanged = true;
+            }
+
+            if (string.IsNullOrWhiteSpace(billingDetail.BillingEmail) && !string.IsNullOrWhiteSpace(user?.UserName))
+            {
+                billingDetail.BillingEmail = user!.UserName;
+                billingDetailChanged = true;
+            }
+
+            if (billingDetail.AddressLine1 != tenantSubscriptionPurchaseDto.AddressLine1 ||
+                billingDetail.AddressLine2 != tenantSubscriptionPurchaseDto.AddressLine2 ||
+                billingDetail.City != tenantSubscriptionPurchaseDto.City ||
+                billingDetail.PostalCode != tenantSubscriptionPurchaseDto.PostalCode ||
+                billingDetail.State != tenantSubscriptionPurchaseDto.State ||
+                billingDetail.Country != tenantSubscriptionPurchaseDto.Country ||
+                billingDetail.IsWillingToFileGst != tenantSubscriptionPurchaseDto.IsWillingToFileGst ||
+                billingDetail.GstNumber != tenantSubscriptionPurchaseDto.GstNumber)
+            {
+                billingDetail.AddressLine1 = tenantSubscriptionPurchaseDto.AddressLine1;
+                billingDetail.AddressLine2 = tenantSubscriptionPurchaseDto.AddressLine2;
+                billingDetail.City = tenantSubscriptionPurchaseDto.City;
+                billingDetail.PostalCode = tenantSubscriptionPurchaseDto.PostalCode;
+                billingDetail.State = tenantSubscriptionPurchaseDto.State;
+                billingDetail.Country = tenantSubscriptionPurchaseDto.Country;
+                billingDetail.IsWillingToFileGst = tenantSubscriptionPurchaseDto.IsWillingToFileGst;
+                billingDetail.GstNumber = tenantSubscriptionPurchaseDto.GstNumber;
+                billingDetailChanged = true;
+            }
+
+            if (billingDetailChanged)
+            {
+                billingDetail.LastModifiedByUserId = _userId;
+                billingDetail.LastModifiedOn = DateTimeOffset.UtcNow;
+                _unitOfWork.BillingDetailRepo.Update(billingDetail);
+            }
         }
 
-        return nameChanged;
+        if (!await _unitOfWork.SaveAsync(checkHasChanges: true))
+        {
+            _logger.LogError("Failed to persist billing details for TenantId: {TenantId}.", _tenantId);
+            return (false, nameChanged);
+        }
+
+        return (true, nameChanged);
     }
 
     private async Task SyncUserNameToOtherDbsAsync(AccountUser user)
@@ -571,48 +643,10 @@ public class TenantSubscriptionService : ITenantSubscriptionService
                 return serviceResponse;
             }
 
-            // Map the subscription purchase DTO to a new BillingDetail entity
-            var billingDetail = tenantSubscriptionPurchaseDto.Adapt<BillingDetail>();
-            billingDetail.SubscriptionId = tenantSubscription.Id;
-            billingDetail.TenantId = _tenantId;
-
-            var nameChanged = false;
-            if (currentUser != null)
+            var (billingDetailSaved, nameChanged) = await EnsureBillingDetailAsync(
+                tenantSubscription, tenantSubscriptionPurchaseDto, currentUser);
+            if (!billingDetailSaved)
             {
-                // Set the BillingEmail to the current user's username
-                billingDetail.BillingEmail = currentUser.UserName;
-                (billingDetail.ContactPerson, nameChanged) = ApplyContactName(tenantSubscriptionPurchaseDto, currentUser);
-            }
-
-            // Check if billing details already exist for the tenant and subscription
-            var existingBillingDetail = await _unitOfWork.BillingDetailRepo
-                .GetByConditionAsync(w => w.TenantId == _tenantId && w.SubscriptionId == tenantSubscription.Id)
-                .FirstOrDefaultAsync();
-
-            if (existingBillingDetail != null)
-            {
-                // Update the existing billing details
-                existingBillingDetail.BillingEmail = billingDetail.BillingEmail ?? existingBillingDetail.BillingEmail;
-                existingBillingDetail.ContactPerson = billingDetail.ContactPerson ?? existingBillingDetail.ContactPerson;
-                existingBillingDetail.LastModifiedByUserId = _userId;
-
-                // Update the billing detail in the repository
-                _unitOfWork.BillingDetailRepo.Update(existingBillingDetail);
-            }
-            else
-            {
-                // Set audit fields for the new billing detail
-                billingDetail.CreatedByUserId = _userId;
-                billingDetail.LastModifiedByUserId = _userId;
-
-                // Insert the new billing detail into the repository
-                await _unitOfWork.BillingDetailRepo.InsertAsync(billingDetail);
-            }
-
-            // Save changes to the database
-            if (!await _unitOfWork.SaveAsync())
-            {
-                _logger.LogError("Unable to persist billing details. TenantId: {TenantId}, BillingDetailId: {BillingDetailId}", _tenantId, billingDetail.Id);
                 return serviceResponse;
             }
 
@@ -957,8 +991,6 @@ public class TenantSubscriptionService : ITenantSubscriptionService
                 }
             }
 
-            var nameChanged = currentUser != null && await StageBillingContactAsync(tenantSubscriptionPurchaseDto, currentUser);
-
             // Fetch existing tenant subscription (if any), including plan and creator information
             var tenantSubscription = await _unitOfWork.TenantSubscriptionRepo
                 .GetByConditionAsync(w =>
@@ -998,9 +1030,11 @@ public class TenantSubscriptionService : ITenantSubscriptionService
                     return serviceResponse;
                 }
             }
-            else if (!await _unitOfWork.SaveAsync(checkHasChanges: true))
+
+            var (billingDetailSaved, nameChanged) = await EnsureBillingDetailAsync(
+                tenantSubscription, tenantSubscriptionPurchaseDto, currentUser);
+            if (!billingDetailSaved)
             {
-                _logger.LogError("Failed to persist the billing contact for TenantId: {TenantId}.", _tenantId);
                 return serviceResponse;
             }
 
