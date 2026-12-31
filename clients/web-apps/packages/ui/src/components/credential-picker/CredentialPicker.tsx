@@ -34,7 +34,7 @@ type CredentialPickerProps = {
   size?: FormFieldSizeType;
   className?: string;
   ariaLabel?: string;
-  optionIcon?: React.ReactNode;
+  optionIcon?: React.ReactNode | ((option: CredentialPickerOption) => React.ReactNode);
   triggerRef?: React.Ref<HTMLButtonElement>;
 };
 
@@ -71,6 +71,8 @@ export const CredentialPicker = ({
   const [search, setSearch] = React.useState("");
   const selectedOption = options.find((option) => option.value === value);
   const selectedItemRef = React.useRef<HTMLDivElement>(null);
+  const iconFor = (option: CredentialPickerOption) =>
+    typeof optionIcon === "function" ? optionIcon(option) : optionIcon;
 
   const visibleOptions = React.useMemo(
     () => filterCredentialOptions(options, search),
@@ -120,7 +122,7 @@ export const CredentialPicker = ({
           className={cn("w-full justify-between font-normal", sizeClasses[size], className)}
         >
           <span className="flex min-w-0 items-center gap-2">
-            {selectedOption && optionIcon}
+            {selectedOption && iconFor(selectedOption)}
             <span className={cn("truncate", selectedOption ? "text-ink" : "text-muted-foreground")}>
               {selectedOption?.label ?? placeholder}
             </span>
@@ -176,7 +178,7 @@ export const CredentialPicker = ({
                     }}
                     className="gap-2.5 py-2"
                   >
-                    {optionIcon}
+                    {iconFor(option)}
                     <span className="min-w-0 flex-1">
                       <span className="block truncate">{option.label}</span>
                       {option.description ? (

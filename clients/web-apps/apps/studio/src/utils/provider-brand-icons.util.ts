@@ -17,4 +17,4 @@ const PROVIDER_BRAND_ICONS: Record<string, string> = {
 const getProviderBrandIcon = (provider?: string | null): string | undefined =>
   provider ? PROVIDER_BRAND_ICONS[provider] : undefined;
 
-export { getProviderBrandIcon, PROVIDER_BRAND_ICONS };
+export { getProviderBrandIcon };

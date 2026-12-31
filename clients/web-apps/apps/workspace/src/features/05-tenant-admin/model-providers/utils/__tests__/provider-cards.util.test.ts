@@ -1,7 +1,6 @@
 import { ModelProviderEnum } from "@avplatform/ui/enums";
+import { VaultCredentialAppsEnum } from "@avplatform/ui/vault-credential-apps";
 import { describe, expect, it } from "vitest";
-
-import { VaultCredentialAppsEnum } from "@/features/02-configure/vault-credentials/enums/vault-credential-apps.enum";
 
 import { type ModelProviderDefinition } from "../../constants/model-provider-definitions";
 import { TenantModelProviderDto } from "../../dtos/model-provider-dto";

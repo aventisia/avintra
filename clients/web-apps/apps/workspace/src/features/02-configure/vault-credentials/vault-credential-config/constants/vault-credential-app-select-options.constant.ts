@@ -1,9 +1,9 @@
 import { getConnectorDisplayName } from "@avplatform/ui/connector-display-name";
+import catalog from "@avplatform/ui/corsair-integration-catalog";
+import { VaultCredentialAppsEnum } from "@avplatform/ui/vault-credential-apps";
 
 import { modelProviderDefinitions } from "@/features/05-tenant-admin/model-providers/constants/model-provider-definitions";
 
-import { VaultCredentialAppsEnum } from "../../enums/vault-credential-apps.enum";
-import catalog from "./corsair-integration-catalog.json";
 import { isOAuthCredentialType } from "./vault-credential-oauth-types.constant";
 
 export const vaultCredentialAppsSelectOptions: Record<string, { label: string; value: string }> = {

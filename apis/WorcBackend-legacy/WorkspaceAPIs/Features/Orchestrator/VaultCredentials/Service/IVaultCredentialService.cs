@@ -12,7 +12,7 @@ public interface IVaultCredentialService
     Task<ServiceResponse<TrueFalseResultDto>> IsVaultCredentialNameAvailableAsync(CheckAvailabilityDto checkAvailabilityDto);
 
     /// <summary>Retrieves vault credentials as selectable options, limited to those the given agent may use.</summary>
-    Task<ServiceResponse<IEnumerable<SelectOption>>> GetSelectableVaultCredentialOptionsAsync(VaultCredentialTypesEnum? type, Guid? flowId = null, bool applicationAccess = false);
+    Task<ServiceResponse<IEnumerable<VaultCredentialSelectOption>>> GetSelectableVaultCredentialOptionsAsync(VaultCredentialTypesEnum? type, Guid? flowId = null, bool applicationAccess = false);
 
     /// <summary>Retrieves a vault credential by its ID.</summary>
     Task<ServiceResponse<VaultCredentialDto>> GetVaultCredentialByIdAsync(Guid vaultCredentialId);

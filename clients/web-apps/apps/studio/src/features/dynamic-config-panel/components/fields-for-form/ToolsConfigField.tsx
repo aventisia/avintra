@@ -508,7 +508,6 @@ export function ToolsConfigField({
             label="Credential"
             size="sm"
             modelProvider={credentialType}
-            iconUrl={selectedUsableTool?.icon}
             disabled={!currentTool || isToolOperationsLoading}
             placeholder={requiresCredential ? "Pick a credential" : "Not needed for this tool"}
           />
