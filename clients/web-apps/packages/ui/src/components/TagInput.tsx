@@ -14,14 +14,24 @@ type TagInputProps = Omit<InputProps, "onChange" | "value"> & {
 
 const TagInput = forwardRef<HTMLInputElement, TagInputProps>(
   (
-    { value, disabled, className, placeholder, onChange, separators = [",", " "], ...props },
+    {
+      value,
+      disabled,
+      className,
+      placeholder,
+      onChange,
+      onBlur,
+      separators = [",", " "],
+      ...props
+    },
     ref,
   ) => {
     const [pendingDataPoint, setPendingDataPoint] = useState("");
 
     const addPendingDataPoint = () => {
-      if (pendingDataPoint) {
-        const newDataPoints = new Set([...value, pendingDataPoint]);
+      const tag = pendingDataPoint.trim();
+      if (tag) {
+        const newDataPoints = new Set([...value, tag]);
         onChange(Array.from(newDataPoints));
         setPendingDataPoint("");
       }
@@ -89,6 +99,10 @@ const TagInput = forwardRef<HTMLInputElement, TagInputProps>(
             className,
           )}
           {...props}
+          onBlur={(e) => {
+            addPendingDataPoint();
+            onBlur?.(e);
+          }}
           ref={ref}
         />
       </div>

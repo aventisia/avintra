@@ -14,6 +14,8 @@ import { VariableSelectorWrapper } from "@/components/variable-selector/Variable
 import { useVariableInsertion } from "../../hooks/useVariableInsertion.hook";
 import { VariablesTrigger } from "./VariablesTrigger";
 
+const FIELDS_WITH_SPACED_VALUES = /^(categories|order_?by)$/i;
+
 interface TagInputFieldProps extends BaseFieldProps {
   name: FieldPath<FieldValues>;
   disabled?: boolean;
@@ -75,6 +77,7 @@ export function TagInputField({
                 placeholder={placeholder}
                 disabled={isDisabled}
                 fieldSize={size}
+                separators={FIELDS_WITH_SPACED_VALUES.test(name) ? [","] : undefined}
               />
             </div>
           </VariableSelectorWrapper>
