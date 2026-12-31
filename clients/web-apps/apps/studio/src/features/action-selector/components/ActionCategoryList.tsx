@@ -306,7 +306,12 @@ export const ActionCategoryList = ({ inputRef, firstItemRef }: ActionCategoryLis
               All categories
             </button>
             <CaretRightIcon aria-hidden="true" className="size-3 shrink-0 text-muted-foreground" />
-            <h2 className="truncate font-semibold text-ink">{primaryCategoryLabel}</h2>
+            <h2
+              className="truncate font-semibold text-ink"
+              title={primaryCategoryLabel ?? undefined}
+            >
+              {primaryCategoryLabel}
+            </h2>
           </nav>
           <span className="ml-auto shrink-0 font-mono text-[11.5px] tabular-nums text-muted-foreground">
             {matchingActions} nodes
@@ -354,7 +359,7 @@ export const ActionCategoryList = ({ inputRef, firstItemRef }: ActionCategoryLis
                   {item.icon
                     ? iconMapper[item.icon]
                     : item.img && <FallbackImageIcon className="h-4 w-4" src={item.img} />}
-                  <span className="min-w-0 truncate">
+                  <span className="min-w-0 truncate" title={item.label}>
                     <HighlightMatch text={item.label} query={query} />
                   </span>
                   {import.meta.env.MODE !== "production" && hasCorsairAction && (
@@ -377,7 +382,10 @@ export const ActionCategoryList = ({ inputRef, firstItemRef }: ActionCategoryLis
         <div className="flex min-h-0 flex-col bg-surface">
           {activeCategory && (
             <div className="flex shrink-0 items-baseline gap-2 px-4 pb-1.5 pt-3">
-              <h3 className="truncate text-[13.5px] font-semibold text-ink">
+              <h3
+                className="truncate text-[13.5px] font-semibold text-ink"
+                title={activeCategory.label}
+              >
                 {activeCategory.label}
               </h3>
               <span className="shrink-0 text-[12px] text-muted-foreground">

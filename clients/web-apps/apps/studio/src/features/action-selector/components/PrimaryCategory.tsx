@@ -47,7 +47,10 @@ export const PrimaryCategory = ({ data }: PrimaryCategoryProps) => {
 
       <span className="flex min-w-0 flex-1 flex-col gap-0.5">
         <span className="flex items-center gap-2">
-          <span className="truncate text-[14px]/5 font-semibold tracking-[-0.01em] text-ink">
+          <span
+            className="truncate text-[14px]/5 font-semibold tracking-[-0.01em] text-ink"
+            title={data.label}
+          >
             {data.label}
           </span>
           {isDisabled ? (
