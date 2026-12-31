@@ -1,14 +1,21 @@
+from uuid import UUID
 from fastapi import APIRouter, Depends, HTTPException, status
+from pydantic import BaseModel
 
 from app.core.database import TenantDB, get_db_session_context
 from app.core.config import settings
 from app.core.logger import logger
-from app.dependencies.authorize import authorize
+from app.dependencies.authorize import authorize, authorize_tenant_purge
 from app.features.auth.authenticated_user import User
+from app.features.vector_stores.vector_store_qdrant import QdrantVectorStore
 from app.features.vector_stores.vector_stores_factory import get_vector_store
 from app.features.vector_stores.vector_stores_schemas import DeleteDocRequest, IngestDocRequest, QueryDocRequest
 
 router = APIRouter()
+
+
+class TenantPurgeRequest(BaseModel):
+    tenantId: UUID
 
 # Helper: Utility function to normalize optional credential names, treating empty or whitespace-only values as None
 def _normalize_optional_credential(value: str | None) -> str | None:
@@ -92,6 +99,31 @@ async def query_document_route(
     except Exception as e:
         logger.error(f"Error querying document: {e}")
         raise HTTPException(status_code=500, detail="Error querying document.")
+
+
+@router.delete('/internal/tenant')
+async def purge_tenant_route(
+    purge_request: TenantPurgeRequest,
+    token_tenant_id: UUID = Depends(authorize_tenant_purge()),
+):
+    if token_tenant_id != purge_request.tenantId:
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="Tenant purge token does not match target tenant",
+        )
+
+    try:
+        qdrant_vector_store = QdrantVectorStore()
+        collections_cleared = await qdrant_vector_store.delete_tenant_points(str(purge_request.tenantId))
+        return {
+            "tenantId": str(purge_request.tenantId),
+            "collectionsCleared": collections_cleared,
+        }
+    except HTTPException:
+        raise
+    except Exception as exc:
+        logger.error(f"Error purging tenant vectors: {exc}")
+        raise HTTPException(status_code=500, detail="Error purging tenant vectors.")
 
 
 @router.delete('/vector-store/delete')

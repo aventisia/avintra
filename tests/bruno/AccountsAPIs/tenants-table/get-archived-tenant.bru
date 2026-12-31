@@ -19,7 +19,10 @@ tests {
     expect(res.getStatus()).to.equal(200);
   });
 
-  test("reports the archived status on the detail view", function() {
-    expect(res.getBody().data.isArchived).to.equal(true);
+  test("reports the archived status and archived date on the detail view", function() {
+    const tenant = res.getBody().data;
+
+    expect(tenant.archiveStatus).to.equal("Archived");
+    expect(tenant.archivedOn).to.be.a("string");
   });
 }

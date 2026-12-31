@@ -289,6 +289,14 @@ public class EmailService : IEmailService
                                 "SocialSignInConnectedEmailTemplate.html",
                                 placeholderValues)
                             );
+            case EmailTypesEnum.TenantArchiveDeletionNotice:
+                return await SendEmail(
+                            toEmailAddress,
+                            "Your Aventisia workspace is scheduled for deletion",
+                            LoadAndRenderEmailTemplate(
+                                "TenantArchiveDeletionNoticeEmailTemplate.html",
+                                placeholderValues)
+                            );
         }
 
         return false;

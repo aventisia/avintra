@@ -77,10 +77,11 @@ public class LoginWithPwdService : ILoginWithPwdService
                         .FirstOrDefaultAsync()
                     : null;
 
-                if (passwordlessUserTenant?.IsArchived == true)
+                if (passwordlessUserTenant != null
+                    && !TenantsTableHelpers.IsTenantAccessible(passwordlessUserTenant, DateTimeOffset.UtcNow))
                 {
                     serviceResponse.StatusCode = 400;
-                    serviceResponse.Message = TenantsTableHelpers.ArchivedTenantMessage;
+                    serviceResponse.Message = "Unable to retrieve your tenant's details. Please contact your support administrator.";
                     return serviceResponse;
                 }
 

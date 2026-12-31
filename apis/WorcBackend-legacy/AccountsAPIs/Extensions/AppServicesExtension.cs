@@ -105,6 +105,7 @@ public static partial class AppServicesExtension
         services.AddScoped<IMyAccountService, MyAccountService>();
         services.AddScoped<ITenantAccountService, TenantAccountService>();
         services.AddScoped<ITenantsTableService, TenantsTableService>();
+        services.AddScoped<ITenantPermanentDeletionService, TenantPermanentDeletionService>();
         services.AddScoped<IAccountUsersTableService, AccountUsersTableService>();
         services.AddScoped<IAccountRoleService, AccountRoleService>();
         services.AddScoped<IPermissionService, PermissionService>();

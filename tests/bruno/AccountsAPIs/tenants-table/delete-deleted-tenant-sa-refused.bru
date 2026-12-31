@@ -1,0 +1,42 @@
+meta {
+  name: Delete deleted tenant via SA route is refused
+  type: http
+  seq: 34
+}
+
+delete {
+  url: {{ACCOUNTS_API_BASE_URL}}/sa/tenant
+  body: none
+  auth: bearer
+}
+
+headers {
+  X-TENANT-ID: {{DELETED_TENANT_ID}}
+}
+
+auth:bearer {
+  token: {{ARCHIVE_SA_ACCESS_TOKEN}}
+}
+
+script:pre-request {
+  if (!bru.getProcessEnv("DELETED_TENANT_ID")) {
+    bru.runner.skipRequest();
+  }
+}
+
+tests {
+  test("responds with 409", function() {
+    expect(res.getStatus()).to.equal(409);
+  });
+
+  test("refuses deleting a deleted tenant tombstone", function() {
+    const body = res.getBody();
+
+    expect(body).to.contain("Deleted tenant cannot be deleted");
+  });
+}
+
+docs {
+  > Skipped unless `DELETED_TENANT_ID` identifies a tenant already purged by the daily job. The tombstone
+  > record must stay in the tenant table so its status and reserved `_deleted` name remain.
+}

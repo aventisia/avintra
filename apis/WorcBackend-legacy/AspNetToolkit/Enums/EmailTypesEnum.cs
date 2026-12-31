@@ -93,5 +93,10 @@ public enum EmailTypesEnum
     /// <summary>
     /// Email type to notify the account that a social provider sign-in was connected to it.
     /// </summary>
-    SocialSignInConnected
+    SocialSignInConnected,
+
+    /// <summary>
+    /// Email sent to tenant admins when their tenant is archived and scheduled for permanent deletion.
+    /// </summary>
+    TenantArchiveDeletionNotice
 }

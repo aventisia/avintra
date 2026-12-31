@@ -249,13 +249,7 @@ public class MyAccountService : IMyAccountService
                 return serviceResponse;
             }
 
-            if (user.TenantId != null && user.Tenant?.IsArchived == true)
-            {
-                serviceResponse.Message = TenantsTableHelpers.ArchivedTenantMessage;
-                return serviceResponse;
-            }
-
-            // Tenant is null/disabled/expired
+            // Tenant is null/disabled/expired/deleted or archived past its grace period
             if (!_authHelperService.IsUserTenantValid(user.Tenant, user.UserName))
             {
                 serviceResponse.Message = "Not able to retrieve your tenant's details. Please contact support administrator";

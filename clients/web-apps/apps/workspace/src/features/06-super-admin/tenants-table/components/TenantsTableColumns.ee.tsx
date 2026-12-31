@@ -58,7 +58,7 @@ export const tenantsTableColumns: ColumnDef<TenantsTableDto>[] = [
       <TenantNameCell
         tenantId={row.original.id ?? ""}
         tenantName={row.getValue("name")}
-        isArchived={row.original.isArchived}
+        archiveStatus={row.original.archiveStatus}
       />
     ),
   },
@@ -285,7 +285,7 @@ export const tenantsTableColumns: ColumnDef<TenantsTableDto>[] = [
       <TenantRowActions
         rowId={row.original.id ?? "rowId"}
         tenantName={row.original.name}
-        isArchived={Boolean(row.original.isArchived)}
+        archiveStatus={row.original.archiveStatus}
       />
     ),
   }),

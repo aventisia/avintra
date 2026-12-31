@@ -1,0 +1,96 @@
+meta {
+  name: Archived tenant login succeeds and reactivates
+  type: http
+  seq: 8
+}
+
+post {
+  url: {{ACCOUNTS_API_BASE_URL}}/auth/login
+  body: json
+  auth: none
+}
+
+body:json {
+  {
+    "email": "{{ARCHIVED_TENANT_EMAIL}}",
+    "pwd": "{{ARCHIVED_TENANT_PWD}}"
+  }
+}
+
+script:pre-request {
+  if (!bru.getProcessEnv("ARCHIVED_TENANT_EMAIL") ||
+      !bru.getProcessEnv("ARCHIVED_TENANT_PWD") ||
+      !bru.getProcessEnv("SA_EMAIL") ||
+      !bru.getProcessEnv("SA_PWD")) {
+    bru.runner.skipRequest();
+  }
+}
+
+script:post-response {
+  const CryptoJS = require("crypto-js");
+  const axios = require("axios");
+  const base = bru.getEnvVar("ACCOUNTS_API_BASE_URL");
+  const result = { status: res.getStatus(), tenantAfter: null, saLoginStatus: null };
+
+  if (res.getStatus() === 200 && res.getBody()?.data?.accessToken) {
+    const segment = res.getBody().data.accessToken.split(".")[1].replace(/-/g, "+").replace(/_/g, "/");
+    const payload = JSON.parse(CryptoJS.enc.Utf8.stringify(
+      CryptoJS.enc.Base64.parse(segment + "=".repeat((4 - (segment.length % 4)) % 4))
+    ));
+    result.tenantId = payload.tntid;
+  }
+
+  if (result.tenantId) {
+    const send = (config) => axios({ ...config, validateStatus: () => true });
+    const saLogin = await send({
+      method: "post",
+      url: `${base}/auth/login`,
+      data: { email: bru.getProcessEnv("SA_EMAIL"), pwd: bru.getProcessEnv("SA_PWD") }
+    });
+    result.saLoginStatus = saLogin.status;
+
+    if (saLogin.status === 200) {
+      const tenantResponse = await send({
+        method: "get",
+        url: `${base}/tenant/${result.tenantId}`,
+        headers: { Authorization: `Bearer ${saLogin.data?.data?.accessToken}` }
+      });
+      result.tenantAfter = {
+        status: tenantResponse.status,
+        archiveStatus: tenantResponse.data?.data?.archiveStatus,
+        archivedOn: tenantResponse.data?.data?.archivedOn
+      };
+    }
+  }
+
+  bru.setVar("ARCHIVED_LOGIN_CHECK", result);
+}
+
+tests {
+  const result = bru.getVar("ARCHIVED_LOGIN_CHECK") || {};
+
+  test("responds with 200 and issues a session", function() {
+    expect(result.status).to.equal(200);
+    expect(res.getBody().data.accessToken).to.be.a("string");
+  });
+
+  test("shows no archived tenant message", function() {
+    const body = res.getBody();
+    const message = typeof body === "string" ? body : (body.message || "");
+    expect(message.toLowerCase()).to.not.contain("archived");
+  });
+
+  test("reactivates the archived tenant", function() {
+    expect(result.tenantAfter?.status).to.equal(200);
+    expect(result.tenantAfter?.archiveStatus).to.equal("Active");
+    expect(result.tenantAfter?.archivedOn).to.equal(null);
+  });
+}
+
+docs {
+  > Skipped unless `ARCHIVED_TENANT_EMAIL`, `ARCHIVED_TENANT_PWD`, `SA_EMAIL`, and `SA_PWD` are set. The
+  > user belongs to a dedicated non-default tenant that is archived within its 30-day window (archive it
+  > on the Tenants page before running; signing in reactivates it, so re-archive it to run again). The
+  > user must sign in without two-factor verification so the request issues a session and reactivates the
+  > tenant.
+}

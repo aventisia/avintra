@@ -172,9 +172,14 @@ public class TenantsTableDto
     public bool IsEditable { get; set; } = true;
 
     /// <summary>
-    /// Gets or sets a flag indicating whether the tenant is archived.
+    /// Gets or sets the tenant's archive lifecycle status.
     /// </summary>
-    public bool? IsArchived { get; set; }
+    public TenantArchiveStatusEnum? ArchiveStatus { get; set; }
+
+    /// <summary>
+    /// Gets or sets the date and time when the tenant was archived, or null when it is not archived.
+    /// </summary>
+    public DateTimeOffset? ArchivedOn { get; set; }
 
     /// <summary>
     /// Gets or sets the database credentials for the Isolated/DedicatedServer option.

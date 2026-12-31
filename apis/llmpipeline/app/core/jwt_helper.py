@@ -35,6 +35,26 @@ def voice_worker_audience() -> str:
     return f"https://{settings.APP_BASE_URL.strip()}/voice-worker"
 
 
+def tenant_purge_audience() -> str:
+    """The audience of the internal tenant purge credential."""
+
+    return f"https://{settings.APP_BASE_URL.strip()}/tenant-purge"
+
+
+def get_tenant_purge_tenant_id(token: str) -> UUID:
+    payload = jwt.decode(
+        token,
+        settings.JWT_SECRET_KEY,
+        algorithms=["HS512"],
+        audience=tenant_purge_audience(),
+        issuer=f"https://{settings.APP_BASE_URL.strip()}",
+    )
+    tenant_id = payload.get("tntid")
+    if not tenant_id:
+        raise jwt.InvalidTokenError("Tenant purge token is missing tntid")
+    return UUID(tenant_id)
+
+
 # Get user info from JWT token
 def get_user_from_jwt(token: str, *, allow_voice_worker: bool = False) -> User:
     audiences = [f"https://{settings.APP_BASE_URL}"]

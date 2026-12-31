@@ -27,8 +27,9 @@ public partial class LoginWithExternalAuthService
                 t.Domain != string.Empty &&
                 t.IsSSOEnabled &&
                 t.Type == TenantTypesEnum.Organization &&
-                t.Domain.ToLower() == emailDomain)
-            .OrderBy(t => t.IsArchived)
+                t.Domain.ToLower() == emailDomain &&
+                t.ArchiveStatus != TenantArchiveStatusEnum.Deleted)
+            .OrderBy(t => t.ArchiveStatus == TenantArchiveStatusEnum.Active ? 0 : 1)
             .AsNoTracking()
             .FirstOrDefaultAsync();
     }

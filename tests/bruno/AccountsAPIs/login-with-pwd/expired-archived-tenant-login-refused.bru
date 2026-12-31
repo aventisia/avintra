@@ -1,0 +1,45 @@
+meta {
+  name: Expired archived tenant login is refused
+  type: http
+  seq: 9
+}
+
+post {
+  url: {{ACCOUNTS_API_BASE_URL}}/auth/login
+  body: json
+  auth: none
+}
+
+body:json {
+  {
+    "email": "{{EXPIRED_ARCHIVED_TENANT_EMAIL}}",
+    "pwd": "{{EXPIRED_ARCHIVED_TENANT_PWD}}"
+  }
+}
+
+script:pre-request {
+  if (!bru.getProcessEnv("EXPIRED_ARCHIVED_TENANT_EMAIL") ||
+      !bru.getProcessEnv("EXPIRED_ARCHIVED_TENANT_PWD")) {
+    bru.runner.skipRequest();
+  }
+}
+
+tests {
+  test("responds with 400", function() {
+    expect(res.getStatus()).to.equal(400);
+  });
+
+  test("refuses like an inaccessible tenant without an archived message", function() {
+    const body = res.getBody();
+
+    expect(body).to.contain("Unable to retrieve your tenant's details. Please contact your support administrator.");
+    expect(body).to.not.contain("Your organization's account has been archived");
+  });
+}
+
+docs {
+  > Skipped unless `EXPIRED_ARCHIVED_TENANT_EMAIL` and `EXPIRED_ARCHIVED_TENANT_PWD` are set. They belong
+  > to a user of a dedicated non-default tenant whose `ArchivedOn` is more than 30 days old and which the
+  > daily job has not purged yet. Signing in is refused without reactivating the tenant or showing the old
+  > archived message.
+}

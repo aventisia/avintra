@@ -2,6 +2,7 @@ using System.Net.Http.Headers;
 using System.Text;
 using System.Text.Json;
 using AspNetToolkit.Config;
+using WorkspaceAPIs.Features.Corsair;
 
 namespace WorkspaceAPIs.Services;
 
@@ -11,11 +12,17 @@ namespace WorkspaceAPIs.Services;
 public sealed class CorsairSidecarService : ICorsairSidecarService
 {
     private readonly HttpClient _httpClient;
+    private readonly CorsairConfigRepository _corsairConfigRepository;
     private readonly ILogger<CorsairSidecarService> _logger;
 
-    public CorsairSidecarService(IHttpClientFactory httpClientFactory, EnvironmentConfig environmentConfig, ILogger<CorsairSidecarService> logger)
+    public CorsairSidecarService(
+        IHttpClientFactory httpClientFactory,
+        EnvironmentConfig environmentConfig,
+        CorsairConfigRepository corsairConfigRepository,
+        ILogger<CorsairSidecarService> logger)
     {
         _httpClient = httpClientFactory.CreateClient("Corsair");
+        _corsairConfigRepository = corsairConfigRepository;
         _logger = logger;
 
         var sidecarUrl = environmentConfig.CorsairApiBaseUrl;
@@ -134,6 +141,57 @@ public sealed class CorsairSidecarService : ICorsairSidecarService
                 plugin);
             return false;
         }
+    }
+
+    /// <inheritdoc />
+    public async Task<bool> UnmirrorVaultCredentialAsync(Guid vaultCredentialId, VaultCredentialTypesEnum type, bool isPersonal = false, CancellationToken cancellationToken = default)
+    {
+        if (!isPersonal)
+        {
+            var oauthPlugin = CorsairPluginResolver.ResolveOAuthPlugin(type, _corsairConfigRepository);
+            var oauthPluginInstance = string.IsNullOrWhiteSpace(oauthPlugin)
+                ? null
+                : CorsairPluginResolver.ToPluginInstance(oauthPlugin, vaultCredentialId);
+            if (!string.IsNullOrWhiteSpace(oauthPluginInstance))
+            {
+                var aliasDeleted = await DeleteCredentialAsync(vaultCredentialId, oauthPluginInstance, cancellationToken);
+                var baseDeleted = await DeleteCredentialAsync(vaultCredentialId, oauthPlugin!, cancellationToken);
+                return aliasDeleted && baseDeleted;
+            }
+
+            var plugin = CorsairPluginResolver.ResolveApiKeyPlugin(type, _corsairConfigRepository);
+            var plugins = _corsairConfigRepository.GetPluginIdsForVaultCredentialType(type.ToString());
+            if (string.IsNullOrWhiteSpace(plugin) && plugins.Count == 0)
+            {
+                return true;
+            }
+
+            var allDeleted = true;
+            foreach (var pluginId in plugins.Count > 0 ? plugins : new[] { plugin! })
+            {
+                allDeleted &= await DeleteCredentialAsync(vaultCredentialId, pluginId, cancellationToken);
+            }
+            return allDeleted;
+        }
+
+        var personalOAuthPlugin = PersonalConnectorPluginResolver.ResolveOAuthPlugin(type, _corsairConfigRepository);
+        var personalOAuthPluginInstance = string.IsNullOrWhiteSpace(personalOAuthPlugin)
+            ? null
+            : CorsairPluginResolver.ToPluginInstance(personalOAuthPlugin, vaultCredentialId);
+        if (!string.IsNullOrWhiteSpace(personalOAuthPluginInstance))
+        {
+            var aliasDeleted = await DeleteCredentialAsync(vaultCredentialId, personalOAuthPluginInstance, cancellationToken);
+            var baseDeleted = await DeleteCredentialAsync(vaultCredentialId, personalOAuthPlugin!, cancellationToken);
+            return aliasDeleted && baseDeleted;
+        }
+
+        var personalPlugin = PersonalConnectorPluginResolver.ResolveApiKeyPlugin(type, _corsairConfigRepository);
+        if (string.IsNullOrWhiteSpace(personalPlugin))
+        {
+            return true;
+        }
+
+        return await DeleteCredentialAsync(vaultCredentialId, personalPlugin, cancellationToken);
     }
 
     public async Task<CorsairCredentialTestResult?> TestCredentialAsync(Guid connectionId, string plugin, CancellationToken cancellationToken = default)

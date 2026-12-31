@@ -33,7 +33,8 @@ tests {
     const tenant = res.getBody().data;
 
     expect(tenant.id).to.be.a("string");
-    expect(tenant.isArchived).to.equal(false);
+    expect(tenant.archiveStatus).to.equal("Active");
+    expect(tenant.archivedOn).to.equal(null);
   });
 }
 

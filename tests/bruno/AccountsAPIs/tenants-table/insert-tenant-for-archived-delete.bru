@@ -30,7 +30,11 @@ tests {
   });
 
   test("creates an active tenant", function() {
-    expect(res.getBody().data.id).to.be.a("string");
+    const tenant = res.getBody().data;
+
+    expect(tenant.id).to.be.a("string");
+    expect(tenant.archiveStatus).to.equal("Active");
+    expect(tenant.archivedOn).to.equal(null);
   });
 }
 

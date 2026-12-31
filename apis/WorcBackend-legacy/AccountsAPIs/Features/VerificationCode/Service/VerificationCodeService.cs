@@ -92,9 +92,9 @@ public class VerificationCodeService : IVerificationCodeService
                     return serviceResponse;
                 }
 
-                if (user.TenantId != null && user.Tenant?.IsArchived == true)
+                if (user.TenantId != null && !TenantsTableHelpers.IsTenantAccessible(user.Tenant, DateTimeOffset.UtcNow))
                 {
-                    return serviceResponse.Update(TenantsTableHelpers.ArchivedTenantMessage, 400);
+                    return serviceResponse.Update("Unable to retrieve your tenant's details. Please contact your support administrator.", 400);
                 }
 
                 // Retrieve the tenant's subscription along with the associated plan details.

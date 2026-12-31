@@ -140,12 +140,6 @@ public class AuthService : IAuthService
                 return serviceResponse;
             }
 
-            if (user.TenantId != null && user.Tenant?.IsArchived == true)
-            {
-                serviceResponse.Message = TenantsTableHelpers.ArchivedTenantMessage;
-                return serviceResponse;
-            }
-
             // A user linked to a social provider is offered it first, whether or not a password exists
             var socialLoginProvider = await SocialAuthHelpers.GetLinkedProviderAsync(_userManager, user);
             if (socialLoginProvider != null
@@ -261,13 +255,18 @@ public class AuthService : IAuthService
                 return serviceResponse;
             }
 
+            var now = DateTimeOffset.UtcNow;
+            var deletionCutoff = now.AddDays(-TenantsTableHelpers.DeletionGracePeriodDays);
             var tenant = await _unitOfWork.TenantRepo
                 .GetByConditionAsync(t =>
                     t.Domain != string.Empty &&
                     t.IsSSOEnabled &&
                     t.Type == TenantTypesEnum.Organization &&
-                    t.Domain.ToLower() == emailDomain)
-                .OrderBy(t => t.IsArchived)
+                    t.Domain.ToLower() == emailDomain &&
+                    t.ArchiveStatus != TenantArchiveStatusEnum.Deleted &&
+                    (t.ArchiveStatus == TenantArchiveStatusEnum.Active ||
+                     (t.ArchiveStatus == TenantArchiveStatusEnum.Archived && t.ArchivedOn != null && t.ArchivedOn > deletionCutoff)))
+                .OrderBy(t => t.ArchiveStatus == TenantArchiveStatusEnum.Active ? 0 : 1)
                 .AsNoTracking()
                 .FirstOrDefaultAsync();
 
@@ -282,18 +281,6 @@ public class AuthService : IAuthService
                 serviceResponse.StatusCode = 200;
                 serviceResponse.Message = "Success";
                 _logger.LogInformation("SSO discovery completed without a matching tenant. EmailDomain={EmailDomain}", emailDomain);
-                return serviceResponse;
-            }
-
-            if (tenant.IsArchived)
-            {
-                // An existing account elsewhere on this domain still continues to its own sign-in
-                if (await _userManager.FindByEmailAsync(emailDto.Email) == null)
-                    return serviceResponse.Update(TenantsTableHelpers.ArchivedTenantMessage, 400);
-
-                serviceResponse.Data = noMatch;
-                serviceResponse.StatusCode = 200;
-                serviceResponse.Message = "Success";
                 return serviceResponse;
             }
 
@@ -338,9 +325,9 @@ public class AuthService : IAuthService
 
         try
         {
-            if (user.TenantId != null && user.Tenant?.IsArchived == true)
+            if (user.TenantId != null && !_authHelperService.IsUserTenantValid(user.Tenant, user.UserName))
             {
-                return serviceResponse.Update(TenantsTableHelpers.ArchivedTenantMessage, 400);
+                return serviceResponse.Update("Unable to retrieve your tenant's details. Please contact your support administrator.", 400);
             }
 
             // Get User-Agent
@@ -460,6 +447,14 @@ public class AuthService : IAuthService
                 }
             }
 
+            if (!await TryReactivateArchivedTenantAsync(user))
+            {
+                await TryRemoveActiveSessionAsync(activeSession);
+                serviceResponse.Message = "Failed to create session. Please try again later";
+                serviceResponse.StatusCode = 500;
+                return serviceResponse;
+            }
+
             // Append SessionId, Jwt/AccessToken, RefreshToken and Username to cookies
             _authHelperService.SetCookie(CookieNamesEnum.SessionId.ToString(), activeSession.Id.ToString(), refreshTokenExpiresOn);
             _authHelperService.SetCookie(CookieNamesEnum.AccessToken.ToString(), jwt, jwtExpiresOn);
@@ -526,6 +521,106 @@ public class AuthService : IAuthService
         }
 
         return serviceResponse;
+    }
+
+    private async Task<bool> TryReactivateArchivedTenantAsync(AccountUser user)
+    {
+        var tenant = user.Tenant;
+        if (user.TenantId == null || tenant == null)
+            return true;
+
+        if (tenant.ArchiveStatus == TenantArchiveStatusEnum.Deleted)
+            return false;
+
+        if (tenant.ArchiveStatus != TenantArchiveStatusEnum.Archived)
+            return true;
+
+        var now = DateTimeOffset.UtcNow;
+        if (!TenantsTableHelpers.IsArchivedWithinGracePeriod(tenant, now))
+            return false;
+
+        try
+        {
+            var reactivated = false;
+            await _unitOfWork.ExecuteInTransactionAsync(async () =>
+            {
+                var updated = await _unitOfWork.TenantRepo
+                    .GetByConditionAsync(t => t.Id == tenant.Id && t.ArchiveStatus == TenantArchiveStatusEnum.Archived)
+                    .ExecuteUpdateAsync(setters => setters
+                        .SetProperty(t => t.ArchiveStatus, TenantArchiveStatusEnum.Active)
+                        .SetProperty(t => t.ArchivedOn, (DateTimeOffset?)null)
+                        .SetProperty(t => t.LastModifiedOn, now)
+                        .SetProperty(t => t.LastModifiedByUserId, user.Id));
+
+                if (updated == 0)
+                {
+                    var currentArchiveStatus = await _unitOfWork.TenantRepo
+                        .GetByConditionAsync(t => t.Id == tenant.Id)
+                        .Select(t => (TenantArchiveStatusEnum?)t.ArchiveStatus)
+                        .SingleOrDefaultAsync();
+                    if (currentArchiveStatus != TenantArchiveStatusEnum.Active)
+                    {
+                        _logger.LogWarning("Tenant {TenantId} changed while reactivating on sign-in.", tenant.Id);
+                        return;
+                    }
+
+                    reactivated = true;
+                    return;
+                }
+
+                var auditLog = new AuditLog
+                {
+                    Id = Guid.NewGuid(),
+                    UserId = user.Id,
+                    EntityName = nameof(Tenant),
+                    EntityId = tenant.Id,
+                    Action = EntityState.Modified.ToString(),
+                    Changes = JsonSerializer.Serialize(new
+                    {
+                        ArchiveStatus = new { NewValue = TenantArchiveStatusEnum.Active, OldValue = TenantArchiveStatusEnum.Archived },
+                        ArchivedOn = new { NewValue = (DateTimeOffset?)null, OldValue = tenant.ArchivedOn },
+                        LastModifiedOn = new { NewValue = now, OldValue = tenant.LastModifiedOn },
+                        LastModifiedByUserId = new { NewValue = user.Id, OldValue = tenant.LastModifiedByUserId }
+                    }),
+                    Timestamp = DateTime.UtcNow
+                };
+
+                await _unitOfWork.AuditLogRepo.InsertAsync(auditLog);
+                if (!await _unitOfWork.SaveAsync())
+                {
+                    throw new InvalidOperationException("Failed to persist tenant reactivation audit log.");
+                }
+
+                reactivated = true;
+            });
+
+            if (!reactivated)
+                return false;
+
+            tenant.ArchiveStatus = TenantArchiveStatusEnum.Active;
+            tenant.ArchivedOn = null;
+            tenant.LastModifiedOn = now;
+            tenant.LastModifiedByUserId = user.Id;
+            return true;
+        }
+        catch (Exception ex)
+        {
+            _logger.LogError(ex, "Failed to reactivate archived tenant {TenantId} on sign-in.", tenant.Id);
+            return false;
+        }
+    }
+
+    private async Task TryRemoveActiveSessionAsync(ActiveSession activeSession)
+    {
+        try
+        {
+            _unitOfWork.ActiveSessionRepo.Delete(activeSession);
+            await _unitOfWork.SaveAsync();
+        }
+        catch (Exception ex)
+        {
+            _logger.LogError(ex, "Failed to remove active session {SessionId} after tenant reactivation failure.", activeSession.Id);
+        }
     }
 
     // Terminates user's sessions based on the provided sessionIds.
@@ -701,12 +796,12 @@ public class AuthService : IAuthService
                     return serviceResponse;
                 }
 
-                if (user.TenantId != null && user.Tenant?.IsArchived == true)
+                if (user.TenantId != null && !TenantsTableHelpers.IsTenantAccessible(user.Tenant, DateTimeOffset.UtcNow))
                 {
                     _logger.LogInformation(
-                        "Tenant is archived. While creating verification code for requestType - {RequestType}, username - {UserName} and device Id - {UserAgent}",
+                        "Tenant is unavailable. While creating verification code for requestType - {RequestType}, username - {UserName} and device Id - {UserAgent}",
                         requestType, userName, userAgent);
-                    return serviceResponse.Update(TenantsTableHelpers.ArchivedTenantMessage, 400);
+                    return serviceResponse.Update("Unable to retrieve your tenant's details. Please contact your support administrator.", 400);
                 }
             }
 

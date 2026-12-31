@@ -1392,6 +1392,13 @@ namespace AccountsAPIs.Data.Migrations
                         .ValueGeneratedOnAdd()
                         .HasColumnType("uuid");
 
+                    b.Property<string>("ArchiveStatus")
+                        .IsRequired()
+                        .HasColumnType("text");
+
+                    b.Property<DateTimeOffset?>("ArchivedOn")
+                        .HasColumnType("timestamp with time zone");
+
                     b.Property<string>("ContainerName")
                         .IsRequired()
                         .HasColumnType("text");
@@ -1446,9 +1453,6 @@ namespace AccountsAPIs.Data.Migrations
 
                     b.Property<string>("Industry")
                         .HasColumnType("text");
-
-                    b.Property<bool>("IsArchived")
-                        .HasColumnType("boolean");
 
                     b.Property<bool>("IsChangeRequestEnabled")
                         .HasColumnType("boolean");

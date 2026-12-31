@@ -8,6 +8,8 @@ public class TenantsTableService : ITenantsTableService
     private readonly ICurrentTenantService _currentTenantService;
     private readonly IAzureBlobStorageService _azureBlobStorageService;
     private readonly AccountsDbContext _accountsDbContext;
+    private readonly IEmailService _emailService;
+    private readonly ITenantPermanentDeletionService _tenantPermanentDeletionService;
     private readonly Guid _userId;
     private readonly string _userEmail;
     private readonly string _jwt;
@@ -22,7 +24,9 @@ public class TenantsTableService : ITenantsTableService
         IAzureBlobStorageService azureBlobStorageService,
         AccountsDbContext accountsDbContext,
         EnvironmentConfig environmentConfig,
-        UserManager<AccountUser> userManager)
+        UserManager<AccountUser> userManager,
+        IEmailService emailService,
+        ITenantPermanentDeletionService tenantPermanentDeletionService)
     {
         // Set _userId
         _userId = Guid.Parse(httpContextAccessor.HttpContext?.User?.FindFirstValue("uid") ?? Guid.Empty.ToString());
@@ -35,6 +39,8 @@ public class TenantsTableService : ITenantsTableService
         _currentTenantService = currentTenantService;
         _azureBlobStorageService = azureBlobStorageService;
         _accountsDbContext = accountsDbContext;
+        _emailService = emailService;
+        _tenantPermanentDeletionService = tenantPermanentDeletionService;
         _environmentConfig = environmentConfig;
     }
 
@@ -257,22 +263,22 @@ public class TenantsTableService : ITenantsTableService
                 .SingleOrDefaultAsync();
 
             // Get tenant manager's full name list
-            var tenantManager = await _unitOfWork.AccountUserRepo
-                .GetByConditionAsync(w =>
-                    tenant.CreatedByUserId == w.Id ||
-                    tenant.LastModifiedByUserId == w.Id)
+            var managerIds = new[] { tenant.CreatedByUserId, tenant.LastModifiedByUserId }.Distinct().ToList();
+            var tenantManagers = await _unitOfWork.AccountUserRepo
+                .GetByConditionAsync(w => managerIds.Contains(w.Id))
                 .Select(s => new { s.Id, UserFullName = s.FirstName + " " + s.LastName })
-                .SingleOrDefaultAsync();
-
+                .ToListAsync();
 
             // Default mapping
             var tenantsTableDto = tenant.Adapt<TenantsTableDto>();
 
             // Get CreatedBy user full name
-            tenantsTableDto.CreatedBy = tenantManager.UserFullName;
+            tenantsTableDto.CreatedBy = tenantManagers
+                .FirstOrDefault(manager => manager.Id == tenant.CreatedByUserId)?.UserFullName;
 
             // Get LastModifiedBy user full name
-            tenantsTableDto.LastModifiedBy = tenantManager.UserFullName;
+            tenantsTableDto.LastModifiedBy = tenantManagers
+                .FirstOrDefault(manager => manager.Id == tenant.LastModifiedByUserId)?.UserFullName;
 
             // Task successful
             serviceResponse.Data = tenantsTableDto;
@@ -301,7 +307,7 @@ public class TenantsTableService : ITenantsTableService
         try
         {
             // Retrieve all tenants from the repository
-            var tenants = await _unitOfWork.TenantRepo.GetByConditionAsync(w => w.IsEditable && !w.IsDefault && !w.IsArchived).ToListAsync();
+            var tenants = await _unitOfWork.TenantRepo.GetByConditionAsync(w => w.IsEditable && !w.IsDefault && w.ArchiveStatus == TenantArchiveStatusEnum.Active).ToListAsync();
 
             // If a specific tenant type is provided, filter the tenants accordingly
             if (tenantType.HasValue)
@@ -337,7 +343,7 @@ public class TenantsTableService : ITenantsTableService
         {
             // Retrieve all tenants from the repository
             var tenants = await _unitOfWork.TenantRepo.GetByConditionAsync(t =>
-            t.IsEditable && !t.IsDefault && !t.IsArchived && (string.IsNullOrWhiteSpace(searchOption.UserInput) || t.Name.ToLower().Contains(searchOption.UserInput.ToLower()))).ToListAsync();
+            t.IsEditable && !t.IsDefault && t.ArchiveStatus == TenantArchiveStatusEnum.Active && (string.IsNullOrWhiteSpace(searchOption.UserInput) || t.Name.ToLower().Contains(searchOption.UserInput.ToLower()))).ToListAsync();
 
             // Map the filtered tenant list to SelectOption and update the response
             serviceResponse.Data = tenants.Adapt<IEnumerable<SelectOption>>();
@@ -439,6 +445,8 @@ public class TenantsTableService : ITenantsTableService
             newTenant.LastModifiedByUserId = _userId;
             newTenant.IsDefault = false; // DO NOT CHANGE THIS
             newTenant.IsEditable = true; // DO NOT CHANGE THIS
+            newTenant.ArchiveStatus = TenantArchiveStatusEnum.Active;
+            newTenant.ArchivedOn = null;
 
             // Additional mapping
             newTenant.ExpiresOn = tenantsTableDto.ExpiresOn ?? DateTimeOffset.MaxValue; // TODO: We need to remove or update it;
@@ -615,6 +623,13 @@ public class TenantsTableService : ITenantsTableService
                 return serviceResponse;
             }
 
+            if (tenant.ArchiveStatus == TenantArchiveStatusEnum.Deleted)
+            {
+                serviceResponse.StatusCode = 409;
+                serviceResponse.Message = "Deleted tenant cannot be updated";
+                return serviceResponse;
+            }
+
             // Validate tenant uniqueness
             var tenantAlreadyExists = await _unitOfWork.TenantRepo
                                         .GetByConditionAsync(w =>
@@ -723,15 +738,20 @@ public class TenantsTableService : ITenantsTableService
             if (tenant == null)
                 return serviceResponse.Update("Tenant does not exist", 404);
 
-            if (tenant.IsArchived)
+            if (tenant.ArchiveStatus == TenantArchiveStatusEnum.Deleted)
+                return serviceResponse.Update("Deleted tenant cannot be archived", 409);
+
+            if (tenant.ArchiveStatus == TenantArchiveStatusEnum.Archived)
             {
                 await TenantsTableHelpers.TerminateTenantUserSessionsAsync(_unitOfWork, tenant.Id);
                 return serviceResponse.Update("Tenant archived", 200, true);
             }
 
-            tenant.IsArchived = true;
+            var archivedOn = DateTimeOffset.UtcNow;
+            tenant.ArchiveStatus = TenantArchiveStatusEnum.Archived;
+            tenant.ArchivedOn = archivedOn;
             tenant.LastModifiedByUserId = _userId;
-            tenant.LastModifiedOn = DateTimeOffset.UtcNow;
+            tenant.LastModifiedOn = archivedOn;
             _unitOfWork.TenantRepo.Update(tenant);
 
             var saved = false;
@@ -753,6 +773,8 @@ public class TenantsTableService : ITenantsTableService
 
             if (!saved)
                 return serviceResponse.Update("Failed to archive tenant", 500);
+
+            await TrySendArchiveDeletionNoticeAsync(tenant.Id, tenant.Name, archivedOn);
 
             return serviceResponse.Update("Tenant archived", 200, true);
         }
@@ -779,10 +801,14 @@ public class TenantsTableService : ITenantsTableService
             if (tenant == null)
                 return serviceResponse.Update("Tenant does not exist", 404);
 
-            if (!tenant.IsArchived)
+            if (tenant.ArchiveStatus == TenantArchiveStatusEnum.Deleted)
+                return serviceResponse.Update("Deleted tenant cannot be restored", 409);
+
+            if (tenant.ArchiveStatus == TenantArchiveStatusEnum.Active)
                 return serviceResponse.Update("Tenant restored", 200, true);
 
-            tenant.IsArchived = false;
+            tenant.ArchiveStatus = TenantArchiveStatusEnum.Active;
+            tenant.ArchivedOn = null;
             tenant.LastModifiedByUserId = _userId;
             tenant.LastModifiedOn = DateTimeOffset.UtcNow;
             _unitOfWork.TenantRepo.Update(tenant);
@@ -823,7 +849,7 @@ public class TenantsTableService : ITenantsTableService
             var tenants = await _unitOfWork.TenantRepo
                                             .GetByConditionAsync(w =>
                                                 w.IsDefault == false &&
-                                                !w.IsArchived &&
+                                                w.ArchiveStatus == TenantArchiveStatusEnum.Active &&
                                                 ids.Contains(w.Id))
                                             .ToListAsync();
 
@@ -892,6 +918,13 @@ public class TenantsTableService : ITenantsTableService
                 return serviceResponse;
             }
 
+            if (tenant.ArchiveStatus == TenantArchiveStatusEnum.Deleted)
+            {
+                serviceResponse.StatusCode = 409;
+                serviceResponse.Message = "Deleted tenant cannot be deleted";
+                return serviceResponse;
+            }
+
             // Cannot delete if its Default
             if (tenant.IsDefault)
             {
@@ -900,27 +933,11 @@ public class TenantsTableService : ITenantsTableService
                 return serviceResponse;
             }
 
-            // IMPORTANT: Check if any relationship exists and abort required
-            var relationshipExists = await _unitOfWork.AccountUserRepo
-                                            .DoesDependentEntitiesExistAsync(w => w.TenantId == id);
-
-            // Relationship exists
-            if (relationshipExists)
-            {
-                serviceResponse.Message = "Cannot delete Tenant because it is linked with other records";
-                return serviceResponse;
-            }
-
-            // Delete tenant
-            _unitOfWork.TenantRepo.Delete(tenant);
-
-            // Delete-Job failed
-            if (!await _unitOfWork.SaveAsync())
+            if (!await _tenantPermanentDeletionService.PurgeTenantDataAsync(tenant.Id))
             {
                 return serviceResponse;
             }
 
-            // Task successful
             serviceResponse.Data = true;
             serviceResponse.StatusCode = 200;
             serviceResponse.Message = "Tenant deleted successfully";
@@ -928,9 +945,27 @@ public class TenantsTableService : ITenantsTableService
         catch (Exception ex)
         {
             _logger.LogError(ex, "Failed to delete tenant {TenantId}.", id);
-            return serviceResponse;
         }
 
         return serviceResponse;
+    }
+
+    private async Task TrySendArchiveDeletionNoticeAsync(Guid tenantId, string tenantName, DateTimeOffset archivedOn)
+    {
+        try
+        {
+            await TenantsTableHelpers.SendArchiveDeletionNoticeAsync(
+                _unitOfWork,
+                _emailService,
+                _environmentConfig,
+                _logger,
+                tenantId,
+                tenantName,
+                archivedOn);
+        }
+        catch (Exception ex)
+        {
+            _logger.LogError(ex, "Failed to send archive deletion notice for tenant {TenantId}.", tenantId);
+        }
     }
 }
