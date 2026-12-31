@@ -1,0 +1,34 @@
+meta {
+  name: View share can process a User queue item
+  type: http
+  seq: 51
+}
+
+put {
+  url: {{WORKSPACE_API_BASE_URL}}/queue/workitem
+  body: json
+  auth: bearer
+}
+
+auth:bearer {
+  token: {{QA_RECIPIENT_TOKEN}}
+}
+
+body:json {
+  {
+    "id": "{{QA_USER_ITEM_ID}}",
+    "queueId": "{{QA_USER_QUEUE_ID}}",
+    "status": "InProgress"
+  }
+}
+
+script:post-response {
+  const body = res.getBody();
+  test("View share can process a User queue item returns 200", function() {
+    expect(res.getStatus()).to.equal(200);
+  });
+}
+
+docs {
+  > AC7: a Can view user can claim/process a User queue item.
+}

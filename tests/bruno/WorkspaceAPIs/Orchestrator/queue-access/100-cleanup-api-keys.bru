@@ -1,0 +1,22 @@
+meta {
+  name: Delete the fixture API keys
+  type: http
+  seq: 100
+}
+
+delete {
+  url: {{WORKSPACE_API_BASE_URL}}/api-keys/{{QA_API_KEY_ID}}
+  body: none
+  auth: bearer
+}
+
+auth:bearer {
+  token: {{QA_OM_TOKEN}}
+}
+
+script:post-response {
+  const body = res.getBody();
+  test("fixture API key deleted", function() {
+    expect(res.getStatus()).to.equal(200);
+  });
+}

@@ -32,6 +32,17 @@ public interface IQueueTransactionEventService
     Task<ServiceResponse<QueueTransactionEventDto>> CreateQueueTransactionEventAsync(QueueTransactionEventDto queueTransactionEventDto);
 
     /// <summary>
+    /// Creates a new event for a queue transaction after the caller has already authorized the work item action.
+    /// </summary>
+    /// <param name="queueTransactionEventDto">
+    /// The details of the queue transaction event to be created.
+    /// </param>
+    /// <returns>
+    /// A service response containing the newly created queue transaction event.
+    /// </returns>
+    Task<ServiceResponse<QueueTransactionEventDto>> CreateInternalQueueTransactionEventAsync(QueueTransactionEventDto queueTransactionEventDto);
+
+    /// <summary>
     /// Updates an existing queue transaction event.
     /// </summary>
     /// <param name="queueTransactionEventDto">

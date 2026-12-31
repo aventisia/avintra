@@ -1,0 +1,26 @@
+meta {
+  name: Unshared recipient cannot read a legacy queue transaction
+  type: http
+  seq: 22
+}
+
+get {
+  url: {{WORKSPACE_API_BASE_URL}}/queue-transaction/{{QA_USER_ITEM_ID}}
+  body: none
+  auth: bearer
+}
+
+auth:bearer {
+  token: {{QA_RECIPIENT_TOKEN}}
+}
+
+script:post-response {
+  const body = res.getBody();
+  test("Unshared recipient cannot read a legacy queue transaction returns 403", function() {
+    expect(res.getStatus()).to.equal(403);
+  });
+}
+
+docs {
+  > AC1: the legacy by-id route resolves the queue and requires read access.
+}

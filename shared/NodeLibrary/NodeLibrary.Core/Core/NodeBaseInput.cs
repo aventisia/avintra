@@ -56,6 +56,12 @@ public class CallerContext
 
     // IMPORTANT NOTE: keep internal; flow templates must not be able to run code.
     internal Func<string, int, Task<CodeRunResult>>? CodeRunner { get; set; }
+
+    /// <summary>
+    /// The server-issued run claim for this job/flow, forwarded as "X-Queue-Run-Claim" on
+    /// queue node calls so the backend can authorize queue operations for the running flow.
+    /// </summary>
+    public string? RunClaim { get; set; }
 }
 
 /// <summary>

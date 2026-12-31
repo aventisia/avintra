@@ -1,0 +1,36 @@
+meta {
+  name: Valid key adds through legacy data-items
+  type: http
+  seq: 94
+}
+
+post {
+  url: {{WORKSPACE_API_BASE_URL}}/queue-transaction/data-items
+  body: json
+  auth: none
+}
+
+headers {
+  X-TENANT-ID: {{QA_OM_TENANT_ID}}
+  X-API-KEY: {{QA_API_KEY}}
+}
+
+body:json {
+  {
+    "queueId": "{{QA_KEY_QUEUE_ID}}",
+    "queueName": "",
+    "payloadData": "[{\"Name\": \"{{QA_RUN}}-legacy-key-item\"}]"
+  }
+}
+
+script:post-response {
+  const body = res.getBody();
+  test("Valid key adds through legacy data-items returns 200", function() {
+    expect(res.getStatus()).to.equal(200);
+  });
+  if (res.getStatus() === 200 && body?.data?.id) { bru.setGlobalEnvVar("QA_KEY_LEGACY_ITEM_ID", body?.data?.id); }
+}
+
+docs {
+  > AC5: a valid tenant key with createQueueWorkItem adds via POST queue-transaction/data-items.
+}

@@ -1,0 +1,39 @@
+meta {
+  name: Share the destination queue with the recipient as View
+  type: http
+  seq: 41
+}
+
+post {
+  url: {{WORKSPACE_API_BASE_URL}}/resource-user-access/bulk
+  body: json
+  auth: bearer
+}
+
+auth:bearer {
+  token: {{QA_OWNER_TOKEN}}
+}
+
+body:json {
+  {
+    "resourceType": "Queue",
+    "resourceId": "{{QA_DEST_QUEUE_ID}}",
+    "users": [
+      {
+        "accessLevel": "View",
+        "userId": "{{QA_RECIPIENT_ID}}"
+      }
+    ]
+  }
+}
+
+script:post-response {
+  const body = res.getBody();
+  test("Share the destination queue with the recipient as View returns 200", function() {
+    expect(res.getStatus()).to.equal(200);
+  });
+}
+
+docs {
+  > AC2 setup: destination View allows a User queue route.
+}

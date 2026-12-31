@@ -1,0 +1,26 @@
+meta {
+  name: Owner can delete an event
+  type: http
+  seq: 66
+}
+
+delete {
+  url: {{WORKSPACE_API_BASE_URL}}/queue/transaction-events/{{QA_VIEW_EVENT_ID}}
+  body: none
+  auth: bearer
+}
+
+auth:bearer {
+  token: {{QA_OWNER_TOKEN}}
+}
+
+script:post-response {
+  const body = res.getBody();
+  test("Owner can delete an event returns 200", function() {
+    expect(res.getStatus()).to.equal(200);
+  });
+}
+
+docs {
+  > AC4: Owner can delete events.
+}

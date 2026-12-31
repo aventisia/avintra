@@ -25,7 +25,8 @@ public static class QueueApiExecutor
         string accessToken,
         object? payload = null,
         string? envType = null,
-        Guid? spaceId = null)
+        Guid? spaceId = null,
+        string? runClaim = null)
     {
         if (string.IsNullOrWhiteSpace(baseUrl))
             throw new ArgumentNullException(nameof(baseUrl));
@@ -36,13 +37,19 @@ public static class QueueApiExecutor
         if (string.IsNullOrWhiteSpace(accessToken))
             throw new ArgumentNullException(nameof(accessToken));
 
-        var requestUri = $"{baseUrl.TrimEnd('/')}/{endpoint.TrimStart('/')}";
+        // IMPORTANT NOTE: AppBaseUrl is configured as a bare host, so it must be made absolute here.
+        var normalizedBaseUrl = baseUrl.StartsWith("http://", StringComparison.OrdinalIgnoreCase) ||
+                                baseUrl.StartsWith("https://", StringComparison.OrdinalIgnoreCase)
+            ? baseUrl.TrimEnd('/')
+            : $"https://{baseUrl.TrimEnd('/')}";
+        var requestUri = $"{normalizedBaseUrl}/{endpoint.TrimStart('/')}";
 
         using var request = new HttpRequestMessage(method, requestUri);
         request.Headers.Accept.Add(new MediaTypeWithQualityHeaderValue("application/json"));
         request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", accessToken);
         NodeHttpHeaders.ApplyEnvHeader(request, envType);
         NodeHttpHeaders.ApplySpaceHeader(request, spaceId);
+        NodeHttpHeaders.ApplyRunClaimHeader(request, runClaim);
 
         if (method != HttpMethod.Get && method != HttpMethod.Delete && payload != null)
         {

@@ -5,23 +5,46 @@ public class QueueUserService : IQueueUserService
     private readonly ILogger<QueueUserService> _logger;
     private readonly IUnitOfWork _unitOfWork;
     private readonly IResourceFlowAccessService _resourceFlowAccessService;
+    private readonly ICurrentTenantService _currentTenantService;
+    private readonly EnvironmentConfig _environmentConfig;
+    private readonly IHttpContextAccessor _httpContextAccessor;
     private readonly Guid _userId;
-    private readonly Guid _tenantId;
 
     public QueueUserService(
         ILogger<QueueUserService> logger,
         IUnitOfWork unitOfWork,
         IHttpContextAccessor httpContextAccessor,
-        IResourceFlowAccessService resourceFlowAccessService)
+        IResourceFlowAccessService resourceFlowAccessService,
+        ICurrentTenantService currentTenantService,
+        EnvironmentConfig environmentConfig)
     {
         // Extract the user ID from the HTTP context. Default to Guid.Empty if the user is not found.
         _userId = Guid.Parse(httpContextAccessor.HttpContext?.User?.FindFirstValue("uid") ?? Guid.Empty.ToString());
-        _tenantId = Guid.Parse(httpContextAccessor.HttpContext?.User?.FindFirstValue("tntid") ?? Guid.Empty.ToString());
 
         _logger = logger;
         _unitOfWork = unitOfWork;
+        _httpContextAccessor = httpContextAccessor;
         _resourceFlowAccessService = resourceFlowAccessService;
+        _currentTenantService = currentTenantService;
+        _environmentConfig = environmentConfig;
     }
+
+    private Task<QueueAccessInfo> GetAccessAsync(Queue queue)
+        => QueueAccessHelpers.GetAccessAsync(
+            queue,
+            _userId,
+            _unitOfWork,
+            _currentTenantService.CurrentTenantId,
+            _currentTenantService.CurrentSpaceId,
+            _httpContextAccessor.HttpContext,
+            _environmentConfig);
+
+    private Task<Queue?> ResolveQueueAsync(Guid queueId)
+        => QueueAccessHelpers.ResolveQueueByIdAsync(
+            _unitOfWork,
+            queueId,
+            _currentTenantService.CurrentTenantId,
+            _currentTenantService.CurrentEnvType);
 
     // Retrieves the queues that the user is associated with
     public async Task<ServiceResponse<IEnumerable<QueuesTableDto>>> GetMyQueuesAsync(DateTimeOffset? from = null, DateTimeOffset? to = null)
@@ -217,9 +240,25 @@ public class QueueUserService : IQueueUserService
 
         try
         {
+            var queue = await ResolveQueueAsync(queueId);
+            if (queue == null)
+            {
+                serviceResponse.StatusCode = 404;
+                serviceResponse.Message = "Queue not found.";
+                return serviceResponse;
+            }
+
+            var access = await GetAccessAsync(queue);
+            if (!access.CanEdit)
+            {
+                serviceResponse.StatusCode = 403;
+                serviceResponse.Message = "You do not have access to view queue members.";
+                return serviceResponse;
+            }
+
             // Attempt to fetch queue users by queueId and order by creation date
             var queueUsers = await _unitOfWork.QueueUserRepo
-                .GetByConditionAsync(w => w.QueueId == queueId)
+                .GetByConditionAsync(w => w.TenantId == _currentTenantService.CurrentTenantId && w.QueueId == queueId)
                 .OrderByDescending(q => q.CreatedOn)
                 .Include(i => i.Queue)
                 .Include(i => i.User)
@@ -256,16 +295,41 @@ public class QueueUserService : IQueueUserService
         {
             // Attempt to fetch queue user by ID
             var queueUser = await _unitOfWork.QueueUserRepo
-                .GetByConditionAsync(w => w.Id == queueUserId)
+                .GetByConditionAsync(w =>
+                    w.TenantId == _currentTenantService.CurrentTenantId &&
+                    w.Id == queueUserId)
+                .IgnoreQueryFilters()
                 .Include(i => i.Queue)
                 .Include(i => i.User)
                 .Include(i => i.CreatedByUser)
                 .Include(i => i.LastModifiedByUser)
-                .ProjectToType<QueueUserDto>()
                 .SingleOrDefaultAsync();
 
+            if (queueUser == null)
+            {
+                serviceResponse.StatusCode = 404;
+                serviceResponse.Message = "Queue user not found.";
+                return serviceResponse;
+            }
+
+            var queue = await ResolveQueueAsync(queueUser.QueueId);
+            if (queue == null)
+            {
+                serviceResponse.StatusCode = 404;
+                serviceResponse.Message = "Queue not found.";
+                return serviceResponse;
+            }
+
+            var access = await GetAccessAsync(queue);
+            if (!access.CanEdit)
+            {
+                serviceResponse.StatusCode = 403;
+                serviceResponse.Message = "You do not have access to view queue members.";
+                return serviceResponse;
+            }
+
             // Successfully retrieved the queue user
-            serviceResponse.Data = queueUser;
+            serviceResponse.Data = queueUser.Adapt<QueueUserDto>();
             serviceResponse.StatusCode = 200;
             serviceResponse.Message = "Queue user retrieved successfully.";
         }
@@ -290,9 +354,46 @@ public class QueueUserService : IQueueUserService
 
         try
         {
+            var queue = await ResolveQueueAsync(queueUserDto.QueueId);
+            if (queue == null)
+            {
+                serviceResponse.StatusCode = 404;
+                serviceResponse.Message = "Queue not found.";
+                return serviceResponse;
+            }
+
+            var access = await GetAccessAsync(queue);
+            if (!access.CanEdit)
+            {
+                serviceResponse.StatusCode = 403;
+                serviceResponse.Message = "You do not have access to manage queue members.";
+                return serviceResponse;
+            }
+
+            if (queueUserDto.UserId == _userId)
+            {
+                serviceResponse.StatusCode = 403;
+                serviceResponse.Message = "You cannot add yourself to a queue.";
+                return serviceResponse;
+            }
+
+            var targetUserExists = await _unitOfWork.WorkspaceUserRepo
+                .GetByConditionAsync(w =>
+                    w.TenantId == _currentTenantService.CurrentTenantId &&
+                    w.Id == queueUserDto.UserId)
+                .AnyAsync();
+
+            if (!targetUserExists)
+            {
+                serviceResponse.StatusCode = 400;
+                serviceResponse.Message = "The specified user does not exist.";
+                return serviceResponse;
+            }
+
             // Check if the queue user already exists for the same queue and user
             var existingQueueUser = await _unitOfWork.QueueUserRepo
                 .GetByConditionAsync(w =>
+                    w.TenantId == _currentTenantService.CurrentTenantId &&
                     w.QueueId == queueUserDto.QueueId &&
                     w.UserId == queueUserDto.UserId
                 )
@@ -311,7 +412,7 @@ public class QueueUserService : IQueueUserService
 
             // Map the DTO to a QueueUser entity and set user-related properties
             var newQueueUser = queueUserDto.Adapt<QueueUser>();
-            newQueueUser.TenantId = _tenantId;
+            newQueueUser.TenantId = _currentTenantService.CurrentTenantId;
             newQueueUser.CreatedByUserId = _userId;
             newQueueUser.LastModifiedByUserId = _userId;
 
@@ -352,18 +453,86 @@ public class QueueUserService : IQueueUserService
         {
             // Fetch the existing queue user to be updated
             var queueUser = await _unitOfWork.QueueUserRepo
-                .GetByConditionAsync(q => q.Id == queueUserDto.Id)
+                .GetByConditionAsync(q =>
+                    q.TenantId == _currentTenantService.CurrentTenantId &&
+                    q.Id == queueUserDto.Id)
+                .IgnoreQueryFilters()
                 .SingleOrDefaultAsync();
 
             if (queueUser == null)
             {
                 // If the queue user doesn't exist, return an error message
+                serviceResponse.StatusCode = 404;
                 serviceResponse.Message = "queue user does not exist.";
                 return serviceResponse;
             }
 
+            var queue = await ResolveQueueAsync(queueUser.QueueId);
+            if (queue == null)
+            {
+                serviceResponse.StatusCode = 404;
+                serviceResponse.Message = "Queue not found.";
+                return serviceResponse;
+            }
+
+            var access = await GetAccessAsync(queue);
+            if (!access.CanEdit)
+            {
+                serviceResponse.StatusCode = 403;
+                serviceResponse.Message = "You do not have access to manage queue members.";
+                return serviceResponse;
+            }
+
+            if (queueUserDto.QueueId != queueUser.QueueId)
+            {
+                serviceResponse.StatusCode = 400;
+                serviceResponse.Message = "Queue user cannot be moved to another queue.";
+                return serviceResponse;
+            }
+
+            if (queueUserDto.UserId != queueUser.UserId && queueUserDto.UserId == _userId)
+            {
+                serviceResponse.StatusCode = 403;
+                serviceResponse.Message = "You cannot add yourself to a queue.";
+                return serviceResponse;
+            }
+
+            if (queueUserDto.UserId != queueUser.UserId)
+            {
+                var targetUserExists = await _unitOfWork.WorkspaceUserRepo
+                    .GetByConditionAsync(w =>
+                        w.TenantId == _currentTenantService.CurrentTenantId &&
+                        w.Id == queueUserDto.UserId)
+                    .AnyAsync();
+
+                if (!targetUserExists)
+                {
+                    serviceResponse.StatusCode = 400;
+                    serviceResponse.Message = "The specified user does not exist.";
+                    return serviceResponse;
+                }
+
+                var duplicateMembership = await _unitOfWork.QueueUserRepo
+                    .GetByConditionAsync(w =>
+                        w.TenantId == _currentTenantService.CurrentTenantId &&
+                        w.QueueId == queueUser.QueueId &&
+                        w.UserId == queueUserDto.UserId &&
+                        w.Id != queueUser.Id)
+                    .AnyAsync();
+
+                if (duplicateMembership)
+                {
+                    serviceResponse.StatusCode = 409;
+                    serviceResponse.Message = "This user is already associated with this queue.";
+                    return serviceResponse;
+                }
+            }
+
             // Update the properties from the DTO
             queueUserDto.Adapt(queueUser);
+            queueUser.QueueId = queue.Id;
+            queueUser.LastModifiedByUserId = _userId;
+            queueUser.LastModifiedOn = DateTimeOffset.UtcNow;
 
             // Update the queue user in the repository
             _unitOfWork.QueueUserRepo.Update(queueUser);
@@ -402,13 +571,33 @@ public class QueueUserService : IQueueUserService
         {
             // Fetch the queue user to be removed
             var queueUser = await _unitOfWork.QueueUserRepo
-                .GetByConditionAsync(q => q.Id == queueUserId && q.CreatedByUserId == _userId)
+                .GetByConditionAsync(q =>
+                    q.TenantId == _currentTenantService.CurrentTenantId &&
+                    q.Id == queueUserId)
+                .IgnoreQueryFilters()
                 .SingleOrDefaultAsync();
 
             if (queueUser == null)
             {
                 // If the queue user doesn't exist, return an error message
+                serviceResponse.StatusCode = 404;
                 serviceResponse.Message = "queue user does not exist.";
+                return serviceResponse;
+            }
+
+            var queue = await ResolveQueueAsync(queueUser.QueueId);
+            if (queue == null)
+            {
+                serviceResponse.StatusCode = 404;
+                serviceResponse.Message = "Queue not found.";
+                return serviceResponse;
+            }
+
+            var access = await GetAccessAsync(queue);
+            if (!access.CanEdit)
+            {
+                serviceResponse.StatusCode = 403;
+                serviceResponse.Message = "You do not have access to manage queue members.";
                 return serviceResponse;
             }
 
@@ -449,14 +638,37 @@ public class QueueUserService : IQueueUserService
         {
             // Fetch the queue users to be removed
             var queueUsers = await _unitOfWork.QueueUserRepo
-                .GetByConditionAsync(q => q.CreatedByUserId == _userId && queueUserIds.Contains(q.Id))
+                .GetByConditionAsync(q =>
+                    q.TenantId == _currentTenantService.CurrentTenantId &&
+                    queueUserIds.Contains(q.Id))
+                .IgnoreQueryFilters()
                 .ToListAsync();
 
             if (queueUsers.Count == 0)
             {
                 // If no queue users are found, return an error message
+                serviceResponse.StatusCode = 404;
                 serviceResponse.Message = "Queue users do not exist.";
                 return serviceResponse;
+            }
+
+            foreach (var queueUser in queueUsers)
+            {
+                var queue = await ResolveQueueAsync(queueUser.QueueId);
+                if (queue == null)
+                {
+                    serviceResponse.StatusCode = 404;
+                    serviceResponse.Message = "Queue not found.";
+                    return serviceResponse;
+                }
+
+                var access = await GetAccessAsync(queue);
+                if (!access.CanEdit)
+                {
+                    serviceResponse.StatusCode = 403;
+                    serviceResponse.Message = "You do not have access to manage queue members.";
+                    return serviceResponse;
+                }
             }
 
             // Delete the queue users from the repository

@@ -1,0 +1,34 @@
+meta {
+  name: Queue access
+  seq: 60
+}
+
+docs {
+  > Regression coverage for the queue access brief (AC1-AC8). The folder is
+  > self-contained and creates its own fixtures under a unique `QA_RUN` marker:
+  > - `00-`..`02-` sign in the owner (`MY_EMAIL`/`MY_PWD`), recipient
+  >   (`TU_EMAIL`/`TU_PWD`) and OM (`OM_EMAIL`/`OM_PWD`) users; the recipient
+  >   must be a different user of the owner's tenant. The OM user creates API
+  >   keys in its own tenant and must hold the OM role.
+  > - `03-`..`13-` create Dev queues (User Fifo, Agent, destination, Edit),
+  >   work items, a flow and a flow version.
+  > - `14-`..`37-` prove an unshared same-tenant recipient is refused on every
+  >   work item, legacy transaction, event, membership and picker route, and
+  >   that a forged run claim does not grant access.
+  > - `38-`..`50-` share View access and prove allowed reads/processing, the
+  >   Dev/Prod environment check, and route access on both queues.
+  > - `51-`..`85-` prove User-queue View can process while Agent-queue View
+  >   cannot, View cannot upload/update/delete events or Configure items, and
+  >   Owner/Edit membership rules, self-add refusal, by-agent access and
+  >   Everyone access ownership.
+  > - `86-`..`97-` exercise missing/empty/wrong/no-permission/cross-tenant API
+  >   keys and valid `createQueueWorkItem` keys on both legacy and new create
+  >   routes; the cross-tenant key probe is skipped when
+  >   `OTHER_TENANT_ACCESS_TOKEN` is absent.
+  > - `98-`..`99-` are optional cross-tenant event checks that need
+  >   `OTHER_TENANT_ACCESS_TOKEN` (a user of another tenant) and skip when it
+  >   is absent.
+  > Run the folder with `--disable-cookies`: the API prefers the AccessToken
+  > cookie over the Bearer header, and Bruno's cookie jar keeps the last login
+  > cookie across requests.
+}

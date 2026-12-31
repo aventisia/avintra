@@ -1,0 +1,40 @@
+meta {
+  name: Create an API key without Create queue work item
+  type: http
+  seq: 88
+}
+
+post {
+  url: {{WORKSPACE_API_BASE_URL}}/api-keys
+  body: json
+  auth: bearer
+}
+
+auth:bearer {
+  token: {{QA_OM_TOKEN}}
+}
+
+body:json {
+  {
+    "name": "{{QA_RUN}}-qa-api-key-no-perm",
+    "permissions": {
+      "machineAuth": false,
+      "webhookTrigger": false,
+      "createQueueWorkItem": false,
+      "cloudExecution": false,
+      "widgetSession": false
+    }
+  }
+}
+
+script:post-response {
+  const body = res.getBody();
+  test("Create an API key without Create queue work item succeeds", function() {
+    expect(res.getStatus()).to.equal(200);
+    expect(body?.data?.plainApiKey).to.be.a("string");
+  });
+  if (res.getStatus() === 200 && body?.data?.plainApiKey) {
+    bru.setGlobalEnvVar("QA_API_KEY_NO_PERM", body.data.plainApiKey);
+    bru.setGlobalEnvVar("QA_API_KEY_NO_PERM_ID", body.data.id);
+  }
+}

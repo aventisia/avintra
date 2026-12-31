@@ -111,7 +111,7 @@ public class CreateWorkItemNode : BaseNode
                 HttpMethod.Post,
                 accessToken,
                 payload,
-                callerContext.EnvType);
+                callerContext.EnvType, spaceId: callerContext.SpaceId, runClaim: callerContext.RunClaim);
 
             Result.Set(context, createdWorkItem);
             IsSuccess.Set(context, true);

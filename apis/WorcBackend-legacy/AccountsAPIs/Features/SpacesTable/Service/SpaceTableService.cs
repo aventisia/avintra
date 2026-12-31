@@ -793,6 +793,19 @@ public class SpaceTableService : ISpaceTableService
 
         try
         {
+            // The default Central space is open to every user in the tenant.
+            var isDefaultSpace = await _unitOfWork.SpaceRepo
+                .GetByConditionAsync(space =>
+                    space.Id == spaceId &&
+                    space.TenantId == _tenantId &&
+                    space.IsDefault &&
+                    !space.IsDisabled)
+                .AnyAsync();
+            if (isDefaultSpace)
+            {
+                return serviceResponse.Update("Space membership verified.", 200, true);
+            }
+
             var isMember = await _unitOfWork.SpaceUserRepo
                 .GetByConditionAsync(user =>
                     user.SpaceId == spaceId &&
