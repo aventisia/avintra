@@ -6,6 +6,7 @@ from openai import AsyncOpenAI, OpenAIError
 
 from app.core.config import settings
 from app.features.custom_tools.custom_tool_executor import PublicHostTransport
+from app.features.litellm.core.provider_registry import strip_catalog_prefix
 from app.features.llm_providers.llm_providers_utils import extract_error_message
 from app.utils.errors import MAX_ERROR_MESSAGE_CHARS, one_line, redact_secrets
 
@@ -71,9 +72,9 @@ def build_client(
 
 
 def _model_name(model: str) -> str:
-    name = model.strip()
-    prefix = "openrouter/"
-    return name[len(prefix):] if name.startswith(prefix) else name
+    model_id = (model or "").strip()
+    bare = strip_catalog_prefix(model_id, "openrouter")
+    return bare if "/" in bare else model_id
 
 
 def readable_error(error: Exception, api_key: str | None) -> str:
