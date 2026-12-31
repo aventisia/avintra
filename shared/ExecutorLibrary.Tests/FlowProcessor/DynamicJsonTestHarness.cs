@@ -85,6 +85,48 @@ public static class DynamicJsonTestHarness
             AssertTrue(!ran, "a template expression ran code");
         });
 
+        failures += RunCase("TemplatesCannotReadTheAccessToken", () =>
+        {
+            var caller = new CallerContext { UserId = Guid.NewGuid(), AccessTokenProvider = () => "dummy-token" };
+            var ctx = new FlowExecutionContext();
+            ctx.Set("_caller", caller);
+            foreach (var expression in new[] { "_caller.AccessToken", "_CALLER.accesstoken", "_caller.AccessTokenProvider()", "_caller.AccessTokenProvider.Invoke()" })
+            {
+                var text = ctx.ResolveTemplate("token: {{" + expression + "}}");
+                AssertTrue(!text.Contains("dummy-token"), $"{expression} revealed the token");
+                AssertTrue(ctx.ResolveTemplateObject("{{" + expression + "}}") as string != "dummy-token", $"{expression} returned the token");
+            }
+            var whole = (CallerContext)ctx.ResolveTemplateObject("{{_caller}}")!;
+            AssertTrue(whole.AccessToken is null && whole.AccessTokenProvider is null, "the caller object carried the token");
+            AssertEqual(caller.UserId.ToString(), ctx.ResolveTemplate("{{_caller.UserId}}"));
+            AssertEqual("dummy-token", ctx.Get<CallerContext>("_caller")!.AccessToken);
+        });
+
+        failures += RunCase("ValuesAreNotEvaluatedAsTemplates", () =>
+        {
+            var ctx = new FlowExecutionContext();
+            ctx.Set("secret", "hidden");
+            ctx.Set("Mail", JsonDocument.Parse("""{"subject":"{{secret}} {x}","nested":{"body":"{{secret}}"}}""").RootElement);
+            ctx.Set("plain", "{{secret}}");
+            AssertEqual("Re: {{secret}} {x}", ctx.ResolveTemplate("Re: {{Mail.subject}}"));
+            AssertEqual("{{secret}} {x}", (string)ctx.ResolveTemplateObject("{{Mail.subject}}")!);
+            AssertEqual("Re: {{secret}}", ctx.ResolveTemplate("Re: {{plain}}"));
+            AssertEqual("""Re: {"body":"{{secret}}"}""", ctx.ResolveTemplate("Re: {{Mail.nested}}"));
+            AssertEqual("""{"subject":"Re: {{secret}} {x}"}""", ctx.ResolveTemplate("""{"subject":"Re: {{Mail.subject}}"}"""));
+        });
+
+        failures += RunCase("NestedPlaceholdersStillResolve", () =>
+        {
+            var ctx = new FlowExecutionContext();
+            ctx.Set("i", 1);
+            ctx.Set("field", "name");
+            ctx.Set("items", new List<string> { "a", "b" });
+            ctx.Set("row", JsonDocument.Parse("""{"name":"Jane"}""").RootElement);
+            AssertEqual("b", ctx.ResolveTemplate("{{items[{{i}}]}}"));
+            AssertEqual("Hi Jane", ctx.ResolveTemplate("""Hi {{row["{{field}}"]}}"""));
+            AssertEqual("b", (string)ctx.ResolveTemplateObject("{{items[{{i}}]}}")!);
+        });
+
         failures += RunCase("StringIndexerOnJsonObject", () =>
         {
             var ctx = new FlowExecutionContext();

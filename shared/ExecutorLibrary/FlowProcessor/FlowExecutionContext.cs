@@ -1,6 +1,7 @@
 using DynamicExpresso;
 using System.Collections;
 using System.Dynamic;
+using NodeLibrary.Core;
 
 namespace ExecutorLibrary.FlowProcessor;
 
@@ -8,6 +9,8 @@ public class FlowExecutionContext
 {
     private static readonly Regex PlaceholderRegex = new(@"(?<!@)\{\{([^\{\}]+)\}\}", RegexOptions.Compiled);
     private static readonly Regex SingleVarRegex = new(@"^\s*\{\{([^\}]+)\}\}\s*$", RegexOptions.Compiled);
+    private const char MaskedOpenBrace = '\uE000';
+    private const char MaskedCloseBrace = '\uE001';
     private readonly Dictionary<string, object?> _variables = new(StringComparer.OrdinalIgnoreCase);
 
     /// <summary>
@@ -46,7 +49,7 @@ public class FlowExecutionContext
         }
 
         _variables[key] = value;
-        Interpreter.SetVariable(key, JsonToDynamicConverter.ConvertForInterpreter(value));
+        Interpreter.SetVariable(key, JsonToDynamicConverter.ConvertForInterpreter(ForExpressions(value)));
     }
 
     public T? Get<T>(string key)
@@ -142,7 +145,7 @@ public class FlowExecutionContext
                     // If evaluation fails, try simple variable lookup
                     if (_variables.TryGetValue(expr, out var directValue))
                     {
-                        return directValue;
+                        return ForExpressions(directValue);
                     }
 
                     // Missing key / bad indexer: keep the original placeholder as-is so
@@ -175,6 +178,7 @@ public class FlowExecutionContext
     /// </summary>
     private string ResolvePlaceholdersToString(string input)
     {
+        // IMPORTANT NOTE: braces in substituted values stay masked until the end, so data is never evaluated as a template.
         var result = input;
         var safety = 0;
 
@@ -182,11 +186,11 @@ public class FlowExecutionContext
         {
             result = PlaceholderRegex.Replace(result, match =>
             {
-                var expr = match.Groups[1].Value.Trim();
+                var expr = Unmask(match.Groups[1].Value.Trim());
                 try
                 {
                     var evaluated = Interpreter.Eval(expr);
-                    return ObjectToString(evaluated);
+                    return Mask(ObjectToString(evaluated));
                 }
                 catch (Exception ex) when (ex is KeyNotFoundException || ex.InnerException is KeyNotFoundException
                                            || ex is Microsoft.CSharp.RuntimeBinder.RuntimeBinderException)
@@ -195,7 +199,7 @@ public class FlowExecutionContext
                     // so users see the template as-is rather than failing the whole node.
                     if (_variables.TryGetValue(expr, out var value))
                     {
-                        return ObjectToString(value);
+                        return Mask(ObjectToString(ForExpressions(value)));
                     }
 
                     return match.Value;
@@ -205,7 +209,7 @@ public class FlowExecutionContext
                     // Fallback: try simple dictionary lookup
                     if (_variables.TryGetValue(expr, out var value))
                     {
-                        return ObjectToString(value);
+                        return Mask(ObjectToString(ForExpressions(value)));
                     }
 
                     return match.Value; // Leave as-is if evaluation fails
@@ -214,8 +218,23 @@ public class FlowExecutionContext
             safety++;
         }
 
-        return result;
+        return Unmask(result);
     }
+
+    private static string Mask(string value) => value.Replace('{', MaskedOpenBrace).Replace('}', MaskedCloseBrace);
+
+    private static string Unmask(string value) => value.Replace(MaskedOpenBrace, '{').Replace(MaskedCloseBrace, '}');
+
+    private static object? ForExpressions(object? value) => value is CallerContext caller
+        ? new CallerContext
+        {
+            TenantId = caller.TenantId,
+            UserId = caller.UserId,
+            SpaceId = caller.SpaceId,
+            AppBaseUrl = caller.AppBaseUrl,
+            EnvType = caller.EnvType,
+        }
+        : value;
 
     /// <summary>
     /// Converts an evaluated object to its string representation.
