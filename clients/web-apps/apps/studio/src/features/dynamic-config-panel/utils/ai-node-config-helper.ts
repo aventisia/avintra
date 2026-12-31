@@ -14,6 +14,7 @@ export interface ToolsConfigItem {
   tool: string;
   credential_name: string;
   actions: ToolActionConfig[];
+  queues?: string[];
 }
 
 export interface SuggestionsConfig {

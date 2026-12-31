@@ -79,6 +79,14 @@ public class TenantResolver
     // IMPORTANT NOTE: only "prod" maps to Prod and everything else to Dev, so a client can never select tenant-level rows (EnvType Any) by sending "any" or a number.
     private static ConfigureEnvironmentType ResolveEnvType(HttpContext context)
     {
+        // IMPORTANT NOTE: a voice worker token is bound to the session environment at issue, so its signed claim wins over any header.
+        if (context.User.Identity?.AuthenticationType == AllowVoiceWorkerAttribute.Scheme)
+        {
+            return string.Equals(context.User.FindFirstValue("env_type"), "prod", StringComparison.OrdinalIgnoreCase)
+                ? ConfigureEnvironmentType.Prod
+                : ConfigureEnvironmentType.Dev;
+        }
+
         var value = context.Request.Headers.TryGetValue("X-Env-Type", out var envTypeHeader) ? envTypeHeader.ToString().Trim() : null;
 
         return string.Equals(value, "prod", StringComparison.OrdinalIgnoreCase)

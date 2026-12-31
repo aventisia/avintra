@@ -39,6 +39,9 @@ def authorize(required_roles: list[str] | None = None, *, allow_voice_worker: bo
         # mirroring the backend middleware. Defaults to "dev" when absent.
         user.env_type = request.headers.get("X-Env-Type") or "dev"
 
+        # Forward the server-signed queue run claim from an executing flow job.
+        user.queue_run_claim = request.headers.get("X-Queue-Run-Claim") or None
+
         # Return user if no specific roles are required
         if not normalized_required_roles:
             return user

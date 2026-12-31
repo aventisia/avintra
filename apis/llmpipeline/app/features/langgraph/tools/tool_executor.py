@@ -18,6 +18,14 @@ from langgraph.runtime import Runtime
 from app.core.logger import logger
 from app.features.auth.authenticated_user import User
 from app.features.langgraph.tools.outlook.outlook_client import send_email_via_outlook
+from app.features.langgraph.tools.queues import QUEUE_TOOLS
+from app.features.langgraph.tools.queues.queues_client import (
+    QUEUES_TOOL_ROOT,
+    QueueToolError,
+    execute_queue_tool_call,
+    is_queue_tool_name,
+    resolve_queue_tool_queues,
+)
 from app.features.langgraph.tools.sandbox.attachment_staging_ee import attachments_in
 from app.features.langgraph.tools.sandbox.automation_ee import (
     SAVE_AUTOMATION_TOOL_NAME,
@@ -114,6 +122,8 @@ class ToolExecutor:
             return await self._corsair(tool_name, args, tool_call_id)
         if tool_name == "outlook_send_email" and self._request is not None:
             return await self._outlook(tool_name, args, tool_call_id)
+        if is_queue_tool_name(tool_name) and self._request is not None and self._is_builtin_queue_tool(tool_name):
+            return await self._queues(tool_name, args, tool_call_id)
         if tool_name == RUN_PYTHON_TOOL_NAME:
             return await self._run_python(args, tool_call_id)
         if tool_name == RUN_SKILL_SCRIPT_TOOL_NAME:
@@ -302,6 +312,60 @@ class ToolExecutor:
             tool_call_id=tool_call_id,
             name=tool_name,
             status=TOOL_STATUS_ERROR,
+        )
+
+    def _is_builtin_queue_tool(self, tool_name: str) -> bool:
+        tool = next((item for item in self._tools if item.name == tool_name), None)
+        return tool is not None and any(tool is builtin for builtin in QUEUE_TOOLS)
+
+    async def _queues(
+        self,
+        tool_name: str,
+        args: dict,
+        tool_call_id: str,
+    ) -> ToolMessage:
+        if not isinstance(self._user, User):
+            return tool_message(
+                "User authentication context missing for Queues tool.",
+                tool_call_id=tool_call_id,
+                name=tool_name,
+                status=TOOL_STATUS_ERROR,
+            )
+        if not self._is_builtin_queue_tool(tool_name):
+            return tool_message(
+                f"Tool '{tool_name}' is not configured for this agent.",
+                tool_call_id=tool_call_id,
+                name=tool_name,
+                status=TOOL_STATUS_ERROR,
+            )
+
+        action = tool_name.removeprefix(f"{QUEUES_TOOL_ROOT}_")
+        try:
+            queues = resolve_queue_tool_queues(
+                self._request.tool_config if self._request is not None else None,
+                action,
+            )
+            content = await execute_queue_tool_call(action, args, self._user, queues)
+        except QueueToolError as exc:
+            return tool_message(
+                str(exc),
+                tool_call_id=tool_call_id,
+                name=tool_name,
+                status=TOOL_STATUS_ERROR,
+            )
+        except Exception:
+            logger.exception("Queues tool failed for %s", tool_name)
+            return tool_message(
+                "The queue action failed. Tell the user it could not be completed.",
+                tool_call_id=tool_call_id,
+                name=tool_name,
+                status=TOOL_STATUS_ERROR,
+            )
+        return tool_message(
+            content,
+            tool_call_id=tool_call_id,
+            name=tool_name,
+            status=TOOL_STATUS_SUCCESS,
         )
 
     async def _outlook(

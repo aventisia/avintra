@@ -110,6 +110,14 @@ public class ToolService : IToolService
                     new TrueFalseResultDto { Result = false });
             }
 
+            if (QueuesToolHelpers.IsQueuesToolName(normalizedName))
+            {
+                return serviceResponse.Update(
+                    $"Tool name '{normalizedName}' is reserved.",
+                    200,
+                    new TrueFalseResultDto { Result = false });
+            }
+
             var namePattern = ToolNameMatchHelpers.ToExactMatchPattern(normalizedName.ToLowerInvariant());
 
             var toolNameExists = await _unitOfWork.ToolRepo
@@ -356,6 +364,11 @@ public class ToolService : IToolService
                 return serviceResponse.Update("Tool name cannot be empty.", 400);
             }
 
+            if (QueuesToolHelpers.IsQueuesToolName(toolDto.Name))
+            {
+                return serviceResponse.Update($"Tool '{toolDto.Name}' is reserved.", 409);
+            }
+
             var namePattern = ToolNameMatchHelpers.ToExactMatchPattern(toolDto.Name.ToLowerInvariant());
 
             var toolWithSameName = await _unitOfWork.ToolRepo
@@ -527,6 +540,11 @@ public class ToolService : IToolService
             if (string.IsNullOrWhiteSpace(toolDto.Name))
             {
                 return serviceResponse.Update("Tool name cannot be empty.", 400);
+            }
+
+            if (QueuesToolHelpers.IsQueuesToolName(toolDto.Name))
+            {
+                return serviceResponse.Update($"Tool '{toolDto.Name}' is reserved.", 409);
             }
 
             var namePattern = ToolNameMatchHelpers.ToExactMatchPattern(toolDto.Name.ToLowerInvariant());

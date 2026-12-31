@@ -1028,6 +1028,30 @@ public static class VoiceAgentSettingsFactoryHarness
             AssertEqual("gpt-4o-mini", snapshot.Analysis.Model.Model);
         });
 
+        failures += Run("Voice history snapshot keeps selected queues", () =>
+        {
+            var config = Parse("""
+            {
+                "__ToolsConfig__Voice": [
+                    {
+                        "tool": "queues",
+                        "credential_name": "",
+                        "queues": ["Sales", "Support"],
+                        "actions": [{ "action": "get_queue", "approval": "auto" }]
+                    }
+                ]
+            }
+            """);
+            var settings = Create(Guid.NewGuid(), Guid.NewGuid(), "Support", config);
+            var snapshot = VoiceHistoryConfigMapper.FromSettings(settings);
+
+            AssertEqual(1, snapshot.Tools.Count);
+            AssertEqual("queues", snapshot.Tools[0].Tool);
+            AssertEqual(2, snapshot.Tools[0].Queues.Count);
+            AssertEqual("Sales", snapshot.Tools[0].Queues[0]);
+            AssertEqual("Support", snapshot.Tools[0].Queues[1]);
+        });
+
         failures += Run("Saved analysis is read from the session row and a stale one reads as failed", () =>
         {
             static JsonDocument Carrier(string analysis) => JsonDocument.Parse(

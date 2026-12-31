@@ -150,7 +150,7 @@ public sealed class VoiceHistoryVoiceDto
     public double Speed { get; init; } = 1;
 }
 
-/// <summary>One configured tool and its action approvals.</summary>
+/// <summary>One configured tool, its action approvals and selected queues.</summary>
 public sealed class VoiceHistoryToolDto
 {
     /// <summary>The tool name.</summary>
@@ -160,6 +160,10 @@ public sealed class VoiceHistoryToolDto
     /// <summary>The permitted actions.</summary>
     [JsonPropertyName("actions")]
     public List<VoiceHistoryToolActionDto> Actions { get; init; } = [];
+
+    /// <summary>The selected queue names for the built-in Queues tool.</summary>
+    [JsonPropertyName("queues")]
+    public List<string> Queues { get; init; } = [];
 }
 
 /// <summary>One tool action and its approval mode.</summary>
