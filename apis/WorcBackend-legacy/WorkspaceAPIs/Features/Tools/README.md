@@ -52,6 +52,13 @@ when it is renamed. A colliding library name is reported as "already exists as a
 library tool"; a colliding custom name keeps the existing message. Rejected requests
 create or change nothing, and tools created before this rule keep their names.
 
+A custom action name is `<tool name>_<operationId>`; saving a tool with an action whose
+name matches a built-in action (`translate_text`, `outlook_send_email`,
+`workspace_navigate`, `end_call`, `delegate_to_manager`, `run_python`,
+`run_skill_script`, `save_automation`) ignoring case is refused with a message naming
+the action. The rule applies to create and update, including actions synthesized from
+manual operations.
+
 ## Following redirects
 
 A custom tool has a `FollowRedirects` setting, off by default, that lets its requests follow up to 5

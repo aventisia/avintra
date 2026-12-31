@@ -6,8 +6,10 @@ import {
 import { cn } from "@avplatform/ui/lib";
 import { toast } from "@avplatform/ui/sonner";
 import { type DialogCrudAction } from "@avplatform/ui/types";
+import { getMutationErrorMessage } from "@avplatform/ui/utils";
 import { ArrowRightIcon, CheckIcon } from "@phosphor-icons/react";
 import { useQueryClient } from "@tanstack/react-query";
+import { isAxiosError } from "axios";
 import { useEffect, useState } from "react";
 
 import { CardDialogButton } from "@/components/card-dialog/CardDialogButton";
@@ -36,6 +38,10 @@ type PendingVerificationResult = {
   hasFailure: boolean;
   skippedOperationIds: string[];
 };
+
+// IMPORTANT NOTE: the axios interceptor already toasts HTTP errors other than 400, 409 and 429, which it rejects with a plain message.
+const isErrorUnannounced = (error: unknown) =>
+  typeof error === "string" || !isAxiosError(error) || !error.response;
 
 const persistPendingVerifications = async (
   toolId: string,
@@ -285,8 +291,8 @@ export const ToolWizard = ({ crudAction, rowId }: ToolWizardProps) => {
         }
 
         closeAfterSave();
-      } catch {
-        // IMPORTANT NOTE: the shared axios interceptor already surfaces the save failure.
+      } catch (error) {
+        if (isErrorUnannounced(error)) toast.error(getMutationErrorMessage(error));
       } finally {
         setIsSavePending(false);
       }

@@ -1,5 +1,12 @@
 # Custom Tools
 
+## Built-in action names
+
+Each custom action's model-facing name is `<tool name>_<operationId>`. Built-in actions
+keep their names: a custom action whose name matches a built-in action ignoring case is
+never loaded, and the built-in action always wins. Each chat turn loads its custom
+actions into its own registry scoped to the turn's tenant, user, space and environment.
+
 ## Public-address (SSRF) rule
 
 Both the .NET adapter (`apis/WorcBackend-legacy/WorkspaceAPIs/Features/CloudConnectors/CustomTool/Helpers/CustomToolUrlHelpers.cs`)

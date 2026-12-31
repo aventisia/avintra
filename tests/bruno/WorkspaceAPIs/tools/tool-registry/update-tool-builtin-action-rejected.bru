@@ -1,0 +1,73 @@
+meta {
+  name: Update tool with built-in action name rejected
+  type: http
+  seq: 17
+}
+
+put {
+  url: {{WORKSPACE_API_BASE_URL}}/tools
+  body: json
+  auth: bearer
+}
+
+auth:bearer {
+  token: {{ACCESS_TOKEN}}
+}
+
+body:json {
+  {
+    "id": "{{BUILTIN_UPDATE_TOOL_ID}}",
+    "name": "outlook_send",
+    "description": "Safe source tool for the update collision check",
+    "type": "Custom",
+    "baseUrl": "https://api.example.com",
+    "openApiSpec": "{\"openapi\":\"3.0.0\",\"info\":{\"title\":\"Outlook Send API\",\"version\":\"1.0.0\"},\"paths\":{\"/email\":{\"post\":{\"operationId\":\"email\",\"summary\":\"Send email\"}}}}",
+    "authenticationType": "ApiKeyHeader",
+    "credentialName": null,
+    "isTenantWideAccess": false
+  }
+}
+
+script:post-response {
+  const baseUrl = bru.getEnvVar("WORKSPACE_API_BASE_URL");
+  const toolId = bru.getGlobalEnvVar("BUILTIN_UPDATE_TOOL_ID");
+  const headers = {
+    Authorization: `Bearer ${bru.getGlobalEnvVar("ACCESS_TOKEN")}`,
+  };
+  let storedTool = null;
+  if (toolId) {
+    try {
+      const detail = await bru.sendRequest({
+        url: `${baseUrl}/tools/${toolId}`,
+        method: "GET",
+        headers,
+      });
+      storedTool = detail?.data?.data ?? null;
+      await bru.sendRequest({
+        url: `${baseUrl}/tools/${toolId}`,
+        method: "DELETE",
+        headers,
+      });
+    } catch {
+      // Cleanup is best-effort; the assertions below own the test result.
+    }
+  }
+
+  test("update is refused with a message naming the action", function() {
+    expect(res.getStatus()).to.equal(400);
+    const body = String(res.getBody());
+    expect(body).to.include("outlook_send_email");
+    expect(body).to.include("built-in");
+  });
+
+  test("rejected update leaves the stored tool unchanged", function() {
+    const schema = JSON.stringify(storedTool?.parsedSchema ?? {});
+    expect(schema).to.include("lookup");
+    expect(schema).to.not.include("email");
+  });
+}
+
+tests {
+  // AC5: editing an existing tool's schema cannot introduce a built-in action
+  // name either. The source tool is deleted in post-response cleanup.
+}

@@ -17,6 +17,21 @@ public static class ToolOperationHelpers
         "trace",
     };
 
+    // IMPORTANT NOTE: keep these in sync with BUILTIN_TOOL_NAMES in
+    // apis/llmpipeline/app/features/langgraph/tools/tool_loader.py; custom
+    // actions with one of these names must never be offered.
+    private static readonly HashSet<string> BuiltInActionNames = new(StringComparer.OrdinalIgnoreCase)
+    {
+        "translate_text",
+        "outlook_send_email",
+        "workspace_navigate",
+        "end_call",
+        "delegate_to_manager",
+        "run_python",
+        "run_skill_script",
+        "save_automation",
+    };
+
     /// <summary>
     /// Extracts the flat list of operations from a tool's parsed OpenAPI schema.
     /// </summary>
@@ -192,6 +207,28 @@ public static class ToolOperationHelpers
             Color = ReadAgentNodeValue(element, "color"),
             IsVerified = GetBool(element, "isVerified") ?? persistedIsVerified,
         };
+    }
+
+    /// <summary>
+    /// Returns the first tool action name that collides with a built-in action, or null when none does.
+    /// </summary>
+    public static string? FindBuiltInActionCollision(string? toolName, JsonDocument? parsedSchema)
+    {
+        if (string.IsNullOrWhiteSpace(toolName))
+        {
+            return null;
+        }
+
+        foreach (var operation in ExtractOperations(parsedSchema))
+        {
+            var actionName = $"{toolName}_{operation.OperationId}";
+            if (BuiltInActionNames.Contains(actionName))
+            {
+                return actionName;
+            }
+        }
+
+        return null;
     }
 
     /// <summary>

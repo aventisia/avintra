@@ -9,6 +9,29 @@ from app.features.langgraph.tools.workspace.workspace_tools import workspace_nav
 from app.features.langgraph.tools.voice_handover_tool import delegate_to_manager
 
 
+# IMPORTANT NOTE: keep these in sync with BuiltInActionNames in
+# apis/WorcBackend-legacy/WorkspaceAPIs/Features/Tools/Helpers/ToolOperationHelpers.cs.
+BUILTIN_TOOL_NAMES = frozenset(
+    {
+        "translate_text",
+        "outlook_send_email",
+        "workspace_navigate",
+        "end_call",
+        "delegate_to_manager",
+        "run_python",
+        "run_skill_script",
+        "save_automation",
+    }
+)
+_BUILTIN_TOOL_NAMES_CASEFOLD = frozenset(name.casefold() for name in BUILTIN_TOOL_NAMES)
+
+
+def is_builtin_tool_name(name: str | None) -> bool:
+    """Return whether ``name`` is reserved for a built-in tool, ignoring case."""
+
+    return bool(name) and name.casefold() in _BUILTIN_TOOL_NAMES_CASEFOLD
+
+
 def load_platform_tools(
     registry,
 ):

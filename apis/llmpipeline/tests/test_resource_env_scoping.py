@@ -319,7 +319,14 @@ class TestChatLoadCustomTools:
             "app.features.langgraph.tools.tool_resolver.load_custom_tools",
             new=AsyncMock(),
         ) as loader:
-            asyncio.run(service._load_custom_tools(_request(), _user(), session))
+            asyncio.run(
+                service._load_custom_tools(
+                    _request(),
+                    _user(),
+                    session,
+                    ToolRegistry(),
+                )
+            )
         loader.assert_not_awaited()
 
     def test_configured_tools_loaded_by_root_and_env(self):
@@ -327,14 +334,15 @@ class TestChatLoadCustomTools:
         request = _request(
             tool_config=[
                 ToolConfig(
-                    tool="outlook",
+                    tool="weather",
                     credential_name="c",
-                    actions=[ToolAction(action="send_email", approval="auto")],
+                    actions=[ToolAction(action="current", approval="auto")],
                 )
             ]
         )
-        fake_tools = [SimpleNamespace(name="outlook_send_email")]
+        fake_tools = [SimpleNamespace(name="weather_current")]
         session = _FakeSession()
+        registry = ToolRegistry()
         with patch(
             "app.features.langgraph.tools.tool_resolver.load_custom_tools",
             new=AsyncMock(return_value=fake_tools),
@@ -344,12 +352,13 @@ class TestChatLoadCustomTools:
                     request,
                     _user(env_type="prod", space_id=str(uuid4())),
                     session,
+                    registry,
                 )
             )
 
         loader.assert_awaited_once()
         kwargs = loader.await_args.kwargs
-        assert kwargs["tool_names"] == ["outlook"]
+        assert kwargs["tool_names"] == ["weather"]
         assert kwargs["env_type"] == "prod"
         assert kwargs["space_id"] is not None
         # The workspace base URL must be built from settings, not left as a
@@ -357,4 +366,5 @@ class TestChatLoadCustomTools:
         assert kwargs["workspace_api"].startswith("https://")
         assert kwargs["workspace_api"].endswith("/workspace")
         assert "{settings" not in kwargs["workspace_api"]
-        assert service.tool_registry.exists("outlook_send_email")
+        assert registry.exists("weather_current")
+        assert not service.tool_registry.exists("weather_current")

@@ -25,6 +25,7 @@ from app.features.langgraph.tools.sandbox.sandbox_tool_ee import (
 from app.features.langgraph.tools.sandbox.skill_script_tool_ee import (
     RUN_SKILL_SCRIPT_TOOL_NAME,
 )
+from app.features.langgraph.tools.tool_loader import is_builtin_tool_name
 from app.features.langgraph.tools.tool_registry import ToolRegistry
 from app.features.langgraph.tools.voice_handover_tool import (
     VOICE_DELEGATE_TOOL_NAME,
@@ -152,6 +153,11 @@ async def register_configured_custom_tools(
             claimed_roots=claimed_roots,
             credential_overrides=credential_overrides,
         )
+        custom_tools = [
+            tool
+            for tool in custom_tools
+            if not is_builtin_tool_name(getattr(tool, "name", None))
+        ]
         registry.register_many(custom_tools)
         if custom_tools:
             logger.debug(

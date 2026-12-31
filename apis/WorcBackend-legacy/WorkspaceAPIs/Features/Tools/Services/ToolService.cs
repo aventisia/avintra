@@ -419,6 +419,16 @@ public class ToolService : IToolService
                 toolToCreate.ParsedSchema = parsedSchema;
             }
 
+            var builtInAction = ToolOperationHelpers.FindBuiltInActionCollision(
+                toolToCreate.Name,
+                toolToCreate.ParsedSchema);
+            if (builtInAction is not null)
+            {
+                return serviceResponse.Update(
+                    $"Action '{builtInAction}' matches a built-in action name. Rename it before saving.",
+                    400);
+            }
+
             toolToCreate.IsVerified = ToolOperationHelpers.AreAllOperationsVerified(toolToCreate.ParsedSchema);
 
             if (!ToolOperationHelpers.HasUniqueOperationNames(toolToCreate.ParsedSchema))
@@ -548,20 +558,8 @@ public class ToolService : IToolService
                 return serviceResponse.Update($"Tool '{toolDto.Name}' already exists as a library tool.", 409);
             }
 
-            toolToUpdate.Description = toolDto.Description;
-            toolToUpdate.IconUrl = toolDto.IconUrl;
-            toolToUpdate.BaseUrl = toolDto.BaseUrl;
-            toolToUpdate.AuthenticationType = toolDto.AuthenticationType;
-            toolToUpdate.CredentialName = toolDto.CredentialName;
-            toolToUpdate.FollowRedirects = toolDto.FollowRedirects;
-            toolToUpdate.IsTenantWideAccess = toolDto.IsTenantWideAccess;
-            toolToUpdate.LastModifiedByUserId = _currentUserId;
-            toolToUpdate.LastModifiedOn = DateTimeOffset.UtcNow;
-
-            if (toolDto.IsDisabled.HasValue)
-            {
-                toolToUpdate.IsDisabled = toolDto.IsDisabled.Value;
-            }
+            var nextOpenApiSpec = toolToUpdate.OpenApiSpec;
+            var nextParsedSchema = toolToUpdate.ParsedSchema;
 
             var isManualTool = string.IsNullOrWhiteSpace(toolToUpdate.OpenApiSpec) ||
                                ManualOpenApiSynthesizer.IsSynthesizedSpec(toolToUpdate.OpenApiSpec);
@@ -575,8 +573,8 @@ public class ToolService : IToolService
                     return serviceResponse.Update(synthesisError, 400);
                 }
 
-                toolToUpdate.OpenApiSpec = synthesizedSpec;
-                toolToUpdate.ParsedSchema =
+                nextOpenApiSpec = synthesizedSpec;
+                nextParsedSchema =
                     ToolOperationHelpers.CopyOperationVerification(
                         toolToUpdate.ParsedSchema,
                         parsedSchema,
@@ -592,21 +590,49 @@ public class ToolService : IToolService
                     return serviceResponse.Update("The OpenAPI specification could not be parsed.", 400);
                 }
 
-                toolToUpdate.OpenApiSpec = toolDto.OpenApiSpec;
-                toolToUpdate.ParsedSchema =
+                nextOpenApiSpec = toolDto.OpenApiSpec;
+                nextParsedSchema =
                     ToolOperationHelpers.CopyOperationVerification(
                         toolToUpdate.ParsedSchema,
                         parsedSchema,
                         toolToUpdate.IsVerified);
             }
 
-            toolToUpdate.IsVerified = ToolOperationHelpers.AreAllOperationsVerified(
-                toolToUpdate.ParsedSchema,
+            var builtInAction = ToolOperationHelpers.FindBuiltInActionCollision(
+                toolToUpdate.Name,
+                nextParsedSchema);
+            if (builtInAction is not null)
+            {
+                return serviceResponse.Update(
+                    $"Action '{builtInAction}' matches a built-in action name. Rename it before saving.",
+                    400);
+            }
+
+            var nextIsVerified = ToolOperationHelpers.AreAllOperationsVerified(
+                nextParsedSchema,
                 toolToUpdate.IsVerified);
 
-            if (!ToolOperationHelpers.HasUniqueOperationNames(toolToUpdate.ParsedSchema))
+            if (!ToolOperationHelpers.HasUniqueOperationNames(nextParsedSchema))
             {
                 return serviceResponse.Update("Method names must be unique, ignoring case.", 400);
+            }
+
+            toolToUpdate.Description = toolDto.Description;
+            toolToUpdate.IconUrl = toolDto.IconUrl;
+            toolToUpdate.BaseUrl = toolDto.BaseUrl;
+            toolToUpdate.AuthenticationType = toolDto.AuthenticationType;
+            toolToUpdate.CredentialName = toolDto.CredentialName;
+            toolToUpdate.FollowRedirects = toolDto.FollowRedirects;
+            toolToUpdate.IsTenantWideAccess = toolDto.IsTenantWideAccess;
+            toolToUpdate.OpenApiSpec = nextOpenApiSpec;
+            toolToUpdate.ParsedSchema = nextParsedSchema;
+            toolToUpdate.IsVerified = nextIsVerified;
+            toolToUpdate.LastModifiedByUserId = _currentUserId;
+            toolToUpdate.LastModifiedOn = DateTimeOffset.UtcNow;
+
+            if (toolDto.IsDisabled.HasValue)
+            {
+                toolToUpdate.IsDisabled = toolDto.IsDisabled.Value;
             }
 
             _unitOfWork.ToolRepo.Update(toolToUpdate);
