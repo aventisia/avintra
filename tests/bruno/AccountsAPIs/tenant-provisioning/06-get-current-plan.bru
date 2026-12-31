@@ -1,0 +1,34 @@
+meta {
+  name: Get the new tenant's current subscription plan
+  type: http
+  seq: 6
+}
+
+get {
+  url: {{ACCOUNTS_API_BASE_URL}}/tenant-subscriptions/current-plan
+  body: none
+  auth: bearer
+}
+
+auth:bearer {
+  token: {{TP_TENANT_TOKEN}}
+}
+
+tests {
+  test("responds with 200", function() {
+    expect(res.getStatus()).to.equal(200);
+  });
+
+  test("attaches the default sign-up subscription", function() {
+    const plan = res.getBody().data.currentPlan;
+
+    expect(plan).to.be.an("object");
+    expect(plan.planName).to.equal("Starter");
+    expect(plan.isActive).to.equal(true);
+  });
+}
+
+docs {
+  > Confirms tenant creation attaches the edition's default sign-up subscription. Requires the
+  > local Azure Storage emulator (azurite) because the subscription endpoint reads storage size.
+}

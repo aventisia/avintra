@@ -15,6 +15,9 @@ import { z } from "zod";
 import { tenantOptimisticMutationFn } from "../../apis/tenants-table-apis.ee";
 import { DATA_QUERY_KEY } from "../../constants";
 import {
+  clientFirstUserEmailProps,
+  clientFirstUserFirstNameProps,
+  clientFirstUserLastNameProps,
   currencyProps,
   daysBeforePwdExpiresProps,
   dbHostProps,
@@ -35,7 +38,10 @@ import {
   isTwoFAEnabledProps,
   nameProps,
   renewsOnProps,
-  typeProps,
+  resourceTypeProps,
+  supportUserEmailProps,
+  supportUserFirstNameProps,
+  supportUserLastNameProps,
 } from "../../constants/tenant-form-field-props.constant.ee";
 import { tenantZodSchema } from "../../constants/tenant-zod-schema.constant.ee";
 import { TenantsTableDto } from "../../dtos/tenants-table-dto.ee";
@@ -96,8 +102,22 @@ export const TenantCrudForm = ({ rowId, crudAction }: TenantCrudFormProps) => {
         nonErrorMessage={availabilityMessage}
       />
       <InputField {...domainProps} />
+      {crudAction === "create" && (
+        <>
+          <div className="grid grid-cols-2 gap-3">
+            <InputField {...supportUserFirstNameProps} />
+            <InputField {...supportUserLastNameProps} />
+          </div>
+          <InputField {...supportUserEmailProps} />
+          <div className="grid grid-cols-2 gap-3">
+            <InputField {...clientFirstUserFirstNameProps} />
+            <InputField {...clientFirstUserLastNameProps} />
+          </div>
+          <InputField {...clientFirstUserEmailProps} />
+        </>
+      )}
       <div className="grid grid-cols-2 gap-3">
-        {(form.getValues("type") || crudAction === "create") && <SelectField {...typeProps} />}
+        <SelectField {...resourceTypeProps} />
         <SelectField {...currencyProps} />
       </div>
       <div className="grid grid-cols-2 gap-3">

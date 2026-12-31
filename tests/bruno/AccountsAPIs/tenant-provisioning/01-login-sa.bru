@@ -1,0 +1,63 @@
+meta {
+  name: Login as super admin for tenant provisioning checks
+  type: http
+  seq: 1
+}
+
+post {
+  url: {{ACCOUNTS_API_BASE_URL}}/auth/login
+  body: json
+  auth: none
+}
+
+body:json {
+  {
+    "email": "{{SA_EMAIL}}",
+    "pwd": "{{SA_PWD}}"
+  }
+}
+
+tests {
+  test("responds with 200", function() {
+    expect(res.getStatus()).to.equal(200);
+  });
+
+  test("returns the session token", function() {
+    const session = res.getBody().data;
+
+    expect(session.accessToken).to.be.a("string");
+    expect(session.accessToken.length).to.be.greaterThan(100);
+  });
+}
+
+script:post-response {
+  if (res.getStatus() == 200 && res.getBody()?.data?.accessToken) {
+    bru.setVar("TP_SA_TOKEN", res.getBody().data.accessToken);
+
+    const suffix = Date.now().toString(36) + Math.floor(Math.random() * 100000).toString(36);
+    bru.setVar("TP_TENANT_NAME", "Provision Tenant " + suffix);
+    bru.setVar("TP_DUP_SUPPORT_TENANT_NAME", "Provision Duplicate Support " + suffix);
+    bru.setVar("TP_DUP_CLIENT_TENANT_NAME", "Provision Duplicate Client " + suffix);
+    bru.setVar("TP_NO_USERS_TENANT_NAME", "Provision No Users " + suffix);
+    bru.setVar("TP_PARTIAL_TENANT_NAME", "Provision Partial " + suffix);
+    bru.setVar("TP_INVALID_EMAIL_TENANT_NAME", "Provision Invalid Email " + suffix);
+    bru.setVar("TP_NULL_FIRST_NAME_TENANT_NAME", "Provision Null Name " + suffix);
+    bru.setVar("TP_WHITESPACE_TENANT_NAME", "Provision Whitespace " + suffix);
+    bru.setVar("TP_SAME_EMAIL_TENANT_NAME", "Provision Same Email " + suffix);
+    bru.setVar("TP_SUPPORT_EMAIL", "provision.support." + suffix + "@example.com");
+    bru.setVar("TP_CLIENT_EMAIL", "provision.client." + suffix + "@example.com");
+    const longDomain = "example." + "b".repeat(50) + "." + "c".repeat(40) + ".com";
+    const longClientLocal = ("provision.other.client." + suffix).padEnd(64, "c");
+    const longSupportLocal = ("provision.other.support." + suffix).padEnd(64, "s");
+    bru.setVar("TP_OTHER_CLIENT_EMAIL", longClientLocal + "@" + longDomain);
+    bru.setVar("TP_OTHER_SUPPORT_EMAIL", longSupportLocal + "@" + longDomain);
+    bru.setVar("TP_TWO_FAILURES_TENANT_NAME", "Provision Two Failures " + suffix);
+    bru.setVar("TP_PARTIAL_EMAIL", "provision.partial." + suffix + "@example.com");
+    bru.setVar("TP_SAME_EMAIL", "provision.same." + suffix + "@example.com");
+  }
+}
+
+docs {
+  > Signs in as the Super Admin and creates unique names, emails and a run suffix shared by the
+  > tenant provisioning checks below.
+}

@@ -1,6 +1,8 @@
 import { CountriesEnum, CurrenciesEnum } from "@avplatform/ui/enums";
 import { DatabaseOptionsEnum } from "@avplatform/ui/enums/database-options-enum";
 
+import { TenantProvisioningUserDto } from "./tenant-provisioning-user.dto.ee";
+
 /**
  * Represents a data transfer object (DTO) for a tenant.
  */
@@ -71,4 +73,7 @@ export interface TenantsTableDto {
   storageSize: number;
 
   lastLoginDate?: Date | string;
+
+  supportUser?: TenantProvisioningUserDto;
+  clientFirstUser?: TenantProvisioningUserDto;
 }

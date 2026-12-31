@@ -4,6 +4,7 @@ public class TenantsTableService : ITenantsTableService
 {
     private readonly ILogger<TenantsTableService> _logger;
     private readonly IUnitOfWork _unitOfWork;
+    private readonly UserManager<AccountUser> _userManager;
     private readonly ICurrentTenantService _currentTenantService;
     private readonly IAzureBlobStorageService _azureBlobStorageService;
     private readonly AccountsDbContext _accountsDbContext;
@@ -20,7 +21,8 @@ public class TenantsTableService : ITenantsTableService
         ICurrentTenantService currentTenantService,
         IAzureBlobStorageService azureBlobStorageService,
         AccountsDbContext accountsDbContext,
-        EnvironmentConfig environmentConfig)
+        EnvironmentConfig environmentConfig,
+        UserManager<AccountUser> userManager)
     {
         // Set _userId
         _userId = Guid.Parse(httpContextAccessor.HttpContext?.User?.FindFirstValue("uid") ?? Guid.Empty.ToString());
@@ -29,6 +31,7 @@ public class TenantsTableService : ITenantsTableService
 
         _logger = logger;
         _unitOfWork = unitOfWork;
+        _userManager = userManager;
         _currentTenantService = currentTenantService;
         _azureBlobStorageService = azureBlobStorageService;
         _accountsDbContext = accountsDbContext;
@@ -394,11 +397,7 @@ public class TenantsTableService : ITenantsTableService
     public async Task<ServiceResponse<TenantsTableDto>> InsertTenantAsync(TenantsTableDto tenantsTableDto)
     {
         // Initialize ServiceResponse with failed response
-        var serviceResponse = new ServiceResponse<TenantsTableDto>
-        {
-            Data = null,
-            Message = "Failed to insert tenant. Please try again"
-        };
+        var serviceResponse = ServiceResponse<TenantsTableDto>.Create("Failed to insert tenant. Please try again", 500);
 
         try
         {
@@ -410,9 +409,7 @@ public class TenantsTableService : ITenantsTableService
             // Tenant already exists
             if (tenantAlreadyExists != null)
             {
-                serviceResponse.StatusCode = 409;
-                serviceResponse.Message = "A tenant with same Name already exists. Please enter a unique name";
-                return serviceResponse;
+                return serviceResponse.Update("A tenant with same Name already exists. Please enter a unique name", 409);
             }
 
             // Trim dto' string props
@@ -420,17 +417,19 @@ public class TenantsTableService : ITenantsTableService
 
             if (!SsoConfigHelpers.IsValidTenantDomain(tenantsTableDto.Domain))
             {
-                serviceResponse.StatusCode = 400;
-                serviceResponse.Message = "Enter a valid email domain (for example, company.com).";
-                return serviceResponse;
+                return serviceResponse.Update("Enter a valid email domain (for example, company.com).", 400);
             }
 
             // Single sign-on is bound to a tenant only through the Tenant Admin consent flow
             if (tenantsTableDto.IsSSOEnabled == true)
             {
-                serviceResponse.StatusCode = 400;
-                serviceResponse.Message = "Connect the identity provider from the tenant admin settings before enabling single sign-on.";
-                return serviceResponse;
+                return serviceResponse.Update("Connect the identity provider from the tenant admin settings before enabling single sign-on.", 400);
+            }
+
+            var provisioningInputError = NormalizeProvisioningUsers(tenantsTableDto);
+            if (provisioningInputError != null)
+            {
+                return serviceResponse.Update(provisioningInputError, 400);
             }
 
             // Default mapping
@@ -460,13 +459,41 @@ public class TenantsTableService : ITenantsTableService
 
             // Seed the tenant's default "Central" space so it exists immediately after creation
             // for every deployment type (community, commercial, enterprise).
-            await DefaultSpaceHelpers.EnsureDefaultSpaceAsync(
+            var centralSpaceId = await DefaultSpaceHelpers.EnsureDefaultSpaceAsync(
                 _accountsDbContext, newTenant.Id, newTenant.CreatedByUserId, newTenant.LastModifiedByUserId, _logger);
 
+            var subscriptionAttached = false;
+            try
+            {
+                subscriptionAttached = await AccountProvisioningHelpers.CreateDefaultTenantSubscriptionAsync(
+                    _unitOfWork, _environmentConfig, _logger, newTenant.Id, _userId);
+            }
+            catch (Exception ex)
+            {
+                _logger.LogError(ex, "Failed to attach the default subscription to tenant {TenantId}.", newTenant.Id);
+            }
+
+            var userProvisioningFailures = await ProvisionTenantUsersAsync(newTenant.Id, centralSpaceId, tenantsTableDto);
+
+            var creationIssues = new List<string>();
+            if (!subscriptionAttached)
+            {
+                creationIssues.Add("the default subscription could not be attached");
+            }
+            if (userProvisioningFailures.Count > 0)
+            {
+                creationIssues.Add($"users not added: {string.Join("; ", userProvisioningFailures)}");
+            }
+
             // Task successful
-            serviceResponse.Data = newTenant.Adapt<TenantsTableDto>();
-            serviceResponse.StatusCode = 200;
-            serviceResponse.Message = "Tenant created successfully";
+            var responseMessage = creationIssues.Count == 0
+                ? "Tenant created successfully"
+                : $"Tenant created, but {string.Join("; ", creationIssues)}";
+            if (creationIssues.Count > 0)
+            {
+                _logger.LogWarning("Tenant {TenantId} created with issues: {Issues}", newTenant.Id, responseMessage);
+            }
+            serviceResponse.Update(responseMessage, 200, newTenant.Adapt<TenantsTableDto>());
         }
         catch (Exception ex)
         {
@@ -475,6 +502,89 @@ public class TenantsTableService : ITenantsTableService
         }
 
         return serviceResponse;
+    }
+
+    private static string? NormalizeProvisioningUsers(TenantsTableDto tenantsTableDto)
+    {
+        var supportUser = tenantsTableDto.SupportUser;
+        var supportUserError = NormalizeProvisioningUser(ref supportUser, "Support user");
+        if (supportUserError != null) return supportUserError;
+        tenantsTableDto.SupportUser = supportUser;
+
+        var clientFirstUser = tenantsTableDto.ClientFirstUser;
+        var clientFirstUserError = NormalizeProvisioningUser(ref clientFirstUser, "Client first user");
+        if (clientFirstUserError != null) return clientFirstUserError;
+        tenantsTableDto.ClientFirstUser = clientFirstUser;
+
+        return null;
+    }
+
+    private static string? NormalizeProvisioningUser(ref TenantProvisioningUserDto? user, string label)
+    {
+        if (user == null) return null;
+
+        user.FirstName = user.FirstName?.Trim() ?? string.Empty;
+        user.LastName = user.LastName?.Trim() ?? string.Empty;
+        user.Email = user.Email?.Trim() ?? string.Empty;
+
+        if (user.FirstName.Length == 0 && user.LastName.Length == 0 && user.Email.Length == 0)
+        {
+            user = null;
+            return null;
+        }
+
+        if (user.FirstName.Length == 0) return $"{label} first name is required.";
+        if (!ProvisioningNameRegex.IsMatch(user.FirstName)) return $"{label} first name can only contain letters and a single space between words.";
+        if (user.LastName.Length == 0) return $"{label} last name is required.";
+        if (!ProvisioningNameRegex.IsMatch(user.LastName)) return $"{label} last name can only contain letters and a single space between words.";
+        if (user.Email.Length == 0) return $"{label} email is required.";
+        if (!new EmailAddressAttribute().IsValid(user.Email)) return $"{label} email is not valid.";
+
+        return null;
+    }
+
+    private static readonly Regex ProvisioningNameRegex = new(@"^[a-zA-Z]+(?: [a-zA-Z]+)*$");
+
+    private async Task<List<string>> ProvisionTenantUsersAsync(Guid tenantId, Guid? centralSpaceId, TenantsTableDto tenantsTableDto)
+    {
+        var failures = new List<string>();
+        var standardWorkspaceRoles = new List<string>
+        {
+            CustomRolesEnum.TA.ToString(),
+            CustomRolesEnum.OM.ToString(),
+            CustomRolesEnum.TD.ToString(),
+            CustomRolesEnum.TU.ToString()
+        };
+
+        var usersToProvision = new List<(string Label, TenantProvisioningUserDto User, List<string> Roles)>();
+        if (tenantsTableDto.SupportUser != null)
+        {
+            usersToProvision.Add(("Support user", tenantsTableDto.SupportUser, standardWorkspaceRoles));
+        }
+        if (tenantsTableDto.ClientFirstUser != null)
+        {
+            usersToProvision.Add(("Client first user", tenantsTableDto.ClientFirstUser, standardWorkspaceRoles));
+        }
+
+        foreach (var (label, user, roles) in usersToProvision)
+        {
+            try
+            {
+                var failure = await TenantsTableHelpers.ProvisionTenantUserAsync(
+                    _userManager, _accountsDbContext, _logger, _userId, tenantId, centralSpaceId, user, roles);
+                if (failure != null)
+                {
+                    failures.Add($"{label} email ({user.Email}): {failure}");
+                }
+            }
+            catch (Exception ex)
+            {
+                _logger.LogError(ex, "Failed to provision {Label} in tenant {TenantId}.", label, tenantId);
+                failures.Add($"{label} email ({user.Email}): Failed to provision the user.");
+            }
+        }
+
+        return failures;
     }
 
     // Updates an existing tenant.

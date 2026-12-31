@@ -1,0 +1,35 @@
+meta {
+  name: Verify only the other user was provisioned after a duplicate support email
+  type: http
+  seq: 10
+}
+
+get {
+  url: {{ACCOUNTS_API_BASE_URL}}/user
+  body: none
+  auth: bearer
+}
+
+auth:bearer {
+  token: {{TP_DUP_SUPPORT_TENANT_TOKEN}}
+}
+
+tests {
+  test("responds with 200", function() {
+    expect(res.getStatus()).to.equal(200);
+  });
+
+  test("keeps the successful client user and leaves no duplicate support user", function() {
+    const users = res.getBody().data;
+
+    expect(users).to.be.an("array").with.lengthOf(1);
+    expect(users[0].email).to.equal(bru.getVar("TP_OTHER_CLIENT_EMAIL"));
+    expect(users[0].userRoles).to.have.members([
+      "Tenant administrator",
+      "Orchestrator manager",
+      "Developer",
+      "User",
+    ]);
+    expect(users[0].spaces).to.have.lengthOf(1);
+  });
+}

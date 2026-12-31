@@ -1,0 +1,48 @@
+meta {
+  name: Refuse a partial support user group
+  type: http
+  seq: 15
+}
+
+post {
+  url: {{ACCOUNTS_API_BASE_URL}}/tenant
+  body: json
+  auth: bearer
+}
+
+auth:bearer {
+  token: {{TP_SA_TOKEN}}
+}
+
+body:json {
+  {
+    "name": "{{TP_PARTIAL_TENANT_NAME}}",
+    "type": "Organization",
+    "currency": "USD",
+    "domain": "example.com",
+    "isDisabled": false,
+    "supportUser": {
+      "firstName": "Support",
+      "lastName": "",
+      "email": ""
+    }
+  }
+}
+
+tests {
+  test("responds with 400", function() {
+    expect(res.getStatus()).to.equal(400);
+  });
+
+  test("names the missing Support user last name field", function() {
+    const body = res.getBody();
+    const message = typeof body === "string" ? body : body.message;
+
+    expect(message).to.contain("Support user last name is required");
+  });
+}
+
+docs {
+  > Refuses a half-specified support user group before the tenant is created, naming the
+  > missing field.
+}

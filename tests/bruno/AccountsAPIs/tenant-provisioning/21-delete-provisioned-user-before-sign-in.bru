@@ -1,0 +1,33 @@
+meta {
+  name: Delete a provisioned user before first sign-in
+  type: http
+  seq: 21
+}
+
+delete {
+  url: {{ACCOUNTS_API_BASE_URL}}/user/{{TP_CLIENT_USER_ID}}
+  body: none
+  auth: bearer
+}
+
+auth:bearer {
+  token: {{TP_TENANT_TOKEN}}
+}
+
+tests {
+  test("responds with 200", function() {
+    expect(res.getStatus()).to.equal(200);
+  });
+
+  test("deletes the passwordless user who was never synced to Workspace", function() {
+    const body = res.getBody();
+
+    expect(body.data).to.equal(true);
+    expect(body.message).to.equal("User deleted successfully");
+  });
+}
+
+docs {
+  > A provisioned user has no Workspace row before their first sign-in; deleting them must not
+  > fail on the missing Workspace user.
+}

@@ -1,0 +1,47 @@
+meta {
+  name: Refuse an invalid client first user email
+  type: http
+  seq: 17
+}
+
+post {
+  url: {{ACCOUNTS_API_BASE_URL}}/tenant
+  body: json
+  auth: bearer
+}
+
+auth:bearer {
+  token: {{TP_SA_TOKEN}}
+}
+
+body:json {
+  {
+    "name": "{{TP_INVALID_EMAIL_TENANT_NAME}}",
+    "type": "Organization",
+    "currency": "USD",
+    "domain": "example.com",
+    "isDisabled": false,
+    "clientFirstUser": {
+      "firstName": "Client",
+      "lastName": "Admin",
+      "email": "not-an-email"
+    }
+  }
+}
+
+tests {
+  test("responds with 400", function() {
+    expect(res.getStatus()).to.equal(400);
+  });
+
+  test("names the Client first user email field", function() {
+    const body = res.getBody();
+    const message = typeof body === "string" ? body : body.message;
+
+    expect(message).to.contain("Client first user email is not valid");
+  });
+}
+
+docs {
+  > Refuses a malformed provisioning email before the tenant is created, naming the field.
+}

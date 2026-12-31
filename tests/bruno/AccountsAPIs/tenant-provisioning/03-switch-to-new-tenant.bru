@@ -1,0 +1,40 @@
+meta {
+  name: Switch super admin session into the new tenant
+  type: http
+  seq: 3
+}
+
+post {
+  url: {{ACCOUNTS_API_BASE_URL}}/sa/tenants/auth/tokens
+  body: none
+  auth: bearer
+}
+
+headers {
+  X-TENANT-ID: {{TP_TENANT_ID}}
+}
+
+auth:bearer {
+  token: {{TP_SA_TOKEN}}
+}
+
+tests {
+  test("responds with 200", function() {
+    expect(res.getStatus()).to.equal(200);
+  });
+
+  test("returns a session token for the new tenant", function() {
+    expect(res.getBody().data.accessToken).to.be.a("string").and.not.equal("");
+  });
+}
+
+script:post-response {
+  if (res.getStatus() == 200) {
+    bru.setVar("TP_TENANT_TOKEN", res.getBody().data.accessToken);
+  }
+}
+
+docs {
+  > Switches the Super Admin's session context into the newly created tenant so its users and
+  > spaces can be listed with the ordinary tenant-scoped endpoints.
+}
