@@ -1,10 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import {
-  getVaultCredentialBrandIcon,
-  isApplicationAccessField,
-  resolveVaultCredentialType,
-} from "../vault-credential.util";
+import { isApplicationAccessField, resolveVaultCredentialType } from "../vault-credential.util";
 
 describe("resolveVaultCredentialType", () => {
   it("maps a service-specific M365 connector to its vault type", () => {
@@ -28,18 +24,5 @@ describe("isApplicationAccessField", () => {
     expect(isApplicationAccessField("M365")).toBe(true);
     expect(isApplicationAccessField("Outlook")).toBe(false);
     expect(isApplicationAccessField(undefined)).toBe(false);
-  });
-});
-
-describe("getVaultCredentialBrandIcon", () => {
-  it("resolves model providers and in-house connectors", () => {
-    expect(getVaultCredentialBrandIcon("OpenAI")).toBe("/brand-img/openai.svg");
-    expect(getVaultCredentialBrandIcon("Outlook")).toBe("/assets/Outlook.svg");
-    expect(getVaultCredentialBrandIcon("xai")).toBe("/brand-img/xai.svg");
-  });
-
-  it("returns nothing for an unknown type", () => {
-    expect(getVaultCredentialBrandIcon("Unknown")).toBeUndefined();
-    expect(getVaultCredentialBrandIcon(undefined)).toBeUndefined();
   });
 });

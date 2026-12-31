@@ -575,7 +575,7 @@ def generate_vault_credential_select_options() -> str:
         ("Mistral", "Mistral"),
     ]
     lines = [
-        'import { VaultCredentialAppsEnum } from "../../enums/vault-credential-apps.enum";',
+        'import { VaultCredentialAppsEnum } from "@avplatform/ui/vault-credential-apps";',
         "",
         "export const vaultCredentialAppsSelectOptions: Record<VaultCredentialAppsEnum, { label: string; value: string }> = {",
     ]
@@ -605,7 +605,7 @@ def generate_app_to_vault_credential_name_mapper() -> str:
         ("Bedrock", "bedrock_aws_access_key"), ("Mistral", "mistral_api_key"),
     ]
     lines = [
-        'import { VaultCredentialAppsEnum } from "../../enums/vault-credential-apps.enum";',
+        'import { VaultCredentialAppsEnum } from "@avplatform/ui/vault-credential-apps";',
         "",
         "export const appToVaultCredentialNameMapper: Record<VaultCredentialAppsEnum, string> = {",
     ]
@@ -638,7 +638,7 @@ def generate_vault_credential_app_icon_mapper() -> str:
         ("Mistral", "/assets/CredentialManager.svg"),
     ]
     lines = [
-        'import { VaultCredentialAppsEnum } from "../../enums/vault-credential-apps.enum";',
+        'import { VaultCredentialAppsEnum } from "./vault-credential-apps.enum";',
         "",
         "export const vaultCredentialAppIconMapper: Record<VaultCredentialAppsEnum, string> = {",
     ]
@@ -685,8 +685,8 @@ def generate_model_provider_definitions() -> str:
         ("Mistral", "Mistral", "VaultCredentialAppsEnum.Mistral", "Enable Mistral AI models."),
     ]
     lines = [
-        'import { VaultCredentialAppsEnum } from "@/features/02-configure/vault-credentials/enums/vault-credential-apps.enum";',
-        'import { vaultCredentialAppIconMapper } from "@/features/02-configure/vault-credentials/vault-credential-config/constants/vault-credential-app-icon-mapper.constant";',
+        'import { VaultCredentialAppsEnum } from "@avplatform/ui/vault-credential-apps";',
+        'import { vaultCredentialAppIconMapper } from "@avplatform/ui/vault-credential-icons";',
         "",
         'import { ModelProviderEnum } from "../enums/model-provider-enum";',
         "",
@@ -929,16 +929,20 @@ def main() -> None:
         repo, "clients", "web-apps", "apps", "workspace", "src", "features",
         "02-configure", "vault-credentials",
     )
+    shared_vault_dir = os.path.join(
+        repo, "clients", "web-apps", "packages", "ui", "src", "constants", "vault-credential",
+    )
     mp_dir = os.path.join(
         repo, "clients", "web-apps", "apps", "workspace", "src", "features",
         "05-tenant-admin", "model-providers",
     )
     os.makedirs(vault_dir, exist_ok=True)
+    os.makedirs(shared_vault_dir, exist_ok=True)
     os.makedirs(os.path.join(vault_dir, "vault-credential-config", "constants"), exist_ok=True)
     os.makedirs(mp_dir, exist_ok=True)
 
     _merge_enum_members(
-        os.path.join(vault_dir, "enums", "vault-credential-apps.enum.ts"),
+        os.path.join(shared_vault_dir, "vault-credential-apps.enum.ts"),
         generate_vault_credential_apps_enum(),
         generate_vault_credential_apps_enum_entries(),
         r"^\s*([A-Za-z0-9_]+),?\s*$",
@@ -963,7 +967,7 @@ def main() -> None:
         generate_app_to_vault_credential_name_mapper_entries(),
     )
     _merge_record_entries(
-        os.path.join(vault_dir, "vault-credential-config", "constants", "vault-credential-app-icon-mapper.constant.ts"),
+        os.path.join(shared_vault_dir, "vault-credential-app-icon-mapper.constant.ts"),
         "export const vaultCredentialAppIconMapper",
         generate_vault_credential_app_icon_mapper(),
         generate_vault_credential_app_icon_mapper_entries(),

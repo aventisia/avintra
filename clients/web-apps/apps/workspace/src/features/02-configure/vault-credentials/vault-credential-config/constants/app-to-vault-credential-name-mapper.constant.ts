@@ -1,5 +1,5 @@
-import { VaultCredentialAppsEnum } from "../../enums/vault-credential-apps.enum";
-import catalog from "./corsair-integration-catalog.json";
+import catalog from "@avplatform/ui/corsair-integration-catalog";
+import { VaultCredentialAppsEnum } from "@avplatform/ui/vault-credential-apps";
 
 const curatedNameByEnumValue: Record<string, string> = {
   [VaultCredentialAppsEnum.OpenAI]: "openai_api_key",

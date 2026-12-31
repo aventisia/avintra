@@ -11,18 +11,15 @@ import {
 } from "@avplatform/ui/form";
 import { cn } from "@avplatform/ui/lib";
 import { type FormFieldSizeType } from "@avplatform/ui/types";
-import { KeyIcon } from "@phosphor-icons/react";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { type FieldPath, type FieldValues, useFormContext } from "react-hook-form";
-
-import { BrandIcon } from "@/components/brand-icon/BrandIcon";
 
 import { getVaultCredentialSelectOptions } from "../apis/vault-credential-select.apis";
 import { VaultCredentialSelectDto } from "../dtos/vault-credential-select.dto";
 import { useCanCreateVaultCredential } from "../hooks/useCanCreateVaultCredential.hook";
 import { useCreateVaultCredential } from "../hooks/useCreateVaultCredential.hook";
 import { resolveVaultCredentialType } from "../utils/vault-credential-type.util";
-import { getVaultCredentialAppIcon } from "../vault-credential-config/constants/vault-credential-app-icon-mapper.constant";
+import { CredentialTypeIcon } from "./CredentialTypeIcon";
 
 type VaultCredentialPickerFieldProps = BaseFieldProps & {
   /** The name of the form field. */
@@ -91,13 +88,6 @@ const VaultCredentialPickerField = ({
     loadOptions();
   }, [loadOptions]);
 
-  const iconPath = getVaultCredentialAppIcon(resolvedType);
-  const optionIcon = iconPath ? (
-    <BrandIcon iconPath={iconPath} className="size-4 shrink-0 dark:p-0.5" />
-  ) : (
-    <KeyIcon className="size-4 shrink-0 text-muted-foreground" />
-  );
-
   return (
     <FormField
       {...{ name, control }}
@@ -124,7 +114,7 @@ const VaultCredentialPickerField = ({
               size={size}
               className={cn(isInDialog && crudDialogFieldClasses.selectTrigger, className)}
               ariaLabel={label ?? "Credential"}
-              optionIcon={optionIcon}
+              optionIcon={(option) => <CredentialTypeIcon type={option.type} />}
               triggerRef={field.ref}
             />
           </FormControl>

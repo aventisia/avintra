@@ -1,4 +1,4 @@
-import catalog from "./corsair-integration-catalog.json";
+import catalog from "@avplatform/ui/corsair-integration-catalog";
 
 const OAUTH_CONFIGURED_TYPES = new Set(
   catalog

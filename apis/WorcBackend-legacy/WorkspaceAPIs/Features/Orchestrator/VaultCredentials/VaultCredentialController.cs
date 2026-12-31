@@ -39,7 +39,7 @@ public class VaultCredentialController : BaseApiController
 
     /// <summary>Retrieves vault credentials as selectable options, limited to those the given agent may use.</summary>
     [HttpGet("option-to-select")]
-    public async Task<ActionResult<ServiceResponse<IEnumerable<SelectOption>>>> GetSelectableVaultCredentialOptions(VaultCredentialTypesEnum? type, [FromQuery] Guid? flowId, [FromQuery] bool applicationAccess)
+    public async Task<ActionResult<ServiceResponse<IEnumerable<VaultCredentialSelectOption>>>> GetSelectableVaultCredentialOptions(VaultCredentialTypesEnum? type, [FromQuery] Guid? flowId, [FromQuery] bool applicationAccess)
     {
         return ResultHelper(await _vaultCredentialService.GetSelectableVaultCredentialOptionsAsync(type, flowId, applicationAccess));
     }

@@ -9,6 +9,7 @@ import {
 import { FormLabelExt, crudDialogFieldClasses } from "@avplatform/ui/form";
 import { cn } from "@avplatform/ui/lib";
 import { Popover, PopoverContent, PopoverTrigger } from "@avplatform/ui/popover";
+import { getVaultCredentialAppIcon } from "@avplatform/ui/vault-credential-icons";
 import { CaretUpDownIcon, CheckIcon } from "@phosphor-icons/react";
 import { useMemo, useState } from "react";
 
@@ -17,8 +18,6 @@ import {
   DEFAULT_BRAND_ICON_PATH,
   getBrandIconUrl,
 } from "@/components/brand-icon/brand-icon.constant";
-
-import { getVaultCredentialAppIcon } from "../constants/vault-credential-app-icon-mapper.constant";
 
 type AppOption = {
   label: string;
