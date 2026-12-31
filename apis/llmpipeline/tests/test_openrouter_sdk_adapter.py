@@ -969,7 +969,7 @@ def test_legacy_generate_wire_body_response_and_platform_credits(monkeypatch):
     response = _run(
         provider.generate_llm_response(
             _legacy_request(
-                model="anthropic/claude-4.5-sonnet",
+                model="openrouter/anthropic/claude-4.5-sonnet",
                 input=[
                     LLMMessage(role="system", content="sys"),
                     LLMMessage(role="user", content="hi"),
@@ -1374,7 +1374,7 @@ def test_legacy_embeddings_wire_body_response_and_credit(monkeypatch):
     provider, posted, _byok, seen = _legacy_provider(monkeypatch, handler)
     request = SimpleNamespace(
         provider="openrouter",
-        model="openai/text-embedding-3-small",
+        model="openrouter/openai/text-embedding-3-small",
         input="hi",
         encoding_format="float",
         dimensions=256,
