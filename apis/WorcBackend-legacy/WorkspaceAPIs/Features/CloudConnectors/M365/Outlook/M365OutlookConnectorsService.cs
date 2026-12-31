@@ -811,40 +811,20 @@ public class M365OutlookConnectorsService : IM365OutlookConnectorsService
         {
             var mailFoldersApiUrl = $"{messagesApiUrl}/mailFolders";
 
-            // Resolve folder ID from folder name
-            var folderId = await GetFolderIdByNameAsync(
-                mailFoldersApiUrl,
-                accessToken,
-                folderName);
+            // IMPORTANT NOTE: a value that is neither a display name nor a well-known name is sent as a
+            // folder ID, so Graph rejects a wrong one instead of the step returning mail from every folder.
+            var folderId = await FindFolderIdInListAsync(RootFoldersUrl(mailFoldersApiUrl), accessToken, folderName)
+                ?? WellKnownFolderId(folderName)
+                ?? Uri.EscapeDataString(folderName);
 
-            if (!string.IsNullOrWhiteSpace(folderId))
-            {
-                requesturl = $"{messagesApiUrl}/mailFolders/{folderId}/messages";
-            }
+            requesturl = $"{messagesApiUrl}/mailFolders/{folderId}/messages";
         }
 
         // Extract values from the payload
-        var unreadOnly = CloudConnectionPayloadUtil.GetBool(payload, "unreadOnly", false);
-        var onlyWithAttachments = CloudConnectionPayloadUtil.GetBool(payload, "onlyWithAttachments", false);
         var includeAttachments = CloudConnectionPayloadUtil.GetBool(payload, "includeAttachments", false);
         var count = CloudConnectionPayloadUtil.GetBool(payload, "count", false);
 
-        // Build filter conditions
-        var filters = new List<string>();
-
-        if (onlyWithAttachments)
-            filters.Add("hasAttachments eq true");
-
-        if (unreadOnly)
-            filters.Add("isRead eq false");
-
-        if (filters.Any())
-        {
-            requesturl = CloudConnectionPayloadUtil.AppendQueryParameter(
-                requesturl,
-                "$filter",
-                string.Join(" and ", filters));
-        }
+        requesturl = OutlookMessageQueryHelpers.AppendListOptions(requesturl, payload);
 
         // Add count parameter
         if (count)

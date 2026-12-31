@@ -1,7 +1,7 @@
 {
   "name": "GetEmails",
   "description": "Retrieves email messages from a specified mailbox folder using Microsoft Graph.",
-  "version": "1.0.1",
+  "version": "1.1.0",
   "author": "@rahmat",
   "supportedPlatforms": ["cloud", "windows"],
   "errorHandling": "standard",
@@ -28,7 +28,7 @@
       "type": "text",
       "name": "FolderName",
       "label": "Folder Name",
-      "description": "The display name of the folder to retrieve emails from. For example, 'Inbox' or 'Sent Items'.",
+      "description": "Folder display name (for example 'Inbox' or 'Sent Items'), well-known name (for example sentitems) or folder ID. Leave empty for all folders.",
       "defaultValue": ""
     },
 
@@ -73,6 +73,150 @@
       "defaultValue": 0
     },
 
+    {
+      "direction": "Input",
+      "type": "checkbox",
+      "name": "IsRead",
+      "label": "Is Read",
+      "description": "Tick for read emails, untick for unread emails. Leave untouched for both. Replaces Unread Only when set.",
+      "defaultValue": ""
+    },
+    {
+      "direction": "Input",
+      "type": "checkbox",
+      "name": "HasAttachments",
+      "label": "Has Attachments",
+      "description": "Tick for emails with attachments, untick for emails without. Leave untouched for both. Replaces With Attachments Only when set.",
+      "defaultValue": ""
+    },
+    {
+      "direction": "Input",
+      "type": "text",
+      "name": "Subject",
+      "label": "Subject",
+      "description": "Only emails whose subject is exactly this.",
+      "defaultValue": ""
+    },
+    {
+      "direction": "Input",
+      "type": "text",
+      "name": "SubjectContains",
+      "label": "Subject Contains",
+      "description": "Only emails whose subject contains this text.",
+      "defaultValue": ""
+    },
+    {
+      "direction": "Input",
+      "type": "text",
+      "name": "SubjectStartsWith",
+      "label": "Subject Starts With",
+      "description": "Only emails whose subject starts with this text.",
+      "defaultValue": ""
+    },
+    {
+      "direction": "Input",
+      "type": "text",
+      "name": "SubjectEndsWith",
+      "label": "Subject Ends With",
+      "description": "Only emails whose subject ends with this text.",
+      "defaultValue": ""
+    },
+    {
+      "direction": "Input",
+      "type": "text",
+      "name": "FromAddress",
+      "label": "From Address",
+      "description": "Only emails sent from this address.",
+      "defaultValue": ""
+    },
+    {
+      "direction": "Input",
+      "type": "text",
+      "name": "Importance",
+      "label": "Importance",
+      "description": "low, normal or high.",
+      "defaultValue": ""
+    },
+    {
+      "direction": "Input",
+      "type": "tag-input",
+      "name": "Categories",
+      "label": "Categories",
+      "description": "Only emails in any of these categories.",
+      "defaultValue": []
+    },
+    {
+      "direction": "Input",
+      "type": "text",
+      "name": "ConversationId",
+      "label": "Conversation Id",
+      "description": "Only emails in this conversation.",
+      "defaultValue": ""
+    },
+    {
+      "direction": "Input",
+      "type": "text",
+      "name": "SentDateTimeGt",
+      "label": "Sent After",
+      "description": "Date or date-time, for example 2026-01-31 or 2026-01-31T09:00:00Z. UTC when no offset is given.",
+      "defaultValue": ""
+    },
+    {
+      "direction": "Input",
+      "type": "text",
+      "name": "SentDateTimeLt",
+      "label": "Sent Before",
+      "description": "Date or date-time, for example 2026-01-31 or 2026-01-31T09:00:00Z. UTC when no offset is given.",
+      "defaultValue": ""
+    },
+    {
+      "direction": "Input",
+      "type": "text",
+      "name": "ReceivedDateTimeGe",
+      "label": "Received On Or After",
+      "description": "Date or date-time, for example 2026-01-31 or 2026-01-31T09:00:00Z. UTC when no offset is given.",
+      "defaultValue": ""
+    },
+    {
+      "direction": "Input",
+      "type": "text",
+      "name": "ReceivedDateTimeGt",
+      "label": "Received After",
+      "description": "Date or date-time, for example 2026-01-31 or 2026-01-31T09:00:00Z. UTC when no offset is given.",
+      "defaultValue": ""
+    },
+    {
+      "direction": "Input",
+      "type": "text",
+      "name": "ReceivedDateTimeLe",
+      "label": "Received On Or Before",
+      "description": "Date or date-time, for example 2026-01-31 or 2026-01-31T09:00:00Z. UTC when no offset is given.",
+      "defaultValue": ""
+    },
+    {
+      "direction": "Input",
+      "type": "text",
+      "name": "ReceivedDateTimeLt",
+      "label": "Received Before",
+      "description": "Date or date-time, for example 2026-01-31 or 2026-01-31T09:00:00Z. UTC when no offset is given.",
+      "defaultValue": ""
+    },
+    {
+      "direction": "Input",
+      "type": "tag-input",
+      "name": "Select",
+      "label": "Select Fields",
+      "description": "Return only these message fields, for example subject, from, receivedDateTime.",
+      "defaultValue": []
+    },
+    {
+      "direction": "Input",
+      "type": "tag-input",
+      "name": "OrderBy",
+      "label": "Order By",
+      "description": "Sort order, for example receivedDateTime desc.",
+      "defaultValue": []
+    },
     {
       "direction": "Output",
       "type": "config-panel-output",
