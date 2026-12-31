@@ -1,0 +1,56 @@
+meta {
+  name: Reuse one email across both groups in one creation
+  type: http
+  seq: 20
+}
+
+post {
+  url: {{ACCOUNTS_API_BASE_URL}}/tenant
+  body: json
+  auth: bearer
+}
+
+auth:bearer {
+  token: {{TP_SA_TOKEN}}
+}
+
+body:json {
+  {
+    "name": "{{TP_SAME_EMAIL_TENANT_NAME}}",
+    "type": "Organization",
+    "currency": "USD",
+    "domain": "example.com",
+    "isDisabled": false,
+    "supportUser": {
+      "firstName": "Support",
+      "lastName": "Same",
+      "email": "{{TP_SAME_EMAIL}}"
+    },
+    "clientFirstUser": {
+      "firstName": "Client",
+      "lastName": "Same",
+      "email": "{{TP_SAME_EMAIL}}"
+    }
+  }
+}
+
+tests {
+  test("responds with 200 and keeps the created tenant", function() {
+    expect(res.getStatus()).to.equal(200);
+    expect(res.getBody().data.id).to.be.a("string");
+  });
+
+  test("reports only the client first user email as taken", function() {
+    const body = res.getBody();
+
+    expect(body.message).to.contain("Client first user email");
+    expect(body.message).to.contain(bru.getVar("TP_SAME_EMAIL"));
+    expect(body.message).to.contain("already exists");
+    expect(body.message).to.not.contain("Support user");
+  });
+}
+
+docs {
+  > The support user is created first, then the client first user with the same email is refused;
+  > the tenant is kept and the message names the Client first user email field.
+}

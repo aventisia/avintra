@@ -17,6 +17,7 @@ import { DATA_QUERY_KEY } from "../constants";
 import { tenantNameSchema, tenantZodSchema } from "../constants/tenant-zod-schema.constant.ee";
 import { TenantsTableDto } from "../dtos/tenants-table-dto.ee";
 import { useDateRangePickerStore } from "../stores/date-range-store.ee";
+import { buildTenantRequestPayload, emptyProvisioningUser } from "../utils/tenant-payload.util.ee";
 
 interface UseDefineTenantFormOptions {
   rowId: string;
@@ -28,7 +29,7 @@ interface UseDefineTenantFormOptions {
  *
  * @returns An object containing the form, form methods, and other related values.
  */
-export const useDefineTenantForm = ({ rowId }: UseDefineTenantFormOptions) => {
+export const useDefineTenantForm = ({ rowId, crudAction }: UseDefineTenantFormOptions) => {
   // Set tenant name state (required for avaialbility check)
   const [tenantName, setTenantName] = useState("");
 
@@ -58,7 +59,10 @@ export const useDefineTenantForm = ({ rowId }: UseDefineTenantFormOptions) => {
       id: "",
       name: "",
       domain: "",
-      type: "",
+      supportUser: emptyProvisioningUser(),
+      clientFirstUser: emptyProvisioningUser(),
+      type: "Organization",
+      resourceType: "",
       currency: "",
       effectiveDate: new Date(Date.now() + 365 * 24 * 60 * 60 * 1000),
       renewalDate: new Date(Date.now() + 365 * 24 * 60 * 60 * 1000),
@@ -110,7 +114,10 @@ export const useDefineTenantForm = ({ rowId }: UseDefineTenantFormOptions) => {
       id: rowId,
       name: tenantData?.name ?? "",
       domain: tenantData?.domain ?? "",
-      type: tenantData?.type ?? "",
+      supportUser: emptyProvisioningUser(),
+      clientFirstUser: emptyProvisioningUser(),
+      type: tenantData?.type ?? "Organization",
+      resourceType: tenantData?.resourceType ?? "",
       currency: tenantData?.currency ?? "",
       effectiveDate: tenantData?.effectiveDate
         ? new Date(tenantData?.effectiveDate)
@@ -169,13 +176,8 @@ export const useDefineTenantForm = ({ rowId }: UseDefineTenantFormOptions) => {
   });
 
   // Refine form data based on crud action
-  const refineFormData = (formData: z.infer<typeof tenantZodSchema>) => {
-    return {
-      ...formData,
-      lastModifiedBy: userSession?.email ?? "",
-      lastModifiedOn: new Date().toISOString(),
-    };
-  };
+  const refineFormData = (formData: z.infer<typeof tenantZodSchema>) =>
+    buildTenantRequestPayload(formData, crudAction, userSession?.email ?? "");
 
   // Save the form dirty state
   useEffect(() => {

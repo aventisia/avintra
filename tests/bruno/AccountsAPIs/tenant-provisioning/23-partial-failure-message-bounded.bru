@@ -1,0 +1,64 @@
+meta {
+  name: Create tenant when both provisioning emails are already used
+  type: http
+  seq: 23
+}
+
+post {
+  url: {{ACCOUNTS_API_BASE_URL}}/tenant
+  body: json
+  auth: bearer
+}
+
+auth:bearer {
+  token: {{TP_SA_TOKEN}}
+}
+
+body:json {
+  {
+    "name": "{{TP_TWO_FAILURES_TENANT_NAME}}",
+    "type": "Organization",
+    "currency": "USD",
+    "domain": "example.com",
+    "isDisabled": false,
+    "supportUser": {
+      "firstName": "Other",
+      "lastName": "Support",
+      "email": "{{TP_OTHER_SUPPORT_EMAIL}}"
+    },
+    "clientFirstUser": {
+      "firstName": "Other",
+      "lastName": "Client",
+      "email": "{{TP_OTHER_CLIENT_EMAIL}}"
+    }
+  }
+}
+
+tests {
+  test("responds with 200 and keeps the created tenant", function() {
+    const body = res.getBody();
+
+    expect(res.getStatus()).to.equal(200);
+    expect(body.data.id).to.be.a("string");
+  });
+
+  test("names both fields, full addresses and reasons for long emails", function() {
+    const message = res.getBody().message;
+    const supportEmail = bru.getVar("TP_OTHER_SUPPORT_EMAIL");
+    const clientEmail = bru.getVar("TP_OTHER_CLIENT_EMAIL");
+
+    expect(supportEmail.length).to.be.greaterThan(100);
+    expect(clientEmail.length).to.be.greaterThan(100);
+    expect(message.length).to.be.greaterThan(255);
+    expect(message).to.contain("Support user email");
+    expect(message).to.contain(supportEmail);
+    expect(message).to.contain("Client first user email");
+    expect(message).to.contain(clientEmail);
+    expect(message.split("already exists").length - 1).to.be.at.least(2);
+  });
+}
+
+docs {
+  > Confirms a two-user provisioning failure with long valid emails names both fields, full
+  > addresses and reasons without truncating the response message.
+}

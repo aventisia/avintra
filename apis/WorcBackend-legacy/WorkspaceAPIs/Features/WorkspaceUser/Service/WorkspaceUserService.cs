@@ -254,11 +254,9 @@ public class WorkspaceUserService : IWorkspaceUserService
                                         .GetByConditionAsync(w => w.Id == id)
                                         .SingleOrDefaultAsync();
 
-            // User does not exist
             if (workspaceUser == null)
             {
-                serviceResponse.Message = "User does not exist";
-                return serviceResponse;
+                return serviceResponse.Update("User deleted successfully", 200, true);
             }
 
             await HandOverCodeAuditSettingsAsync(id);

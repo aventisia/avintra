@@ -2,7 +2,9 @@ import { DatabaseOptionsEnum } from "@avplatform/ui/enums/database-options-enum"
 import {
   alphaNumericError,
   alphaNumericRegex,
+  emailError,
   maxLenError,
+  nameError,
   noWhitespaceError,
   noWhitespaceRegex,
   reqError,
@@ -28,6 +30,64 @@ export const tenantNameSchema = z
 export const tenantDomainRegex =
   /^[a-zA-Z0-9](?:[a-zA-Z0-9-]{0,61}[a-zA-Z0-9])?(?:\.[a-zA-Z0-9](?:[a-zA-Z0-9-]{0,61}[a-zA-Z0-9])?)*$/;
 
+const provisioningNameRegex = /^[a-zA-Z]+(?: [a-zA-Z]+)*$/;
+
+const tenantProvisioningUserSchema = z
+  .object({
+    firstName: z.string().max(50, { message: maxLenError("First name", 50) }),
+    lastName: z.string().max(50, { message: maxLenError("Last name", 50) }),
+    email: z.string().max(254, { message: maxLenError("Email", 254) }),
+  })
+  .superRefine((user, ctx) => {
+    const firstName = user.firstName.trim();
+    const lastName = user.lastName.trim();
+    const email = user.email.trim();
+
+    if (firstName === "" && lastName === "" && email === "") return;
+
+    if (firstName === "") {
+      ctx.addIssue({
+        code: z.ZodIssueCode.custom,
+        path: ["firstName"],
+        message: reqError("First name"),
+      });
+    } else if (!provisioningNameRegex.test(firstName)) {
+      ctx.addIssue({
+        code: z.ZodIssueCode.custom,
+        path: ["firstName"],
+        message: nameError("First name"),
+      });
+    }
+
+    if (lastName === "") {
+      ctx.addIssue({
+        code: z.ZodIssueCode.custom,
+        path: ["lastName"],
+        message: reqError("Last name"),
+      });
+    } else if (!provisioningNameRegex.test(lastName)) {
+      ctx.addIssue({
+        code: z.ZodIssueCode.custom,
+        path: ["lastName"],
+        message: nameError("Last name"),
+      });
+    }
+
+    if (email === "") {
+      ctx.addIssue({
+        code: z.ZodIssueCode.custom,
+        path: ["email"],
+        message: reqError("Email"),
+      });
+    } else if (!z.string().email().safeParse(email).success) {
+      ctx.addIssue({
+        code: z.ZodIssueCode.custom,
+        path: ["email"],
+        message: emailError(),
+      });
+    }
+  });
+
 /**
  * Represents the Zod schema for a tenant.
  */
@@ -48,9 +108,14 @@ export const tenantZodSchema = z
       .refine((value) => value === "" || tenantDomainRegex.test(value), {
         message: "Enter a valid email domain (for example, company.com).",
       }),
+    supportUser: tenantProvisioningUserSchema,
+    clientFirstUser: tenantProvisioningUserSchema,
     type: z
-      .string({ required_error: reqError("Deployment type") })
-      .min(1, { message: reqError("Deployment type") }),
+      .string({ required_error: reqError("Tenant type") })
+      .min(1, { message: reqError("Tenant type") }),
+    resourceType: z
+      .string({ required_error: reqError("Resource type") })
+      .min(1, { message: reqError("Resource type") }),
     currency: z
       .string({ required_error: reqError("Currency") })
       .min(1, { message: reqError("Currency") }),
@@ -121,4 +186,15 @@ export const tenantZodSchema = z
   .refine((data) => !(data.isIdleSessionTimeoutEnabled && !data.idleSessionTimeoutMinutes), {
     path: ["idleSessionTimeoutMinutes"],
     message: reqError("Field"),
-  });
+  })
+  .refine(
+    (data) =>
+      data.supportUser.email.trim() === "" ||
+      data.clientFirstUser.email.trim() === "" ||
+      data.supportUser.email.trim().toLowerCase() !==
+        data.clientFirstUser.email.trim().toLowerCase(),
+    {
+      path: ["clientFirstUser", "email"],
+      message: "Client first user email must be different from the support user email",
+    },
+  );

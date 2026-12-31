@@ -1,0 +1,35 @@
+meta {
+  name: Switch into the tenant created without users
+  type: http
+  seq: 13
+}
+
+post {
+  url: {{ACCOUNTS_API_BASE_URL}}/sa/tenants/auth/tokens
+  body: none
+  auth: bearer
+}
+
+headers {
+  X-TENANT-ID: {{TP_NO_USERS_TENANT_ID}}
+}
+
+auth:bearer {
+  token: {{TP_SA_TOKEN}}
+}
+
+tests {
+  test("responds with 200", function() {
+    expect(res.getStatus()).to.equal(200);
+  });
+
+  test("returns a session token for the tenant", function() {
+    expect(res.getBody().data.accessToken).to.be.a("string").and.not.equal("");
+  });
+}
+
+script:post-response {
+  if (res.getStatus() == 200) {
+    bru.setVar("TP_NO_USERS_TENANT_TOKEN", res.getBody().data.accessToken);
+  }
+}

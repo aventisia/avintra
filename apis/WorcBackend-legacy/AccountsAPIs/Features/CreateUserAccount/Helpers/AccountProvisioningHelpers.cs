@@ -1,7 +1,7 @@
 namespace AccountsAPIs.Helpers;
 
 /// <summary>
-/// Tenant, subscription, role and welcome-email provisioning shared by the email and social sign-up paths.
+/// Tenant, subscription, role and welcome-email provisioning shared by sign-up and tenant creation.
 /// </summary>
 public static class AccountProvisioningHelpers
 {
@@ -114,7 +114,11 @@ public static class AccountProvisioningHelpers
         }
     }
 
-    private static async Task CreateDefaultTenantSubscriptionAsync(
+    /// <summary>
+    /// Subscribes the tenant to the deployment edition's default sign-up plan. Returns false when
+    /// the default plan is missing or the subscription could not be saved.
+    /// </summary>
+    public static async Task<bool> CreateDefaultTenantSubscriptionAsync(
         IUnitOfWork unitOfWork,
         EnvironmentConfig environmentConfig,
         ILogger logger,
@@ -130,7 +134,7 @@ public static class AccountProvisioningHelpers
         if (subscriptionPlan == null)
         {
             logger.LogError("Signup subscription plan not found while creating the subscription for TenantId: {TenantId}.", tenantId);
-            return;
+            return false;
         }
 
         var isStarterPlan = subscriptionPlan.Type == SubscriptionPlanTypeEnum.Starter;
@@ -158,9 +162,10 @@ public static class AccountProvisioningHelpers
         await unitOfWork.TenantSubscriptionRepo.InsertAsync(tenantSubscription);
 
         // IMPORTANT NOTE: TenantCreditAllocationJob only refills Starter credits once NextBillingDate is due, so the first month is granted here.
+        TenantCredit? tenantCredit = null;
         if (isStarterPlan)
         {
-            await unitOfWork.TenantCreditRepo.InsertAsync(new TenantCredit
+            tenantCredit = new TenantCredit
             {
                 TenantId = tenantId,
                 TenantSubscription = tenantSubscription,
@@ -170,12 +175,33 @@ public static class AccountProvisioningHelpers
                 Type = CreditTypesEnum.Subscription,
                 CreatedByUserId = userId,
                 LastModifiedByUserId = userId
-            });
+            };
+            await unitOfWork.TenantCreditRepo.InsertAsync(tenantCredit);
         }
 
-        if (!await unitOfWork.SaveAsync())
+        var saved = false;
+        try
+        {
+            saved = await unitOfWork.SaveAsync();
+        }
+        finally
+        {
+            if (!saved)
+            {
+                if (tenantCredit != null)
+                {
+                    unitOfWork.TenantCreditRepo.Detach(tenantCredit);
+                }
+                unitOfWork.TenantSubscriptionRepo.Detach(tenantSubscription);
+            }
+        }
+
+        if (!saved)
         {
             logger.LogWarning("Failed to save the default tenant subscription for TenantId: {TenantId}.", tenantId);
+            return false;
         }
+
+        return true;
     }
 }

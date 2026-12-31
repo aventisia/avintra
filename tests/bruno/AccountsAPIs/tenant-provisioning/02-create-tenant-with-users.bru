@@ -1,0 +1,59 @@
+meta {
+  name: Create tenant with support and client first users
+  type: http
+  seq: 2
+}
+
+post {
+  url: {{ACCOUNTS_API_BASE_URL}}/tenant
+  body: json
+  auth: bearer
+}
+
+auth:bearer {
+  token: {{TP_SA_TOKEN}}
+}
+
+body:json {
+  {
+    "name": "{{TP_TENANT_NAME}}",
+    "type": "Organization",
+    "currency": "USD",
+    "domain": "example.com",
+    "isDisabled": false,
+    "supportUser": {
+      "firstName": "Support",
+      "lastName": "Agent",
+      "email": "{{TP_SUPPORT_EMAIL}}"
+    },
+    "clientFirstUser": {
+      "firstName": "Client",
+      "lastName": "Admin",
+      "email": "{{TP_CLIENT_EMAIL}}"
+    }
+  }
+}
+
+tests {
+  test("responds with 200", function() {
+    expect(res.getStatus()).to.equal(200);
+  });
+
+  test("creates the tenant and attaches its default subscription and users", function() {
+    const body = res.getBody();
+
+    expect(body.message).to.equal("Tenant created successfully");
+    expect(body.data.id).to.be.a("string");
+  });
+}
+
+script:post-response {
+  if (res.getStatus() == 200) {
+    bru.setVar("TP_TENANT_ID", res.getBody().data.id);
+  }
+}
+
+docs {
+  > Covers AC1: the Super Admin creates a tenant while entering both the support user and the
+  > client's first user.
+}

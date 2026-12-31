@@ -26,9 +26,57 @@ export const domainProps: InputFieldProps = {
     "The tenant's email domain, matched against the signed-in admin's email domain for single sign-on.\n\n- **Max length:** 100 characters.",
 };
 
-export const typeProps: SelectFieldProps = {
-  name: "type",
-  label: "Type",
+export const supportUserFirstNameProps: InputFieldProps = {
+  name: "supportUser.firstName",
+  label: "Support user first name",
+  placeholder: "e.g. Jane",
+  description:
+    "Adds a support user with Tenant administrator access to the new tenant.\n\n- Fill all three support user fields, or leave them empty to skip.\n- **Max length:** 50 characters.",
+};
+
+export const supportUserLastNameProps: InputFieldProps = {
+  name: "supportUser.lastName",
+  label: "Support user last name",
+  placeholder: "e.g. Doe",
+  description: "Max length: 50 characters.",
+};
+
+export const supportUserEmailProps: InputFieldProps = {
+  name: "supportUser.email",
+  label: "Support user email",
+  type: "email",
+  placeholder: "example@company.com",
+  description:
+    "The support user's email address. They set their first password with Forgot password.",
+};
+
+export const clientFirstUserFirstNameProps: InputFieldProps = {
+  name: "clientFirstUser.firstName",
+  label: "Client first user first name",
+  placeholder: "e.g. Jane",
+  description:
+    "Adds the client's first user with Tenant administrator access to the new tenant.\n\n- Fill all three client first user fields, or leave them empty to skip.\n- **Max length:** 50 characters.",
+};
+
+export const clientFirstUserLastNameProps: InputFieldProps = {
+  name: "clientFirstUser.lastName",
+  label: "Client first user last name",
+  placeholder: "e.g. Doe",
+  description: "Max length: 50 characters.",
+};
+
+export const clientFirstUserEmailProps: InputFieldProps = {
+  name: "clientFirstUser.email",
+  label: "Client first user email",
+  type: "email",
+  placeholder: "example@company.com",
+  description:
+    "The client first user's email address. They set their first password with Forgot password.",
+};
+
+export const resourceTypeProps: SelectFieldProps = {
+  name: "resourceType",
+  label: "Resource type",
   description: "The deployment type of the tenant.",
   selectOptions: enumToArray(DeploymentTypeEnum),
   isRequired: true,

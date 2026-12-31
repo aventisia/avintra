@@ -1,0 +1,32 @@
+meta {
+  name: Verify a refused tenant request creates nothing
+  type: http
+  seq: 16
+}
+
+post {
+  url: {{ACCOUNTS_API_BASE_URL}}/tenant/is-available
+  body: json
+  auth: bearer
+}
+
+auth:bearer {
+  token: {{TP_SA_TOKEN}}
+}
+
+body:json {
+  {
+    "userInput": "{{TP_PARTIAL_TENANT_NAME}}"
+  }
+}
+
+tests {
+  test("responds with 200 and the tenant name is still available", function() {
+    expect(res.getStatus()).to.equal(200);
+    expect(res.getBody().data.result).to.equal(true);
+  });
+}
+
+docs {
+  > Confirms the partial support user group was refused before inserting the tenant.
+}

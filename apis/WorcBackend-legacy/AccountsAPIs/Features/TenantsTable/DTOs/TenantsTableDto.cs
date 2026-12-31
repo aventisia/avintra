@@ -263,4 +263,14 @@ public class TenantsTableDto
     /// Gets or sets the total number of jobs. associated with the tenant.
     /// </summary>
     public int TotalJobs { get; set; }
+
+    /// <summary>
+    /// Gets or sets the support user to provision when the tenant is created. Used on insert only.
+    /// </summary>
+    public TenantProvisioningUserDto? SupportUser { get; set; }
+
+    /// <summary>
+    /// Gets or sets the client's first user to provision when the tenant is created. Used on insert only.
+    /// </summary>
+    public TenantProvisioningUserDto? ClientFirstUser { get; set; }
 }

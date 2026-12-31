@@ -1,0 +1,40 @@
+meta {
+  name: Refuse a taken tenant name
+  type: http
+  seq: 7
+}
+
+post {
+  url: {{ACCOUNTS_API_BASE_URL}}/tenant
+  body: json
+  auth: bearer
+}
+
+auth:bearer {
+  token: {{TP_SA_TOKEN}}
+}
+
+body:json {
+  {
+    "name": "{{TP_TENANT_NAME}}",
+    "type": "Organization",
+    "currency": "USD",
+    "domain": "example.com",
+    "isDisabled": false
+  }
+}
+
+tests {
+  test("responds with 409", function() {
+    expect(res.getStatus()).to.equal(409);
+  });
+
+  test("names the taken tenant Name field", function() {
+    expect(res.getBody()).to.contain("Name");
+    expect(res.getBody()).to.contain("already exists");
+  });
+}
+
+docs {
+  > Covers AC3 (taken tenant name): rejection stays as today and names the Name field.
+}
