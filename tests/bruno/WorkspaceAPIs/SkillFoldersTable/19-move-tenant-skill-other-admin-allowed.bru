@@ -1,0 +1,116 @@
+meta {
+  name: Move tenant library skill added by another admin
+  type: http
+  seq: 19
+}
+
+put {
+  url: {{WORKSPACE_API_BASE_URL}}/skill-registry/folder
+  body: json
+  auth: bearer
+}
+
+auth:bearer {
+  token: {{SKILL_FOLDER_OM_TOKEN}}
+}
+
+body:json {
+  {
+    "skillId": "{{SKILL_FOLDER_OTHER_ADMIN_SKILL_ID}}",
+    "folderId": "{{SKILL_FOLDER_OTHER_ADMIN_FOLDER_ID}}"
+  }
+}
+
+script:pre-request {
+  const baseUrl = bru.getEnvVar("WORKSPACE_API_BASE_URL");
+  const taLogin = await bru.sendRequest({
+    url: `${bru.getEnvVar("ACCOUNTS_API_BASE_URL")}/auth/login`,
+    method: "POST",
+    data: { email: bru.getEnvVar("TA_EMAIL"), pwd: bru.getEnvVar("TA_PWD") },
+  });
+  const taToken = taLogin?.data?.data?.accessToken;
+  if (!taToken) {
+    throw new Error("TA login failed; set TA_EMAIL and TA_PWD");
+  }
+  const taHeaders = { Authorization: `Bearer ${taToken}`, "Content-Type": "application/json" };
+  const folder = await bru.sendRequest({
+    url: `${baseUrl}/skill-folder`,
+    method: "POST",
+    headers: taHeaders,
+    data: { name: `Other Admin Target ${Date.now()}`, color: "emerald" },
+  });
+  const folderId = folder?.data?.data?.id;
+  if (!folderId) {
+    throw new Error("Could not create the tenant folder: " + JSON.stringify(folder?.data));
+  }
+  const skill = await bru.sendRequest({
+    url: `${baseUrl}/skill-registry`,
+    method: "POST",
+    headers: taHeaders,
+    data: {
+      name: `other-admin-tenant-skill-${Date.now()}`,
+      description: "Tenant library skill added by the tenant admin",
+      type: "Platform",
+      isGlobal: false,
+      isTenantWideAccess: false,
+      isActive: true,
+      isDisabled: false,
+    },
+  });
+  const skillId = skill?.data?.data?.id;
+  if (!skillId) {
+    throw new Error("Could not create the tenant library skill: " + JSON.stringify(skill?.data));
+  }
+
+  const omLogin = await bru.sendRequest({
+    url: `${bru.getEnvVar("ACCOUNTS_API_BASE_URL")}/auth/login`,
+    method: "POST",
+    data: { email: bru.getEnvVar("OM_EMAIL"), pwd: bru.getEnvVar("OM_PWD") },
+  });
+  const omToken = omLogin?.data?.data?.accessToken;
+  if (!omToken) {
+    throw new Error("OM login failed; set OM_EMAIL and OM_PWD");
+  }
+  bru.setVar("SKILL_FOLDER_TA_TOKEN", taToken);
+  bru.setVar("SKILL_FOLDER_OM_TOKEN", omToken);
+  bru.setVar("SKILL_FOLDER_OTHER_ADMIN_SKILL_ID", skillId);
+  bru.setVar("SKILL_FOLDER_OTHER_ADMIN_FOLDER_ID", folderId);
+  req.setBody({ skillId, folderId });
+}
+
+script:post-response {
+  test("an orchestration manager can move a tenant skill another admin added", function() {
+    expect(res.getStatus()).to.equal(200);
+    expect(res.getBody().data).to.equal(true);
+  });
+
+  const baseUrl = bru.getEnvVar("WORKSPACE_API_BASE_URL");
+  const skillId = bru.getVar("SKILL_FOLDER_OTHER_ADMIN_SKILL_ID");
+  const folderId = bru.getVar("SKILL_FOLDER_OTHER_ADMIN_FOLDER_ID");
+  const taToken = bru.getVar("SKILL_FOLDER_TA_TOKEN");
+  if (res.getStatus() == 200 && skillId) {
+    const skill = await bru.sendRequest({
+      url: `${baseUrl}/skill-registry/${skillId}`,
+      method: "GET",
+      headers: { Authorization: `Bearer ${taToken}`, "Content-Type": "application/json" },
+    });
+    test("the moved tenant skill points at the folder", function() {
+      expect(skill.status).to.equal(200);
+      expect(skill?.data?.data?.folderId).to.equal(folderId);
+    });
+  }
+  if (skillId && taToken) {
+    await bru.sendRequest({
+      url: `${baseUrl}/skill-registry/${skillId}`,
+      method: "DELETE",
+      headers: { Authorization: `Bearer ${taToken}`, "Content-Type": "application/json" },
+    });
+  }
+  if (folderId && taToken) {
+    await bru.sendRequest({
+      url: `${baseUrl}/skill-folder/${folderId}`,
+      method: "DELETE",
+      headers: { Authorization: `Bearer ${taToken}`, "Content-Type": "application/json" },
+    });
+  }
+}

@@ -24,6 +24,7 @@ public class SkillMappingProfile : IRegister
             .Ignore(dest => dest.Id)
             .Ignore(dest => dest.CreatedOn)
             .Ignore(dest => dest.LastModifiedOn)
+            .Ignore(dest => dest.FolderId)
             .IgnoreNullValues(true);
 
         config.NewConfig<SkillFile, SkillFileDto>()

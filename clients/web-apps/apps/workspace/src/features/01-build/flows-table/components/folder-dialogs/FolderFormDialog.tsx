@@ -11,20 +11,20 @@ import { CardDialog } from "@/components/card-dialog/CardDialog";
 import { CardDialogButton } from "@/components/card-dialog/CardDialogButton";
 import { FormField } from "@/components/card-dialog/FormField";
 import { StatusLine } from "@/components/card-dialog/StatusLine";
-import { useCurrentSpaceStore } from "@/stores/current-space-store";
-
+import { FolderColorPicker } from "@/components/folder/FolderColorPicker";
+import { FolderMark } from "@/components/folder/FolderMark";
 import {
   FOLDER_DESCRIPTION_MAX_LENGTH,
   FOLDER_NAME_MAX_LENGTH,
-} from "../../constants/folder-zod-schema.constant";
+} from "@/constants/folder-zod-schema.constant";
+import { useCurrentSpaceStore } from "@/stores/current-space-store";
+import { FolderColor } from "@/types/folder-color.type";
+
 import { FoldersTableRowDto } from "../../dtos/folders-table-row.dto";
 import { useFolderForm } from "../../hooks/useFolderForm.hook";
 import { useMoveFlowToFolder } from "../../hooks/useMoveFlowToFolder.hook";
 import { useSaveFolder } from "../../hooks/useSaveFolder.hook";
-import { FolderColor } from "../../types/folder-color.type";
 import { MovableAgent } from "../../types/movable-agent.type";
-import { FolderMark } from "../folder/FolderMark";
-import { FolderColorPicker } from "./FolderColorPicker";
 
 type FolderFormDialogProps = {
   isOpen: boolean;

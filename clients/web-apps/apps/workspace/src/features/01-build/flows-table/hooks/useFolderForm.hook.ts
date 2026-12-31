@@ -3,10 +3,11 @@ import { useState } from "react";
 import { useForm } from "react-hook-form";
 import { z } from "zod";
 
-import { folderZodSchema } from "../constants/folder-zod-schema.constant";
+import { folderZodSchema } from "@/constants/folder-zod-schema.constant";
+import { findFolderColor, getFolderColor, getRandomFolderColor } from "@/utils/folder-color.util";
+
 import { FoldersTableRowDto } from "../dtos/folders-table-row.dto";
 import { isFolderNameTaken } from "../utils/agents-list-items.util";
-import { findFolderColor, getFolderColor, getRandomFolderColor } from "../utils/folder-color.util";
 
 type FolderFormValues = z.infer<typeof folderZodSchema>;
 

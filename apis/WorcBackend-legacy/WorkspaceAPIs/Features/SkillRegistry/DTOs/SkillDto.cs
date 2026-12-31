@@ -22,6 +22,11 @@ public class SkillDto
     public string? Description { get; set; }
 
     /// <summary>
+    /// Gets or sets the ID of the folder this skill belongs to, or null when it is unfiled.
+    /// </summary>
+    public Guid? FolderId { get; set; }
+
+    /// <summary>
     /// Gets or sets whether the component is platform-managed or custom.
     /// </summary>
     public ComponentTypeEnum? Type { get; set; }

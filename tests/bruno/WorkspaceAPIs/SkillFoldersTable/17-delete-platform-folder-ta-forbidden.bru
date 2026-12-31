@@ -1,0 +1,68 @@
+meta {
+  name: Delete platform folder forbidden for tenant admin
+  type: http
+  seq: 17
+}
+
+delete {
+  url: {{WORKSPACE_API_BASE_URL}}/skill-folder/platform/{{SKILL_FOLDER_TA_PLATFORM_ID}}
+  body: none
+  auth: bearer
+}
+
+auth:bearer {
+  token: {{SKILL_FOLDER_TA_TOKEN}}
+}
+
+script:pre-request {
+  const baseUrl = bru.getEnvVar("WORKSPACE_API_BASE_URL");
+  const saLogin = await bru.sendRequest({
+    url: `${bru.getEnvVar("ACCOUNTS_API_BASE_URL")}/auth/login`,
+    method: "POST",
+    data: { email: bru.getEnvVar("SA_EMAIL"), pwd: bru.getEnvVar("SA_PWD") },
+  });
+  const saToken = saLogin?.data?.data?.accessToken;
+  if (!saToken) {
+    throw new Error("SA login failed; set SA_EMAIL and SA_PWD");
+  }
+  const folder = await bru.sendRequest({
+    url: `${baseUrl}/skill-folder/platform`,
+    method: "POST",
+    headers: { Authorization: `Bearer ${saToken}`, "Content-Type": "application/json" },
+    data: { name: `TA Platform Delete Fixture ${Date.now()}`, color: "violet" },
+  });
+  const folderId = folder?.data?.data?.id;
+  if (!folderId) {
+    throw new Error("Could not create the platform folder fixture: " + JSON.stringify(folder?.data));
+  }
+  bru.setVar("SKILL_FOLDER_TA_PLATFORM_ID", folderId);
+  bru.setVar("SKILL_FOLDER_TA_PLATFORM_SA_TOKEN", saToken);
+
+  const login = await bru.sendRequest({
+    url: `${bru.getEnvVar("ACCOUNTS_API_BASE_URL")}/auth/login`,
+    method: "POST",
+    data: { email: bru.getEnvVar("TA_EMAIL"), pwd: bru.getEnvVar("TA_PWD") },
+  });
+  const token = login?.data?.data?.accessToken;
+  if (!token) {
+    throw new Error("TA login failed; set TA_EMAIL and TA_PWD");
+  }
+  bru.setVar("SKILL_FOLDER_TA_TOKEN", token);
+}
+
+script:post-response {
+  test("a tenant admin cannot delete a platform folder", function() {
+    expect(res.getStatus()).to.equal(403);
+  });
+
+  const baseUrl = bru.getEnvVar("WORKSPACE_API_BASE_URL");
+  const folderId = bru.getVar("SKILL_FOLDER_TA_PLATFORM_ID");
+  const saToken = bru.getVar("SKILL_FOLDER_TA_PLATFORM_SA_TOKEN");
+  if (folderId && saToken) {
+    await bru.sendRequest({
+      url: `${baseUrl}/skill-folder/platform/${folderId}`,
+      method: "DELETE",
+      headers: { Authorization: `Bearer ${saToken}`, "Content-Type": "application/json" },
+    });
+  }
+}

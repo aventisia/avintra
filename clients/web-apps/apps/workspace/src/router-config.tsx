@@ -23,6 +23,7 @@ import { KnowledgeBasePage } from "./pages/02-configure/knowledge-bases/Knowledg
 import { QueueWorkItemDetailPage } from "./pages/02-configure/queues/QueueWorkItemDetailPage";
 import { QueuesPage } from "./pages/02-configure/queues/QueuesPage";
 import { QueuesWorkItemsPage } from "./pages/02-configure/queues/QueuesWorkItemsPage";
+import { SkillFolderPage } from "./pages/02-configure/skill-registry/SkillFolderPage";
 import { SkillDetailsPage } from "./pages/02-configure/skill-registry/SkillsDetailsPage";
 import { SkillPage } from "./pages/02-configure/skill-registry/SkillsPage";
 import { ToolDetailsPage } from "./pages/02-configure/tools/ToolDetailsPage";
@@ -200,6 +201,10 @@ const routerConfig: RouteObject[] = [
                 element: <SkillPage />,
               },
               {
+                path: "folders/:folderId",
+                element: <SkillFolderPage />,
+              },
+              {
                 path: ":id",
                 element: <SkillDetailsPage />,
               },
@@ -349,6 +354,14 @@ const routerConfig: RouteObject[] = [
                 element: <TenantSkillsLibraryPage />,
               },
               {
+                path: "folders/:folderId",
+                element: (
+                  <SkillScopeProvider scope="tenant">
+                    <SkillFolderPage />
+                  </SkillScopeProvider>
+                ),
+              },
+              {
                 path: ":id",
                 element: (
                   <SkillScopeProvider scope="tenant">
@@ -475,6 +488,14 @@ const routerConfig: RouteObject[] = [
               {
                 index: true,
                 element: <PlatformSkillsLibraryPage />,
+              },
+              {
+                path: "folders/:folderId",
+                element: (
+                  <SkillScopeProvider scope="platform">
+                    <SkillFolderPage />
+                  </SkillScopeProvider>
+                ),
               },
               {
                 path: ":id",

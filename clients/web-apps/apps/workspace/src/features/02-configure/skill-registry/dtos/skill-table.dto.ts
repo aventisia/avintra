@@ -19,6 +19,11 @@ export interface SkillTableDto {
   description?: string;
 
   /**
+   * ID of the folder this skill belongs to, or null when it is unfiled.
+   */
+  folderId?: string | null;
+
+  /**
    * Component type of the skill: Custom for user skills, Platform for library skills.
    */
   type: ComponentTypeEnum;

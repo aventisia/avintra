@@ -1,0 +1,21 @@
+meta {
+  name: Delete platform folder through tenant endpoint forbidden
+  type: http
+  seq: 8
+}
+
+delete {
+  url: {{WORKSPACE_API_BASE_URL}}/skill-folder/{{PLATFORM_SKILL_FOLDER_ID}}
+  body: none
+  auth: bearer
+}
+
+auth:bearer {
+  token: {{ACCESS_TOKEN}}
+}
+
+script:post-response {
+  test("platform folder cannot be deleted through the tenant endpoint", function() {
+    expect(res.getStatus()).to.equal(403);
+  });
+}

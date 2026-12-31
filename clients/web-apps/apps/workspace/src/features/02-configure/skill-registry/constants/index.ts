@@ -83,6 +83,11 @@ const SKILL_DIALOG_ENTITIES = {
 const TABLE_TAB_QUERY_PARAM = "tab";
 
 /**
+ * Select value for the optional "No folder" choice in the create-skill folder picker.
+ */
+const NO_SKILL_FOLDER_VALUE = "none";
+
+/**
  * Tabs to be used in tables tab.
  */
 const TABLE_VIEW_TABS = [
@@ -116,6 +121,7 @@ export {
   DATA_QUERY_KEY,
   DETAIL_DATA_QUERY_KEY,
   getDialogHeadingDescription,
+  NO_SKILL_FOLDER_VALUE,
   PLATFORM_TABLE_HEADING,
   SCOPE_HEADINGS,
   SKILL_DIALOG_ENTITIES,

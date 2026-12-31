@@ -262,6 +262,7 @@ public class WorkspaceUserService : IWorkspaceUserService
             }
 
             await HandOverCodeAuditSettingsAsync(id);
+            await HandOverSkillFoldersAsync(id, workspaceUser.TenantId);
 
             // TODO: Check relationship with other entities
 
@@ -319,5 +320,51 @@ public class WorkspaceUserService : IWorkspaceUserService
         }
 
         _unitOfWork.CodeAuditSettingsRepo.Update(codeAuditSettings);
+    }
+
+    private async Task HandOverSkillFoldersAsync(Guid departingUserId, Guid departingTenantId)
+    {
+        var folders = await _unitOfWork.SkillFolderRepo
+            .GetByConditionAsync(f =>
+                (f.IsGlobal || f.TenantId == departingTenantId) &&
+                (f.CreatedByUserId == departingUserId || f.LastModifiedByUserId == departingUserId))
+            .IgnoreQueryFilters()
+            .ToListAsync();
+        if (folders.Count == 0)
+            return;
+
+        var successorId = _userId != departingUserId
+            ? _userId
+            : await _unitOfWork.WorkspaceUserRepo
+                .GetByConditionAsync(w => w.TenantId == departingTenantId && w.Id != departingUserId)
+                .OrderBy(w => w.Id)
+                .Select(w => (Guid?)w.Id)
+                .FirstOrDefaultAsync();
+
+        if (!successorId.HasValue)
+        {
+            successorId = await _unitOfWork.WorkspaceUserRepo
+                .GetByConditionAsync(w => w.Id != departingUserId)
+                .OrderBy(w => w.Id)
+                .Select(w => (Guid?)w.Id)
+                .FirstOrDefaultAsync();
+        }
+
+        if (!successorId.HasValue)
+        {
+            _unitOfWork.SkillFolderRepo.Delete(folders);
+            return;
+        }
+
+        var successor = successorId.Value;
+        foreach (var folder in folders)
+        {
+            if (folder.CreatedByUserId == departingUserId)
+                folder.CreatedByUserId = successor;
+            if (folder.LastModifiedByUserId == departingUserId)
+                folder.LastModifiedByUserId = successor;
+        }
+
+        _unitOfWork.SkillFolderRepo.Update(folders);
     }
 }

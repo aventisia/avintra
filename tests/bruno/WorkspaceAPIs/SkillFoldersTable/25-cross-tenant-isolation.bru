@@ -1,0 +1,159 @@
+meta {
+  name: Another tenant cannot see or use a tenant folder
+  type: http
+  seq: 25
+}
+
+get {
+  url: {{WORKSPACE_API_BASE_URL}}/skill-folder/list
+  body: none
+  auth: bearer
+}
+
+auth:bearer {
+  token: {{SKILL_FOLDER_CROSS_TENANT_TOKEN}}
+}
+
+script:pre-request {
+  const baseUrl = bru.getEnvVar("WORKSPACE_API_BASE_URL");
+  const accountsUrl = bru.getEnvVar("ACCOUNTS_API_BASE_URL");
+  const saLogin = await bru.sendRequest({
+    url: `${accountsUrl}/auth/login`,
+    method: "POST",
+    data: { email: bru.getEnvVar("SA_EMAIL"), pwd: bru.getEnvVar("SA_PWD") },
+  });
+  const saToken = saLogin?.data?.data?.accessToken;
+  if (!saToken) {
+    throw new Error("SA login failed; set SA_EMAIL and SA_PWD");
+  }
+  const saHeaders = { Authorization: `Bearer ${saToken}`, "Content-Type": "application/json" };
+
+  const tenant = await bru.sendRequest({
+    url: `${accountsUrl}/tenant`,
+    method: "POST",
+    headers: saHeaders,
+    data: {
+      name: `WT6 Folder Isolation ${Date.now()}`,
+      type: "Organization",
+      currency: "USD",
+      domain: "wt6-folder-isolation.example.com",
+    },
+  });
+  const tenantId = tenant?.data?.data?.id;
+  if (!tenantId) {
+    throw new Error("Could not create the second tenant: " + JSON.stringify(tenant?.data));
+  }
+
+  const tenantHeaders = {
+    Authorization: `Bearer ${bru.getGlobalEnvVar("ACCESS_TOKEN")}`,
+    "Content-Type": "application/json",
+  };
+  const foreignFolder = await bru.sendRequest({
+    url: `${baseUrl}/skill-folder`,
+    method: "POST",
+    headers: tenantHeaders,
+    data: { name: `Foreign Tenant Folder ${Date.now()}`, color: "emerald" },
+  });
+  const foreignFolderId = foreignFolder?.data?.data?.id;
+  if (!foreignFolderId) {
+    throw new Error("Could not create the tenant folder: " + JSON.stringify(foreignFolder?.data));
+  }
+
+  const crossTenantLogin = await bru.sendRequest({
+    url: `${accountsUrl}/sa/tenants/auth/tokens`,
+    method: "POST",
+    headers: { ...saHeaders, "X-TENANT-ID": tenantId },
+  });
+  const crossTenantToken = crossTenantLogin?.data?.data?.accessToken;
+  if (!crossTenantToken) {
+    throw new Error("Could not create the cross-tenant token: " + JSON.stringify(crossTenantLogin?.data));
+  }
+
+  bru.setVar("SKILL_FOLDER_CROSS_TENANT_ID", tenantId);
+  bru.setVar("SKILL_FOLDER_CROSS_TENANT_TOKEN", crossTenantToken);
+  bru.setVar("SKILL_FOLDER_CROSS_TENANT_SA_TOKEN", saToken);
+  bru.setVar("SKILL_FOLDER_CROSS_TENANT_FOREIGN_FOLDER_ID", foreignFolderId);
+}
+
+script:post-response {
+  const axios = require("axios");
+  const baseUrl = bru.getEnvVar("WORKSPACE_API_BASE_URL");
+  const accountsUrl = bru.getEnvVar("ACCOUNTS_API_BASE_URL");
+  const tenantId = bru.getVar("SKILL_FOLDER_CROSS_TENANT_ID");
+  const crossTenantToken = bru.getVar("SKILL_FOLDER_CROSS_TENANT_TOKEN");
+  const saToken = bru.getVar("SKILL_FOLDER_CROSS_TENANT_SA_TOKEN");
+  const foreignFolderId = bru.getVar("SKILL_FOLDER_CROSS_TENANT_FOREIGN_FOLDER_ID");
+  const crossTenantHeaders = {
+    Authorization: `Bearer ${crossTenantToken}`,
+    "Content-Type": "application/json",
+  };
+  const tenantHeaders = {
+    Authorization: `Bearer ${bru.getGlobalEnvVar("ACCESS_TOKEN")}`,
+    "Content-Type": "application/json",
+  };
+
+  const listStatus = res.getStatus();
+  const listedFolderIds = (res.getBody()?.data ?? []).map((folder) => folder.id);
+
+  const skill = await bru.sendRequest({
+    url: `${baseUrl}/skill-registry`,
+    method: "POST",
+    headers: crossTenantHeaders,
+    data: {
+      name: `cross-tenant-skill-${Date.now()}`,
+      description: "Skill in the second tenant",
+      isGlobal: false,
+      isTenantWideAccess: false,
+      isActive: true,
+      isDisabled: false,
+    },
+  });
+  const skillId = skill?.data?.data?.id;
+  if (!skillId) {
+    throw new Error("Could not create the second-tenant skill: " + JSON.stringify(skill?.data));
+  }
+
+  let moveResult = null;
+  try {
+    await axios.put(
+      `${baseUrl}/skill-registry/folder`,
+      { skillId, folderId: foreignFolderId },
+      { headers: crossTenantHeaders },
+    );
+  } catch (error) {
+    if (error.response) {
+      moveResult = { status: error.response.status, data: error.response.data };
+    } else {
+      throw error;
+    }
+  }
+
+  await bru.sendRequest({
+    url: `${baseUrl}/skill-registry/${skillId}`,
+    method: "DELETE",
+    headers: crossTenantHeaders,
+  });
+  if (foreignFolderId) {
+    await bru.sendRequest({
+      url: `${baseUrl}/skill-folder/${foreignFolderId}`,
+      method: "DELETE",
+      headers: tenantHeaders,
+    });
+  }
+  if (tenantId && saToken) {
+    await bru.sendRequest({
+      url: `${accountsUrl}/sa/tenant`,
+      method: "DELETE",
+      headers: { Authorization: `Bearer ${saToken}`, "X-TENANT-ID": tenantId },
+    });
+  }
+
+  test("another tenant's folder list does not include the first tenant's folder", function() {
+    expect(listStatus).to.equal(200);
+    expect(listedFolderIds).to.not.include(foreignFolderId);
+  });
+  test("moving a skill into another tenant's folder is rejected", function() {
+    expect(moveResult.status).to.equal(404);
+    expect(String(moveResult?.data)).to.contain("Folder not found");
+  });
+}

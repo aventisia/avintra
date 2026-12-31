@@ -48,6 +48,7 @@ public interface IUnitOfWork
     IResourceUserAccessRepo ResourceUserAccessRepo { get; }
     IResourceFlowAccessRepo ResourceFlowAccessRepo { get; }
     ISkillRepo SkillRepo { get; }
+    ISkillFolderRepo SkillFolderRepo { get; }
     ISkillFileRepo SkillFileRepo { get; }
     ISkillVersionRepo SkillVersionRepo { get; }
     ITenantSkillRepo TenantSkillRepo { get; }

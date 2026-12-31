@@ -1,0 +1,124 @@
+meta {
+  name: Tenant folder rejects a platform folder name in another case
+  type: http
+  seq: 24
+}
+
+post {
+  url: {{WORKSPACE_API_BASE_URL}}/skill-folder
+  body: json
+  auth: bearer
+}
+
+auth:bearer {
+  token: {{ACCESS_TOKEN}}
+}
+
+body:json {
+  {
+    "name": "placeholder",
+    "color": "sky"
+  }
+}
+
+script:pre-request {
+  const baseUrl = bru.getEnvVar("WORKSPACE_API_BASE_URL");
+  const accountsUrl = bru.getEnvVar("ACCOUNTS_API_BASE_URL");
+  const saLogin = await bru.sendRequest({
+    url: `${accountsUrl}/auth/login`,
+    method: "POST",
+    data: { email: bru.getEnvVar("SA_EMAIL"), pwd: bru.getEnvVar("SA_PWD") },
+  });
+  const saToken = saLogin?.data?.data?.accessToken;
+  if (!saToken) {
+    throw new Error("SA login failed; set SA_EMAIL and SA_PWD");
+  }
+  const saHeaders = { Authorization: `Bearer ${saToken}`, "Content-Type": "application/json" };
+  const tenantHeaders = {
+    Authorization: `Bearer ${bru.getGlobalEnvVar("ACCESS_TOKEN")}`,
+    "Content-Type": "application/json",
+  };
+
+  const platformName = `Platform Name Clash ${Date.now()}`;
+  const platformFolder = await bru.sendRequest({
+    url: `${baseUrl}/skill-folder/platform`,
+    method: "POST",
+    headers: saHeaders,
+    data: { name: platformName, color: "violet" },
+  });
+  const platformFolderId = platformFolder?.data?.data?.id;
+  if (!platformFolderId) {
+    throw new Error("Could not create the platform folder: " + JSON.stringify(platformFolder?.data));
+  }
+
+  const tenantFolder = await bru.sendRequest({
+    url: `${baseUrl}/skill-folder`,
+    method: "POST",
+    headers: tenantHeaders,
+    data: { name: `Tenant Rename Clash ${Date.now()}`, color: "sky" },
+  });
+  const tenantFolderId = tenantFolder?.data?.data?.id;
+  if (!tenantFolderId) {
+    throw new Error("Could not create the tenant folder: " + JSON.stringify(tenantFolder?.data));
+  }
+
+  bru.setVar("SKILL_FOLDER_NAME_CLASH_PLATFORM_ID", platformFolderId);
+  bru.setVar("SKILL_FOLDER_NAME_CLASH_PLATFORM_NAME", platformName);
+  bru.setVar("SKILL_FOLDER_NAME_CLASH_TENANT_ID", tenantFolderId);
+  bru.setVar("SKILL_FOLDER_NAME_CLASH_SA_TOKEN", saToken);
+  req.setBody({ name: platformName.toUpperCase(), color: "sky" });
+}
+
+script:post-response {
+  const axios = require("axios");
+  const createResult = { status: res.getStatus(), body: String(res.getBody()) };
+
+  const baseUrl = bru.getEnvVar("WORKSPACE_API_BASE_URL");
+  const saToken = bru.getVar("SKILL_FOLDER_NAME_CLASH_SA_TOKEN");
+  const platformFolderId = bru.getVar("SKILL_FOLDER_NAME_CLASH_PLATFORM_ID");
+  const platformName = bru.getVar("SKILL_FOLDER_NAME_CLASH_PLATFORM_NAME");
+  const tenantFolderId = bru.getVar("SKILL_FOLDER_NAME_CLASH_TENANT_ID");
+  const tenantHeaders = {
+    Authorization: `Bearer ${bru.getGlobalEnvVar("ACCESS_TOKEN")}`,
+    "Content-Type": "application/json",
+  };
+
+  let renameResult = null;
+  try {
+    await axios.put(
+      `${baseUrl}/skill-folder`,
+      { id: tenantFolderId, name: platformName.toUpperCase(), color: "sky" },
+      { headers: tenantHeaders },
+    );
+  } catch (error) {
+    if (error.response) {
+      renameResult = { status: error.response.status, data: error.response.data };
+    } else {
+      throw error;
+    }
+  }
+
+  if (tenantFolderId) {
+    await bru.sendRequest({
+      url: `${baseUrl}/skill-folder/${tenantFolderId}`,
+      method: "DELETE",
+      headers: tenantHeaders,
+    });
+  }
+  if (platformFolderId && saToken) {
+    await bru.sendRequest({
+      url: `${baseUrl}/skill-folder/platform/${platformFolderId}`,
+      method: "DELETE",
+      headers: { Authorization: `Bearer ${saToken}`, "Content-Type": "application/json" },
+    });
+  }
+
+  test("creating a tenant folder with a platform folder name in another case is rejected", function() {
+    expect(createResult.status).to.equal(409);
+    expect(createResult.body).to.contain("already exists");
+  });
+  test("renaming a tenant folder to a platform folder name in another case is rejected", function() {
+    expect(renameResult?.status).to.equal(409);
+    expect(String(renameResult?.data)).to.contain("already exists");
+  });
+}

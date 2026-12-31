@@ -1,0 +1,41 @@
+meta {
+  name: Insert tenant folder forbidden for tenant developer
+  type: http
+  seq: 12
+}
+
+post {
+  url: {{WORKSPACE_API_BASE_URL}}/skill-folder
+  body: json
+  auth: bearer
+}
+
+auth:bearer {
+  token: {{SKILL_FOLDER_TD_TOKEN}}
+}
+
+body:json {
+  {
+    "name": "TD Folder {{$randomInt}}",
+    "color": "rose"
+  }
+}
+
+script:pre-request {
+  const login = await bru.sendRequest({
+    url: `${bru.getEnvVar("ACCOUNTS_API_BASE_URL")}/auth/login`,
+    method: "POST",
+    data: { email: bru.getEnvVar("TD_EMAIL"), pwd: bru.getEnvVar("TD_PWD") },
+  });
+  const token = login?.data?.data?.accessToken;
+  if (!token) {
+    throw new Error("TD login failed; set TD_EMAIL and TD_PWD");
+  }
+  bru.setVar("SKILL_FOLDER_TD_TOKEN", token);
+}
+
+script:post-response {
+  test("a tenant developer cannot create a tenant folder", function() {
+    expect(res.getStatus()).to.equal(403);
+  });
+}

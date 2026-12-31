@@ -11,13 +11,15 @@ import { useCreateEntityAction } from "./useCreateEntityAction.hook";
 interface CrudCreateButtonProps {
   buttonText?: string;
   entity: CrudEntityKey;
+  beforeOpen?: () => void;
 }
 
 export const CrudCreateButton: React.FC<CrudCreateButtonProps> = ({
   buttonText = "Create",
   entity,
+  beforeOpen,
 }) => {
-  const { locked, openCreateDialog } = useCreateEntityAction(entity);
+  const { locked, openCreateDialog } = useCreateEntityAction(entity, beforeOpen);
 
   const button = (
     <Button
