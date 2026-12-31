@@ -1,0 +1,32 @@
+meta {
+  name: Owner cannot assign themselves to the Agent queue
+  type: http
+  seq: 77
+}
+
+post {
+  url: {{WORKSPACE_API_BASE_URL}}/queue/{{QA_AGENT_QUEUE_ID}}/assign-users
+  body: json
+  auth: bearer
+}
+
+auth:bearer {
+  token: {{QA_OWNER_TOKEN}}
+}
+
+body:json {
+  [
+    "{{QA_OWNER_ID}}"
+  ]
+}
+
+script:post-response {
+  const body = res.getBody();
+  test("Owner cannot assign themselves to the Agent queue returns 403", function() {
+    expect(res.getStatus()).to.equal(403);
+  });
+}
+
+docs {
+  > AC3: a user cannot add themselves to a queue through assign-users.
+}

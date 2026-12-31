@@ -1,0 +1,33 @@
+meta {
+  name: Unshared recipient cannot add themselves through queue-user
+  type: http
+  seq: 35
+}
+
+post {
+  url: {{WORKSPACE_API_BASE_URL}}/queue-user
+  body: json
+  auth: bearer
+}
+
+auth:bearer {
+  token: {{QA_RECIPIENT_TOKEN}}
+}
+
+body:json {
+  {
+    "queueId": "{{QA_USER_QUEUE_ID}}",
+    "userId": "{{QA_RECIPIENT_ID}}"
+  }
+}
+
+script:post-response {
+  const body = res.getBody();
+  test("Unshared recipient cannot add themselves through queue-user returns 403", function() {
+    expect(res.getStatus()).to.equal(403);
+  });
+}
+
+docs {
+  > AC3: a signed-in user cannot add themselves to a private queue.
+}

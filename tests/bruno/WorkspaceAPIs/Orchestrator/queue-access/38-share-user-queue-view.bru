@@ -1,0 +1,39 @@
+meta {
+  name: Share the User queue with the recipient as View
+  type: http
+  seq: 38
+}
+
+post {
+  url: {{WORKSPACE_API_BASE_URL}}/resource-user-access/bulk
+  body: json
+  auth: bearer
+}
+
+auth:bearer {
+  token: {{QA_OWNER_TOKEN}}
+}
+
+body:json {
+  {
+    "resourceType": "Queue",
+    "resourceId": "{{QA_USER_QUEUE_ID}}",
+    "users": [
+      {
+        "accessLevel": "View",
+        "userId": "{{QA_RECIPIENT_ID}}"
+      }
+    ]
+  }
+}
+
+script:post-response {
+  const body = res.getBody();
+  test("Share the User queue with the recipient as View returns 200", function() {
+    expect(res.getStatus()).to.equal(200);
+  });
+}
+
+docs {
+  > AC1/AC7 setup: View share on the User FIFO queue.
+}

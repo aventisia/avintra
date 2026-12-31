@@ -1,0 +1,39 @@
+meta {
+  name: View share can claim the next User queue item
+  type: http
+  seq: 52
+}
+
+put {
+  url: {{WORKSPACE_API_BASE_URL}}/queue/workitem/next
+  body: json
+  auth: bearer
+}
+
+auth:bearer {
+  token: {{QA_RECIPIENT_TOKEN}}
+}
+
+body:json {
+  {
+    "queueId": "{{QA_USER_QUEUE_ID}}",
+    "queueName": "",
+    "status": "Pending",
+    "queuePriority": [],
+    "conditions": []
+  }
+}
+
+script:post-response {
+  const body = res.getBody();
+  test("View share can claim the next User queue item returns 200", function() {
+    expect(res.getStatus()).to.equal(200);
+  });
+  test("the pending User queue item was claimed", function() {
+    expect(body?.data?.id).to.equal(bru.getGlobalEnvVar("QA_CLAIM_ITEM_ID"));
+  });
+}
+
+docs {
+  > AC7: FIFO claim works for a User queue with View share.
+}

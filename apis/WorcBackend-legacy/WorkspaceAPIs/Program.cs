@@ -1,6 +1,7 @@
 using Serilog;
 using WorkspaceAPIs.Features.CloudConnectors.CustomTool.Helpers;
 using WorkspaceAPIs.Features.Chats.StreamingChat.Service;
+using WorkspaceAPIs.Middleware;
 
 EnvironmentConfigurationExtension.LoadDotEnvForKestrel();
 var builder = WebApplication.CreateBuilder(args);
@@ -123,6 +124,8 @@ app.UseMethodRateLimiter();
 app.UseMiddleware<SessionValidator>();
 
 app.UseMiddleware<TenantResolver>();
+
+app.UseMiddleware<SpaceAccessMiddleware>();
 
 app.MapControllers();
 

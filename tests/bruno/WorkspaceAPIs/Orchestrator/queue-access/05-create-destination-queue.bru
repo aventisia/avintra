@@ -1,0 +1,50 @@
+meta {
+  name: Create the route destination queue
+  type: http
+  seq: 5
+}
+
+post {
+  url: {{WORKSPACE_API_BASE_URL}}/queue
+  body: json
+  auth: bearer
+}
+
+auth:bearer {
+  token: {{QA_OWNER_TOKEN}}
+}
+
+body:json {
+  {
+    "name": "{{QA_RUN}}-qa-dest-queue-name",
+    "type": "User",
+    "processingMode": "Manual",
+    "description": "queue access fixture",
+    "isUniqueReferencesEnforced": false,
+    "isStoredEncrypted": false,
+    "shouldRetryFailedItems": false,
+    "shouldRetryAbandonedItems": false,
+    "maximumRetryAttempts": 5,
+    "inputSchema": [
+    {"name":"Name","description":"Name","label":"Name","type":"string","isRequired":true,"isUsedForUniqueIdentifier":false}
+  ],
+    "outputSchema": null,
+    "statuses": [],
+    "isTenantWideAccess": false,
+    "credentialName": null,
+    "isDisabled": false,
+    "routeToQueues": null
+  }
+}
+
+script:post-response {
+  const body = res.getBody();
+  test("Create the route destination queue succeeds", function() {
+    expect(res.getStatus()).to.equal(200);
+    expect(body?.data?.id).to.be.a("string");
+  });
+  if (res.getStatus() === 200 && body?.data?.id) {
+    bru.setGlobalEnvVar("QA_DEST_QUEUE_ID", body.data.id);
+    bru.setGlobalEnvVar("QA_DEST_QUEUE_NAME", body.data.name);
+  }
+}

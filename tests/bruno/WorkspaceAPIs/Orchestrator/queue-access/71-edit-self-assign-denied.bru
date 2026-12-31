@@ -1,0 +1,32 @@
+meta {
+  name: Edit share cannot assign themselves to a queue
+  type: http
+  seq: 71
+}
+
+post {
+  url: {{WORKSPACE_API_BASE_URL}}/queue/{{QA_EDIT_QUEUE_ID}}/assign-users
+  body: json
+  auth: bearer
+}
+
+auth:bearer {
+  token: {{QA_RECIPIENT_TOKEN}}
+}
+
+body:json {
+  [
+    "{{QA_RECIPIENT_ID}}"
+  ]
+}
+
+script:post-response {
+  const body = res.getBody();
+  test("Edit share cannot assign themselves to a queue returns 403", function() {
+    expect(res.getStatus()).to.equal(403);
+  });
+}
+
+docs {
+  > AC3: self-add is refused through assign-users.
+}

@@ -315,6 +315,7 @@ public class StreamingChatService : IStreamingChatService
             flowVersion.IsPublished ? ConfigureEnvironmentType.Prod : ConfigureEnvironmentType.Dev,
             flowVersion.Flow?.SpaceId,
             flowVersion.FlowId,
+            flowVersion.Id,
             flowVersion.ReactFlowObject);
 
         return resourceAccess.Data == true

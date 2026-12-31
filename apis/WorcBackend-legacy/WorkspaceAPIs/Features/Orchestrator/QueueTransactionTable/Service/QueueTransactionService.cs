@@ -8,15 +8,16 @@ public class QueueTransactionService : IQueueTransactionService
     private readonly string _username;
     private readonly string _displayName;
     private readonly IStringEncryptionService _stringEncryptionService;
-    private readonly IResourceUserAccessService _resourceUserAccessService;
     private readonly ICurrentTenantService _currentTenantService;
+    private readonly IHttpContextAccessor _httpContextAccessor;
+    private readonly EnvironmentConfig _environmentConfig;
     private static readonly SemaphoreSlim _semaphore = new SemaphoreSlim(1, 1);
 
     public QueueTransactionService(
         ILogger<QueueTransactionService> logger,
         IUnitOfWork unitOfWork,
         IHttpContextAccessor httpContextAccessor, IStringEncryptionService stringEncryptionService,
-        IResourceUserAccessService resourceUserAccessService, ICurrentTenantService currentTenantService)
+        ICurrentTenantService currentTenantService, EnvironmentConfig environmentConfig)
     {
         // Extract the user ID from the HTTP context (user's UID)
         _userId = Guid.Parse(httpContextAccessor.HttpContext?.User?.FindFirstValue("uid") ?? Guid.Empty.ToString());
@@ -25,9 +26,34 @@ public class QueueTransactionService : IQueueTransactionService
 
         _logger = logger;
         _unitOfWork = unitOfWork;
+        _httpContextAccessor = httpContextAccessor;
         _stringEncryptionService = stringEncryptionService;
-        _resourceUserAccessService = resourceUserAccessService;
         _currentTenantService = currentTenantService;
+        _environmentConfig = environmentConfig;
+    }
+
+    private Task<QueueAccessInfo> GetAccessAsync(Queue queue)
+        => QueueAccessHelpers.GetAccessAsync(
+            queue,
+            _userId,
+            _unitOfWork,
+            _currentTenantService.CurrentTenantId,
+            _currentTenantService.CurrentSpaceId,
+            _httpContextAccessor.HttpContext,
+            _environmentConfig);
+
+    private Task<Queue?> ResolveQueueForWriteAsync(Guid? queueId, string? queueName)
+    {
+        var tenantId = _currentTenantService.CurrentTenantId;
+        var envType = _currentTenantService.CurrentEnvType;
+        var spaceId = _currentTenantService.CurrentSpaceId;
+
+        if (string.IsNullOrEmpty(queueName))
+        {
+            return QueueAccessHelpers.ResolveQueueByIdAsync(_unitOfWork, queueId ?? Guid.Empty, tenantId, envType);
+        }
+
+        return QueueAccessHelpers.ResolveQueueByNameAsync(_unitOfWork, queueName, tenantId, envType, spaceId);
     }
 
     // Returns the user's display name (First Name + Last Name) from the "name" claim,
@@ -75,27 +101,8 @@ public class QueueTransactionService : IQueueTransactionService
                 return serviceResponse;
             }
 
-            var (hasAccess, _) = await _resourceUserAccessService.GetResourceAccessAsync(
-                _userId,
-                queue.Id,
-                ResourceTypeEnum.Queue,
-                queue.CreatedByUserId,
-                queue.IsTenantWideAccess,
-                ResourceAccessTypeEnum.Owner,
-                ResourceAccessTypeEnum.View,
-                ResourceAccessTypeEnum.Edit,
-                ResourceAccessTypeEnum.Create);
-
-            // Legacy QueueUser assignments (Assist "my queues") also grant visibility
-            // even when no ResourceUserAccess record exists.
-            if (!hasAccess)
-            {
-                hasAccess = await _unitOfWork.QueueUserRepo
-                    .GetByConditionAsync(w => w.QueueId == queue.Id && w.UserId == _userId)
-                    .AnyAsync();
-            }
-
-            if (!hasAccess)
+            var access = await GetAccessAsync(queue);
+            if (!access.CanRead)
             {
                 _logger.LogWarning(
                     "Unauthorized queue work item list access. User {UserId}, Queue {QueueId}",
@@ -109,7 +116,8 @@ public class QueueTransactionService : IQueueTransactionService
             // to a future time are not eligible for processing yet and are excluded.
             var queueTransactions = await _unitOfWork.QueueTransactionRepo
                 .GetByConditionAsync(w =>
-                    w.QueueId == queueId &&
+                    w.TenantId == _currentTenantService.CurrentTenantId &&
+                    w.QueueId == queue.Id &&
                     (w.RetryTime == null || w.RetryTime <= DateTimeOffset.UtcNow)
                 )
                 .Include(i => i.Queue)
@@ -149,24 +157,34 @@ public class QueueTransactionService : IQueueTransactionService
             Message = "Failed to retrieve queue transactions. Please try again later."
         };
 
+        var semaphoreHeld = false;
         try
         {
-            var queue = await _unitOfWork.QueueRepo
-                .GetByConditionAsync(w => w.Id == queueFilterRequestDto.QueueId)
-                .FirstOrDefaultAsync();
+            var queue = await ResolveQueueForWriteAsync(queueFilterRequestDto.QueueId, queueFilterRequestDto.QueueName);
 
             if (queue == null)
             {
                 _logger.LogWarning("Queue not found for Queue ID: {QueueId}", queueFilterRequestDto.QueueId);
+                serviceResponse.StatusCode = 404;
                 serviceResponse.Message = "Queue not found.";
+                return serviceResponse;
+            }
+
+            var access = await GetAccessAsync(queue);
+            if (!access.CanRead)
+            {
+                serviceResponse.StatusCode = 403;
+                serviceResponse.Message = "You do not have access to this queue.";
                 return serviceResponse;
             }
 
             // Ensure thread safety while processing
             await _semaphore.WaitAsync();
+            semaphoreHeld = true;
 
             var transactions = await _unitOfWork.QueueTransactionRepo
                 .GetByConditionAsync(w =>
+                    w.TenantId == _currentTenantService.CurrentTenantId &&
                     w.QueueId == queue.Id &&
                     (w.RetryTime == null || w.RetryTime <= DateTimeOffset.UtcNow)
                 )
@@ -276,7 +294,10 @@ public class QueueTransactionService : IQueueTransactionService
         }
         finally
         {
-            _semaphore.Release();
+            if (semaphoreHeld)
+            {
+                _semaphore.Release();
+            }
         }
 
         return serviceResponse;
@@ -295,15 +316,29 @@ public class QueueTransactionService : IQueueTransactionService
         {
             // Retrieve the specific queue transaction including related data
             var queueTransaction = await _unitOfWork.QueueTransactionRepo
-                .GetByConditionAsync(w => w.Id == queueTransactionId)
+                .GetByConditionAsync(w =>
+                    w.TenantId == _currentTenantService.CurrentTenantId &&
+                    w.Id == queueTransactionId)
+                .IgnoreQueryFilters()
                 .Include(i => i.Queue)
                 .AsNoTracking()
                 .FirstOrDefaultAsync();
 
             // Check if the transaction was found
-            if (queueTransaction == null)
+            if (queueTransaction?.Queue == null ||
+                queueTransaction.Queue.TenantId != _currentTenantService.CurrentTenantId ||
+                queueTransaction.Queue.EnvType != _currentTenantService.CurrentEnvType)
             {
+                serviceResponse.StatusCode = 404;
                 serviceResponse.Message = "Queue transaction not found.";
+                return serviceResponse;
+            }
+
+            var access = await GetAccessAsync(queueTransaction.Queue);
+            if (!access.CanRead)
+            {
+                serviceResponse.StatusCode = 403;
+                serviceResponse.Message = "You do not have access to this queue.";
                 return serviceResponse;
             }
 
@@ -321,7 +356,7 @@ public class QueueTransactionService : IQueueTransactionService
     }
 
     // Inserts a multiple new transaction into a specified queue, validating against the schema, enforcing uniqueness, and handling encryption if necessary.
-    public async Task<ServiceResponse<QueueTransactionDto>> InsertMultipleTransactionsAsync(QueueTransactionDto queueTransactionDto)
+    public async Task<ServiceResponse<QueueTransactionDto>> InsertMultipleTransactionsAsync(QueueTransactionDto queueTransactionDto, bool allowApiKey = false)
     {
         var serviceResponse = new ServiceResponse<QueueTransactionDto>
         {
@@ -331,22 +366,30 @@ public class QueueTransactionService : IQueueTransactionService
 
         try
         {
-            // Retrieve the target queue (by ID or name)
-            var queue = await _unitOfWork.QueueRepo
-                .GetByConditionAsync(w =>
-                    string.IsNullOrEmpty(queueTransactionDto.QueueName)
-                        ? w.Id == queueTransactionDto.QueueId
-                        : w.Name.ToLower() == queueTransactionDto.QueueName.ToLower()
-                )
-                .Include(i => i.QueueTransactions)
-                .SingleOrDefaultAsync();
-
-            if (queue == null)
+            var resolvedQueue = await ResolveQueueForWriteAsync(queueTransactionDto.QueueId, queueTransactionDto.QueueName);
+            if (resolvedQueue == null)
             {
                 _logger.LogWarning("Queue not found. QueueId: {QueueId}, QueueName: {QueueName}", queueTransactionDto.QueueId, queueTransactionDto.QueueName);
+                serviceResponse.StatusCode = 404;
                 serviceResponse.Message = "Specified queue does not exist.";
                 return serviceResponse;
             }
+
+            var access = await GetAccessAsync(resolvedQueue);
+            var isApiKeyRequest = allowApiKey && QueueAccessHelpers.IsApiKeyRequest(_httpContextAccessor.HttpContext);
+            var isAllowed = isApiKeyRequest || (allowApiKey ? access.CanAdd : access.CanEdit);
+            if (!isAllowed)
+            {
+                serviceResponse.StatusCode = 403;
+                serviceResponse.Message = "You do not have access to add items to this queue.";
+                return serviceResponse;
+            }
+
+            var queue = await _unitOfWork.QueueRepo
+                .GetByConditionAsync(w => w.Id == resolvedQueue.Id)
+                .IgnoreQueryFilters()
+                .Include(i => i.QueueTransactions)
+                .SingleAsync();
 
             // Deserialize input schema from the queue definition
             var inputSchema = System.Text.Json.JsonSerializer.Deserialize<List<QueueSchemaDefinitionDto>>(
@@ -475,6 +518,7 @@ public class QueueTransactionService : IQueueTransactionService
                     var newTransaction = queueTransactionDto.Adapt<QueueTransaction>();
                     newTransaction.Id = Guid.NewGuid();
                     newTransaction.SourceWorkItemId = newTransaction.Id;
+                    newTransaction.QueueId = queue.Id;
                     newTransaction.PayloadData = serializedPayload;
                     newTransaction.Status = QueueTransactionStatusTypesEnum.Pending.ToString();
 
@@ -542,14 +586,28 @@ public class QueueTransactionService : IQueueTransactionService
         {
             // Retrieve the transaction with its associated queue
             var queueTransaction = await _unitOfWork.QueueTransactionRepo
-                .GetByConditionAsync(w => w.Id == queueTransactionDto.Id)
+                .GetByConditionAsync(w =>
+                    w.TenantId == _currentTenantService.CurrentTenantId &&
+                    w.Id == queueTransactionDto.Id)
+                .IgnoreQueryFilters()
                 .Include(i => i.Queue)
                 .SingleOrDefaultAsync();
 
-            if (queueTransaction == null)
+            if (queueTransaction?.Queue == null ||
+                queueTransaction.Queue.TenantId != _currentTenantService.CurrentTenantId ||
+                queueTransaction.Queue.EnvType != _currentTenantService.CurrentEnvType)
             {
                 _logger.LogWarning("Transaction ID {TransactionId} not found. Update aborted.", queueTransactionDto.Id);
+                serviceResponse.StatusCode = 404;
                 serviceResponse.Message = "Transaction not found.";
+                return serviceResponse;
+            }
+
+            var access = await GetAccessAsync(queueTransaction.Queue);
+            if (!access.CanEdit)
+            {
+                serviceResponse.StatusCode = 403;
+                serviceResponse.Message = "You do not have access to update this queue.";
                 return serviceResponse;
             }
 
@@ -599,14 +657,28 @@ public class QueueTransactionService : IQueueTransactionService
         {
             // Retrieve the transaction with its associated queue
             var queueTransaction = await _unitOfWork.QueueTransactionRepo
-                .GetByConditionAsync(w => w.Id == queueTransactionDto.Id)
+                .GetByConditionAsync(w =>
+                    w.TenantId == _currentTenantService.CurrentTenantId &&
+                    w.Id == queueTransactionDto.Id)
+                .IgnoreQueryFilters()
                 .Include(i => i.Queue)
                 .SingleOrDefaultAsync();
 
-            if (queueTransaction == null)
+            if (queueTransaction?.Queue == null ||
+                queueTransaction.Queue.TenantId != _currentTenantService.CurrentTenantId ||
+                queueTransaction.Queue.EnvType != _currentTenantService.CurrentEnvType)
             {
                 _logger.LogWarning("Transaction ID {TransactionId} not found. Update aborted.", queueTransactionDto.Id);
+                serviceResponse.StatusCode = 404;
                 serviceResponse.Message = "Transaction not found.";
+                return serviceResponse;
+            }
+
+            var access = await GetAccessAsync(queueTransaction.Queue);
+            if (!access.CanEdit)
+            {
+                serviceResponse.StatusCode = 403;
+                serviceResponse.Message = "You do not have access to update this queue.";
                 return serviceResponse;
             }
 
@@ -764,13 +836,28 @@ public class QueueTransactionService : IQueueTransactionService
         {
             // Retrieve the transaction to be deleted
             var queueTransaction = await _unitOfWork.QueueTransactionRepo
-                .GetByConditionAsync(w => w.Id == transactionId)
+                .GetByConditionAsync(w =>
+                    w.TenantId == _currentTenantService.CurrentTenantId &&
+                    w.Id == transactionId)
+                .IgnoreQueryFilters()
+                .Include(i => i.Queue)
                 .SingleOrDefaultAsync();
 
-            if (queueTransaction == null)
+            if (queueTransaction?.Queue == null ||
+                queueTransaction.Queue.TenantId != _currentTenantService.CurrentTenantId ||
+                queueTransaction.Queue.EnvType != _currentTenantService.CurrentEnvType)
             {
                 _logger.LogWarning("Transaction {TransactionId} not found for deletion.", transactionId);
+                serviceResponse.StatusCode = 404;
                 serviceResponse.Message = "Queue transaction not found.";
+                return serviceResponse;
+            }
+
+            var access = await GetAccessAsync(queueTransaction.Queue);
+            if (!access.CanDeleteItem)
+            {
+                serviceResponse.StatusCode = 403;
+                serviceResponse.Message = "You do not have access to delete items from this queue.";
                 return serviceResponse;
             }
 
@@ -811,14 +898,39 @@ public class QueueTransactionService : IQueueTransactionService
         {
             // Fetch queue transactions that match the provided IDs
             var queueTransactions = await _unitOfWork.QueueTransactionRepo
-                                                     .GetByConditionAsync(w => queueTransactionIds.Contains(w.Id))
+                                                     .GetByConditionAsync(w =>
+                                                         w.TenantId == _currentTenantService.CurrentTenantId &&
+                                                         queueTransactionIds.Contains(w.Id))
+                                                     .IgnoreQueryFilters()
+                                                     .Include(w => w.Queue)
                                                      .ToListAsync();
 
             // If no matching transactions are found, return early
             if (queueTransactions.Count == 0)
             {
+                serviceResponse.StatusCode = 404;
                 serviceResponse.Message = "No queue transactions found for the given IDs.";
                 return serviceResponse;
+            }
+
+            foreach (var queueTransaction in queueTransactions)
+            {
+                if (queueTransaction.Queue == null ||
+                    queueTransaction.Queue.TenantId != _currentTenantService.CurrentTenantId ||
+                    queueTransaction.Queue.EnvType != _currentTenantService.CurrentEnvType)
+                {
+                    serviceResponse.StatusCode = 404;
+                    serviceResponse.Message = "Queue transaction not found.";
+                    return serviceResponse;
+                }
+
+                var access = await GetAccessAsync(queueTransaction.Queue);
+                if (!access.CanDeleteItem)
+                {
+                    serviceResponse.StatusCode = 403;
+                    serviceResponse.Message = "You do not have access to delete items from this queue.";
+                    return serviceResponse;
+                }
             }
 
             // Perform deletion

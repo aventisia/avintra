@@ -160,6 +160,15 @@ public class ExecuteFlowStep2Service : IExecuteFlowStep2Service
             }
 
             // Initialize the FlowProcessor with NodeProcessor and execute the flow
+            var runClaim = job.FlowVersion is null
+                ? string.Empty
+                : QueueRunClaimHelper.CreateClaim(
+                    _environmentConfig,
+                    job.TenantId,
+                    job.Id,
+                    job.FlowVersion.FlowId,
+                    job.FlowVersion.Id,
+                    job.FlowVersion.Settings);
             var initialVariables = new Dictionary<string, object?>
             {
                 ["_agent"] = new FlowMetadata
@@ -174,7 +183,8 @@ public class ExecuteFlowStep2Service : IExecuteFlowStep2Service
                     SpaceId = job.FlowVersion?.Flow?.SpaceId,
                     AccessToken = flowExecutionArgs.AccessToken ?? string.Empty,
                     AppBaseUrl = _environmentConfig.AppBaseUrl,
-                    EnvType = flowExecutionArgs.EnvType
+                    EnvType = flowExecutionArgs.EnvType,
+                    RunClaim = runClaim
                 },
                 ["_job"] = new JobContext
                 {
@@ -279,6 +289,15 @@ public class ExecuteFlowStep2Service : IExecuteFlowStep2Service
             }
 
             // Initialize the FlowProcessor with NodeProcessor and execute the flow
+            var runClaim = job.FlowVersion is null
+                ? string.Empty
+                : QueueRunClaimHelper.CreateClaim(
+                    _environmentConfig,
+                    job.TenantId,
+                    job.Id,
+                    job.FlowVersion.FlowId,
+                    job.FlowVersion.Id,
+                    job.FlowVersion.Settings);
             var initialVariables = new Dictionary<string, object?>
             {
                 ["_agent"] = new FlowMetadata
@@ -293,7 +312,8 @@ public class ExecuteFlowStep2Service : IExecuteFlowStep2Service
                     SpaceId = job.FlowVersion?.Flow?.SpaceId,
                     AccessToken = flowExecutionArgs.AccessToken ?? string.Empty,
                     AppBaseUrl = _environmentConfig.AppBaseUrl,
-                    EnvType = flowExecutionArgs.EnvType
+                    EnvType = flowExecutionArgs.EnvType,
+                    RunClaim = runClaim
                 },
                 ["_job"] = new JobContext
                 {

@@ -1,0 +1,30 @@
+meta {
+  name: A user JWT in the run-claim header does not grant access
+  type: http
+  seq: 32
+}
+
+get {
+  url: {{WORKSPACE_API_BASE_URL}}/queue/workitem/{{QA_USER_ITEM_ID}}
+  body: none
+  auth: bearer
+}
+
+auth:bearer {
+  token: {{QA_RECIPIENT_TOKEN}}
+}
+
+headers {
+  X-Queue-Run-Claim: {{QA_RECIPIENT_TOKEN}}
+}
+
+script:post-response {
+  const body = res.getBody();
+  test("A user JWT in the run-claim header does not grant access returns 403", function() {
+    expect(res.getStatus()).to.equal(403);
+  });
+}
+
+docs {
+  > AC6: the claim type must be the signed queue-run claim, so a regular bearer token is rejected.
+}

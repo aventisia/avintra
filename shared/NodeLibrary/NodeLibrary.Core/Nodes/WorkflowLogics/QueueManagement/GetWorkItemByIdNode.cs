@@ -33,7 +33,7 @@ public class GetWorkItemByIdNode : BaseNode
                 $"workspace/api/queue/workitem/{workItemId}",
                 HttpMethod.Get,
                 accessToken,
-                envType: callerContext.EnvType);
+                envType: callerContext.EnvType, spaceId: callerContext.SpaceId, runClaim: callerContext.RunClaim);
 
             Result.Set(context, retrievedWorkItem);
             IsSuccess.Set(context, true);

@@ -65,4 +65,20 @@ public static class NodeHttpHeaders
         if (spaceId.HasValue && spaceId.Value != Guid.Empty)
             request.Headers.Add(SpaceHeaderName, spaceId.Value.ToString());
     }
+
+    /// <summary>
+    /// The header name used to convey the server-issued queue run claim to backend services.
+    /// </summary>
+    public const string RunClaimHeaderName = "X-Queue-Run-Claim";
+
+    /// <summary>
+    /// Adds the <c>X-Queue-Run-Claim</c> header when the caller context carries a run claim.
+    /// </summary>
+    public static void ApplyRunClaimHeader(HttpRequestMessage request, string? runClaim)
+    {
+        request.Headers.Remove(RunClaimHeaderName);
+
+        if (!string.IsNullOrWhiteSpace(runClaim))
+            request.Headers.Add(RunClaimHeaderName, runClaim.Trim());
+    }
 }

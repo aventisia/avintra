@@ -241,7 +241,8 @@ public class DesktopExecutionEngine : IExecutionEngine
             SpaceId = graph.SpaceId,
             AccessToken = _accessToken,
             AppBaseUrl = _appBaseUrl,
-            EnvType = graph.EnvType
+            EnvType = graph.EnvType,
+            RunClaim = graph.RunClaim
         };
 
         if (_tokenManager is not null)

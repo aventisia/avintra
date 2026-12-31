@@ -1,0 +1,27 @@
+meta {
+  name: Tenant API key cannot read queue transactions
+  type: http
+  seq: 97
+}
+
+get {
+  url: {{WORKSPACE_API_BASE_URL}}/queue-transaction/list/{{QA_KEY_QUEUE_ID}}
+  body: none
+  auth: none
+}
+
+headers {
+  X-TENANT-ID: {{QA_OM_TENANT_ID}}
+  X-API-KEY: {{QA_API_KEY}}
+}
+
+script:post-response {
+  const body = res.getBody();
+  test("Tenant API key cannot read queue transactions returns 401", function() {
+    expect(res.getStatus()).to.equal(401);
+  });
+}
+
+docs {
+  > AC5/AC9: the key grants no read access.
+}

@@ -33,7 +33,7 @@ public class GetQueueNode : BaseNode
                 $"workspace/api/queue/by-name/{queueName}",
                 HttpMethod.Get,
                 accessToken,
-                envType: callerContext.EnvType);
+                envType: callerContext.EnvType, spaceId: callerContext.SpaceId, runClaim: callerContext.RunClaim);
 
             Result.Set(context, retrievedQueue);
             IsSuccess.Set(context, true);

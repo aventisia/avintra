@@ -1,0 +1,26 @@
+meta {
+  name: Unshared recipient cannot read an event by id
+  type: http
+  seq: 27
+}
+
+get {
+  url: {{WORKSPACE_API_BASE_URL}}/queue/transaction-events/{{QA_EVENT_ID}}
+  body: none
+  auth: bearer
+}
+
+auth:bearer {
+  token: {{QA_RECIPIENT_TOKEN}}
+}
+
+script:post-response {
+  const body = res.getBody();
+  test("Unshared recipient cannot read an event by id returns 403", function() {
+    expect(res.getStatus()).to.equal(403);
+  });
+}
+
+docs {
+  > AC4: event by id resolves its item queue and requires read access.
+}

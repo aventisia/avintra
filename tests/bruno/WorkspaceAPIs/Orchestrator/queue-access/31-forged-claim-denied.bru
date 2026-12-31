@@ -1,0 +1,30 @@
+meta {
+  name: Forged run claim does not grant queue access
+  type: http
+  seq: 31
+}
+
+get {
+  url: {{WORKSPACE_API_BASE_URL}}/queue/workitem/{{QA_USER_ITEM_ID}}
+  body: none
+  auth: bearer
+}
+
+auth:bearer {
+  token: {{QA_RECIPIENT_TOKEN}}
+}
+
+headers {
+  X-Queue-Run-Claim: forged-not-a-signed-claim
+}
+
+script:post-response {
+  const body = res.getBody();
+  test("Forged run claim does not grant queue access returns 403", function() {
+    expect(res.getStatus()).to.equal(403);
+  });
+}
+
+docs {
+  > AC6: only a server-signed claim for a running job is trusted; any caller-supplied value alone is ignored.
+}
