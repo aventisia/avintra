@@ -2,7 +2,7 @@ import { LoadingSpinner } from "@avplatform/ui";
 import { Button } from "@avplatform/ui/buttons";
 import { RecordSection } from "@avplatform/ui/record-sheet";
 import { toast } from "@avplatform/ui/sonner";
-import { CalendarCheckIcon, LockSimpleIcon } from "@phosphor-icons/react";
+import { CalendarCheckIcon, LockSimpleIcon, WarningIcon } from "@phosphor-icons/react";
 
 import { formatCurrency } from "@/features/05-tenant-admin/tenant/constants/currency-symbol-map.ee";
 import { CompanyDetailsDTO } from "@/features/05-tenant-admin/tenant/dtos/company-details-dto.ee";
@@ -14,6 +14,7 @@ import { useInsertSubscriptionMutation } from "@/features/05-tenant-admin/tenant
 import { useScheduleFrequencyChangeMutation } from "@/features/05-tenant-admin/tenant/hooks/useScheduleFrequencyChangeMutation.ee";
 import { useUpgradePlanDialogStore } from "@/features/05-tenant-admin/tenant/store/overview/upgrade-plan-dialog.store.ee";
 import { PlanFrequency } from "@/features/05-tenant-admin/tenant/types/plan-type.ee";
+import { PlanFitProblem } from "@/features/05-tenant-admin/tenant/utils/plan-fit.util.ee";
 
 const ChargeSummary = ({
   plan,
@@ -21,12 +22,18 @@ const ChargeSummary = ({
   billingData,
   isTopUp = false,
   isFrequencyChange = false,
+  fitProblems = [],
+  fitCheckUnavailable = false,
+  fitCheckPending = false,
 }: {
   plan?: SubscriptionPlanDTO | undefined;
   planFrequency?: PlanFrequency;
   billingData: CompanyDetailsDTO | undefined;
   isTopUp?: boolean;
   isFrequencyChange?: boolean;
+  fitProblems?: PlanFitProblem[];
+  fitCheckUnavailable?: boolean;
+  fitCheckPending?: boolean;
 }) => {
   const { basePrice, tax, total, isTaxApplicable, topUpBreakdown, GST } = useChargeSummary(
     plan,
@@ -133,11 +140,52 @@ const ChargeSummary = ({
   const isBusy = isTopUpPending || isUpgradePending;
   const payAction = isTopUp
     ? { onClick: handleCreditTopUp, disabled: isTopUpPending || total == 0 }
-    : { onClick: handleSubscription, disabled: isUpgradePending || total == 0 };
+    : {
+        onClick: handleSubscription,
+        disabled:
+          isUpgradePending ||
+          total == 0 ||
+          fitProblems.length > 0 ||
+          fitCheckUnavailable ||
+          fitCheckPending,
+      };
   const payLabel = "Make payment";
 
   return (
     <RecordSection title="Charge summary">
+      {fitCheckPending && !fitCheckUnavailable && (
+        <div
+          role="status"
+          className="rounded-lg bg-surface p-4 text-[12.5px] leading-5 text-ink-2 ring-1 ring-line"
+        >
+          Checking current usage...
+        </div>
+      )}
+      {(fitProblems.length > 0 || fitCheckUnavailable) && (
+        <div
+          role="alert"
+          className="rounded-lg bg-warn/10 p-4 text-[12.5px] leading-5 ring-1 ring-warn/25"
+        >
+          <p className="flex items-center gap-2 font-medium text-warn">
+            <WarningIcon className="size-4 shrink-0" />
+            {fitCheckUnavailable
+              ? "Could not check your current usage"
+              : `Your current usage exceeds the ${plan?.name} plan`}
+          </p>
+          {fitProblems.length > 0 && (
+            <ul className="mt-2 list-disc space-y-1 pl-5 text-ink-2">
+              {fitProblems.map((problem) => (
+                <li key={problem.resource}>{problem.message}</li>
+              ))}
+            </ul>
+          )}
+          <p className="mt-2 text-ink-2">
+            {fitCheckUnavailable
+              ? "Refresh the page and try again before changing your plan."
+              : "Delete enough spaces and files to fit the plan, then try again."}
+          </p>
+        </div>
+      )}
       <div className="rounded-lg bg-surface ring-1 ring-line">
         <dl className="space-y-2 px-4 pt-4 text-[12.5px]">
           {plan && basePrice >= 0 ? (

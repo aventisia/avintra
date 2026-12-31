@@ -1,0 +1,48 @@
+meta {
+  name: Capture baseline plan and usage
+  type: http
+  seq: 2
+}
+
+get {
+  url: {{ACCOUNTS_API_BASE_URL}}/tenant-subscriptions/current-plan
+  body: none
+  auth: bearer
+}
+
+auth:bearer {
+  token: {{PLAN_FIT_TA_TOKEN}}
+}
+
+script:post-response {
+  const plan = res.getBody()?.data?.currentPlan;
+  if (plan) {
+    bru.setVar("PLAN_FIT_BASELINE_PLAN_ID", plan.planId);
+    bru.setVar("PLAN_FIT_BASELINE_SUBSCRIPTION_ID", plan.subscriptionId);
+    const storage = plan.usage?.find((item) => item.resourceName === "Storage");
+    if (storage) {
+      bru.setVar("PLAN_FIT_STORAGE_USED", String(storage.used));
+    }
+    if (plan.feature?.maxSpaces === 1) {
+      bru.setVar("PLAN_FIT_SKIP", "1");
+    }
+  }
+}
+
+tests {
+  test("responds with 200", function() {
+    expect(res.getStatus()).to.equal(200);
+  });
+
+  test("exposes current usage meters with published agents unlimited", function() {
+    const plan = res.getBody().data.currentPlan;
+    for (const resourceName of ["PublishedItems", "Spaces", "Storage"]) {
+      const meter = plan.usage?.find((item) => item.resourceName === resourceName);
+      expect(meter, resourceName).to.be.an("object");
+      expect(meter.used).to.be.a("number");
+    }
+    expect(plan.feature.maxPublishedItems).to.equal(0);
+    const published = plan.usage.find((item) => item.resourceName === "PublishedItems");
+    expect(published.limit).to.equal(0);
+  });
+}

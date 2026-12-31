@@ -1,0 +1,44 @@
+meta {
+  name: Upload a storage fixture over one megabyte
+  type: http
+  seq: 35
+}
+
+post {
+  url: {{WORKSPACE_API_BASE_URL}}/file/upload/single
+  body: multipartForm
+  auth: bearer
+}
+
+auth:bearer {
+  token: {{PLAN_FIT_TA_TOKEN}}
+}
+
+body:multipart-form {
+  file: @file(AccountsAPIs/tenant-subscriptions/downgrade-fit/fixtures/plan-fit-storage.txt)
+}
+
+script:pre-request {
+  if (!bru.getVar("PLAN_FIT_TA_TOKEN")) {
+    bru.runner.skipRequest();
+  }
+}
+
+script:post-response {
+  if (res.getStatus() == 200 && res.getBody()?.data?.path) {
+    bru.setVar("PLAN_FIT_STORAGE_FILE", res.getBody().data.path);
+  }
+}
+
+tests {
+  test("responds with 200", function() {
+    expect(res.getStatus()).to.equal(200);
+  });
+
+  test("stores the uploaded fixture", function() {
+    const data = res.getBody().data;
+    expect(data.path).to.be.a("string");
+    expect(data.size).to.be.above(1024 * 1024);
+    expect(bru.getVar("PLAN_FIT_STORAGE_FILE")).to.equal(data.path);
+  });
+}

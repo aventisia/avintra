@@ -1,0 +1,27 @@
+meta {
+  name: Delete the temporary frequency-change plan
+  type: http
+  seq: 14
+}
+
+delete {
+  url: {{ACCOUNTS_API_BASE_URL}}/subscription-plans/{{PLAN_FIT_PRO_PLAN_ID}}
+  body: none
+  auth: bearer
+}
+
+auth:bearer {
+  token: {{PLAN_FIT_SA_TOKEN}}
+}
+
+script:pre-request {
+  if (!bru.getVar("PLAN_FIT_PRO_PLAN_ID")) {
+    bru.runner.skipRequest();
+  }
+}
+
+tests {
+  test("responds with 200", function() {
+    expect(res.getStatus()).to.equal(200);
+  });
+}

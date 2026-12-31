@@ -1,0 +1,45 @@
+meta {
+  name: Create a temporary space
+  type: http
+  seq: 3
+}
+
+post {
+  url: {{ACCOUNTS_API_BASE_URL}}/space
+  body: json
+  auth: bearer
+}
+
+auth:bearer {
+  token: {{PLAN_FIT_TA_TOKEN}}
+}
+
+body:json {
+  {
+    "name": "Plan fit test {{$guid}}",
+    "description": "Temporary space for the downgrade fit check",
+    "userIds": []
+  }
+}
+
+script:pre-request {
+  if (bru.getVar("PLAN_FIT_SKIP") === "1" || !bru.getVar("PLAN_FIT_TA_TOKEN")) {
+    bru.runner.skipRequest();
+  }
+}
+
+script:post-response {
+  if (res.getStatus() == 200 && res.getBody()?.data?.id) {
+    bru.setVar("PLAN_FIT_SPACE_ID", res.getBody().data.id);
+  }
+}
+
+tests {
+  test("responds with 200", function() {
+    expect(res.getStatus()).to.equal(200);
+  });
+
+  test("returns the space id", function() {
+    expect(res.getBody().data.id).to.be.a("string");
+  });
+}

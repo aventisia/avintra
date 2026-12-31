@@ -1,6 +1,5 @@
 namespace AccountsAPIs.Services;
 
-using System.Net.Http.Headers;
 using System.Net.Http.Json;
 using Newtonsoft.Json;
 
@@ -10,25 +9,30 @@ public class SpaceTableService : ISpaceTableService
     private readonly ILogger<SpaceTableService> _logger;
     private readonly EnvironmentConfig _environmentConfig;
     private readonly IHttpContextAccessor _httpContextAccessor;
+    private readonly IHttpClientFactory _httpClientFactory;
     private readonly Guid _userId;
     private readonly Guid _tenantId;
+    private readonly CancellationToken _requestAborted;
 
     public SpaceTableService(
         IUnitOfWork unitOfWork,
         ILogger<SpaceTableService> logger,
         IHttpContextAccessor httpContextAccessor,
-        EnvironmentConfig environmentConfig)
+        EnvironmentConfig environmentConfig,
+        IHttpClientFactory httpClientFactory)
     {
         _unitOfWork = unitOfWork;
         _logger = logger;
         _environmentConfig = environmentConfig;
         _httpContextAccessor = httpContextAccessor;
+        _httpClientFactory = httpClientFactory;
 
         // Set _userId from the HTTP context, defaulting to an empty GUID if not found
         _userId = Guid.Parse(httpContextAccessor.HttpContext?.User?.FindFirstValue("uid") ?? Guid.Empty.ToString());
 
         // Set _tenantId from the HTTP context, defaulting to an empty GUID if not found
         _tenantId = Guid.Parse(httpContextAccessor.HttpContext?.User?.FindFirstValue("tntid") ?? Guid.Empty.ToString());
+        _requestAborted = httpContextAccessor.HttpContext?.RequestAborted ?? CancellationToken.None;
     }
 
     // Retrieves all spaces from the database.
@@ -206,36 +210,30 @@ public class SpaceTableService : ISpaceTableService
 
         try
         {
-            var tenantSubscription = await _unitOfWork.TenantSubscriptionRepo
-                .GetByConditionAsync(w => w.TenantId == _tenantId && w.IsActive)
-                .Include(i => i.Plan)
-                .FirstOrDefaultAsync();
-
-            var isStarterPlan = tenantSubscription?.Plan?.Type == SubscriptionPlanTypeEnum.Starter;
-
-            var maxSpaces = _environmentConfig.IsCommunityDeployment
-                ? 1
-                : isStarterPlan
-                    ? tenantSubscription!.MaxSpaces
-                    : 0;
-
             Space? newSpace = null;
 
-            // IMPORTANT NOTE: the plan limit is a check-then-insert race, so the count and the
-            // insert share one transaction under a tenant-scoped advisory lock. Plans without a
-            // space limit keep the plain path with no transaction or lock.
-            if (maxSpaces > 0)
+            // IMPORTANT NOTE: space creation shares TenantSubscriptionHelpers.TenantPlanLockKey
+            // with downgrade-fit guarded subscription writes so the space count cannot change
+            // while a plan change checks usage.
+            await _unitOfWork.ExecuteInTransactionAsync(async () =>
             {
-                await _unitOfWork.ExecuteInTransactionAsync(async () =>
-                {
-                    await _unitOfWork.AcquireAdvisoryLockAsync($"space-create:{_tenantId}");
-                    newSpace = await InsertSpaceAsync(spaceDto, serviceResponse, maxSpaces);
-                });
-            }
-            else
-            {
-                newSpace = await InsertSpaceAsync(spaceDto, serviceResponse, 0);
-            }
+                await _unitOfWork.AcquireAdvisoryLockAsync(TenantSubscriptionHelpers.TenantPlanLockKey(_tenantId));
+
+                var tenantSubscription = await _unitOfWork.TenantSubscriptionRepo
+                    .GetByConditionAsync(w => w.TenantId == _tenantId && w.IsActive)
+                    .Include(i => i.Plan)
+                    .FirstOrDefaultAsync();
+
+                var isStarterPlan = tenantSubscription?.Plan?.Type == SubscriptionPlanTypeEnum.Starter;
+
+                var maxSpaces = _environmentConfig.IsCommunityDeployment
+                    ? 1
+                    : isStarterPlan
+                        ? tenantSubscription!.MaxSpaces
+                        : 0;
+
+                newSpace = await InsertSpaceAsync(spaceDto, serviceResponse, maxSpaces);
+            });
 
             if (newSpace == null) return serviceResponse;
 
@@ -552,14 +550,10 @@ public class SpaceTableService : ISpaceTableService
 
             // Call the WorkspaceAPIs "published" endpoint scoped to the given space.
             // The X-Space-Id header tells the WorkspaceAPIs to filter published agents by that space.
-            var httpClient = new HttpClient(CreateInsecureHttpClientHandler());
-            if (!string.IsNullOrEmpty(jwt) && jwt != "jwt-not-found")
-            {
-                httpClient.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", jwt);
-            }
+            using var httpClient = WorkspaceApiHelpers.CreateClient(_httpClientFactory, jwt);
             httpClient.DefaultRequestHeaders.Add("X-Space-Id", spaceId.ToString());
 
-            var response = await httpClient.GetAsync($"{_environmentConfig.WorkspaceApiBaseUrl}/api/agent/published");
+            var response = await httpClient.GetAsync($"{_environmentConfig.WorkspaceApiBaseUrl}/api/agent/published", _requestAborted);
 
             if (!response.IsSuccessStatusCode)
             {
@@ -572,6 +566,10 @@ public class SpaceTableService : ISpaceTableService
 
             // If the response contains any published agents, the space cannot be deleted.
             return result?.Data != null && result.Data.Any();
+        }
+        catch (OperationCanceledException)
+        {
+            throw;
         }
         catch (Exception ex)
         {
@@ -589,13 +587,8 @@ public class SpaceTableService : ISpaceTableService
             // Get the JWT of the current request to authenticate the cross-service call.
             var jwt = GetJwtOfRequestUtil.GetJwtOfRequest(_httpContextAccessor.HttpContext);
 
-            var httpClient = new HttpClient(CreateInsecureHttpClientHandler());
-            if (!string.IsNullOrEmpty(jwt) && jwt != "jwt-not-found")
-            {
-                httpClient.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", jwt);
-            }
-
-            var response = await httpClient.GetAsync($"{_environmentConfig.WorkspaceApiBaseUrl}/api/space-summary/list");
+            using var httpClient = WorkspaceApiHelpers.CreateClient(_httpClientFactory, jwt);
+            var response = await httpClient.GetAsync($"{_environmentConfig.WorkspaceApiBaseUrl}/api/space-summary/list", _requestAborted);
 
             if (!response.IsSuccessStatusCode)
             {
@@ -624,11 +617,7 @@ public class SpaceTableService : ISpaceTableService
             // Get the JWT of the current request to authenticate the cross-service call.
             var jwt = GetJwtOfRequestUtil.GetJwtOfRequest(_httpContextAccessor.HttpContext);
 
-            var httpClient = new HttpClient(CreateInsecureHttpClientHandler());
-            if (!string.IsNullOrEmpty(jwt) && jwt != "jwt-not-found")
-            {
-                httpClient.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", jwt);
-            }
+            using var httpClient = WorkspaceApiHelpers.CreateClient(_httpClientFactory, jwt);
 
             // POST to the WorkspaceAPIs resource-user-access endpoint. The WorkspaceAPIs
             // derives the tenant from the forwarded JWT's "tntid" claim and returns
@@ -644,7 +633,8 @@ public class SpaceTableService : ISpaceTableService
 
             var response = await httpClient.PostAsJsonAsync(
                 $"{_environmentConfig.WorkspaceApiBaseUrl}/api/resource-user-access",
-                payload);
+                payload,
+                _requestAborted);
 
             if (!response.IsSuccessStatusCode)
             {
@@ -658,16 +648,6 @@ public class SpaceTableService : ISpaceTableService
         {
             _logger.LogError(ex, "Error while assigning space owner for space {SpaceId}.", spaceId);
         }
-    }
-
-    // Creates an HttpClientHandler that bypasses SSL certificate validation.
-    // This is required for local development where the WorkspaceAPIs runs with an
-    // untrusted self-signed development certificate (e.g. WSL).
-    private static HttpClientHandler CreateInsecureHttpClientHandler()
-    {
-        var handler = new HttpClientHandler();
-        handler.ServerCertificateCustomValidationCallback = HttpClientHandler.DangerousAcceptAnyServerCertificateValidator;
-        return handler;
     }
 
     // Deletes multiple spaces based on a list of unique identifiers.

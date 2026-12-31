@@ -1,0 +1,61 @@
+meta {
+  name: Direct downgrade is refused while storage is over limit
+  type: http
+  seq: 38
+}
+
+put {
+  url: {{ACCOUNTS_API_BASE_URL}}/tenant-subscriptions/upgrade-plan
+  body: json
+  auth: bearer
+}
+
+auth:bearer {
+  token: {{PLAN_FIT_TA_TOKEN}}
+}
+
+body:json {
+  {
+    "planId": "{{PLAN_FIT_STORAGE_PLAN_ID}}",
+    "frequency": "Yearly",
+    "addressLine1": "123 Main Street",
+    "addressLine2": "Apt 4B",
+    "city": "Noida",
+    "postalCode": "123456",
+    "state": "Uttar Pradesh",
+    "country": "India",
+    "isWillingToFileGst": false,
+    "amount": 0,
+    "taxRate": 18,
+    "isRecurringPayment": false,
+    "isNotifyCustomer": false
+  }
+}
+
+script:pre-request {
+  if (!bru.getVar("PLAN_FIT_STORAGE_PLAN_ID")) {
+    bru.runner.skipRequest();
+  }
+}
+
+script:post-response {
+  if (res.getStatus() == 200 && res.getBody()?.data?.id) {
+    bru.setVar("PLAN_FIT_STORAGE_CREATED_SUBSCRIPTION_ID", res.getBody().data.id);
+  }
+}
+
+tests {
+  test("responds with 400", function() {
+    expect(res.getStatus()).to.equal(400);
+  });
+
+  test("names the plan and the exceeded storage limit", function() {
+    const body = res.getBody();
+    expect(body).to.contain(bru.getVar("PLAN_FIT_STORAGE_PLAN_NAME") + " plan limits exceeded:");
+    expect(body).to.contain("Storage " + bru.getVar("PLAN_FIT_STORAGE_USED") + "/1 MB");
+  });
+
+  test("asks the user to delete enough to fit", function() {
+    expect(res.getBody()).to.contain("Delete enough spaces and files to fit, then try again.");
+  });
+}

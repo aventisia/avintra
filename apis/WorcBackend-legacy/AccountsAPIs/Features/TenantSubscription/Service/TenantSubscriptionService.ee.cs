@@ -130,71 +130,89 @@ public class TenantSubscriptionService : ITenantSubscriptionService
             Message = "Failed to create tenant subscription. Please try again later."
         };
 
+        TenantSubscriptionDto? createdSubscription = null;
         try
         {
-
-            // Check if subscription already exists for tenant (assuming you have tenant info in DTO or context)
-            var existingSubscription = await _unitOfWork.TenantSubscriptionRepo
-                .GetByConditionAsync(w => w.PlanId == tenantSubscriptionDto.PlanId && w.Id == tenantSubscriptionDto.Id)
-                .SingleOrDefaultAsync();
-
-            if (existingSubscription != null)
+            await _unitOfWork.ExecuteInTransactionAsync(async () =>
             {
-                _logger.LogWarning("Tenant subscription for PlanId {PlanId} already exists.", tenantSubscriptionDto.PlanId);
-                serviceResponse.Message = "Tenant subscription already exists for this plan.";
-                serviceResponse.StatusCode = 409;
-                return serviceResponse;
-            }
+                await _unitOfWork.AcquireAdvisoryLockAsync(TenantSubscriptionHelpers.TenantPlanLockKey(_tenantId));
 
-            // Retrieve the subscription plan by its ID and return an error if not found
-            var subscriptionPlan = await _unitOfWork.SubscriptionPlanRepo
-                .GetByConditionAsync(w => w.Id == tenantSubscriptionDto.PlanId)
-                .SingleOrDefaultAsync();
+                // Check if subscription already exists for tenant (assuming you have tenant info in DTO or context)
+                var existingSubscription = await _unitOfWork.TenantSubscriptionRepo
+                    .GetByConditionAsync(w => w.PlanId == tenantSubscriptionDto.PlanId && w.Id == tenantSubscriptionDto.Id)
+                    .SingleOrDefaultAsync();
 
-            if (subscriptionPlan == null)
+                if (existingSubscription != null)
+                {
+                    _logger.LogWarning("Tenant subscription for PlanId {PlanId} already exists.", tenantSubscriptionDto.PlanId);
+                    serviceResponse.Message = "Tenant subscription already exists for this plan.";
+                    serviceResponse.StatusCode = 409;
+                    return;
+                }
+
+                // Retrieve the subscription plan by its ID and return an error if not found
+                var subscriptionPlan = await _unitOfWork.SubscriptionPlanRepo
+                    .GetByConditionAsync(w => w.Id == tenantSubscriptionDto.PlanId)
+                    .SingleOrDefaultAsync();
+
+                if (subscriptionPlan == null)
+                {
+                    _logger.LogWarning("Subscription plan not found for PlanId: {PlanId}.", tenantSubscriptionDto.PlanId);
+                    serviceResponse.Message = "Subscription plan not found.";
+                    return;
+                }
+
+                var downgradeLimitError = await GetDowngradeLimitErrorAsync(subscriptionPlan);
+                if (downgradeLimitError != null)
+                {
+                    serviceResponse.Message = downgradeLimitError;
+                    serviceResponse.StatusCode = 400;
+                    return;
+                }
+
+                // Ensure string properties in the DTO are trimmed
+                tenantSubscriptionDto = TrimDtoStringPropsUtil.TrimDtoStringProps(tenantSubscriptionDto);
+
+                // If TenantId is not provided, set it to the default tenant ID
+                if (tenantSubscriptionDto.TenantId == Guid.Empty || tenantSubscriptionDto.TenantId == null)
+                {
+                    tenantSubscriptionDto.TenantId = _tenantId;
+                }
+
+                // Map DTO to entity
+                var newSubscription = tenantSubscriptionDto.Adapt<TenantSubscription>();
+                newSubscription.MaxCredits = subscriptionPlan.MaxCredits;
+                newSubscription.TenantId = _tenantId;
+                newSubscription.MaxPublishedItems = 0;
+                newSubscription.MaxSpaces = subscriptionPlan.MaxSpaces;
+                newSubscription.MaxUsers = subscriptionPlan.MaxUsers;
+                newSubscription.StorageLimitMB = subscriptionPlan.StorageLimitMB;
+                newSubscription.HistoryRetentionDays = subscriptionPlan.HistoryRetentionDays;
+
+                // Set audit fields
+                newSubscription.CreatedByUserId = _userId;
+                newSubscription.LastModifiedByUserId = _userId;
+
+                // Insert the new subscription
+                await _unitOfWork.TenantSubscriptionRepo.InsertAsync(newSubscription);
+
+                // Save changes to database
+                if (!await _unitOfWork.SaveAsync())
+                {
+                    _logger.LogError("Failed to persist new tenant subscription for PlanId: {PlanId}", tenantSubscriptionDto.PlanId);
+                    return;
+                }
+
+
+                createdSubscription = newSubscription.Adapt<TenantSubscriptionDto>();
+            });
+
+            if (createdSubscription != null)
             {
-                _logger.LogWarning("Subscription plan not found for PlanId: {PlanId}.", tenantSubscriptionDto.PlanId);
-                serviceResponse.Message = "Subscription plan not found.";
-                return serviceResponse;
+                serviceResponse.Data = createdSubscription;
+                serviceResponse.StatusCode = 200;
+                serviceResponse.Message = "Tenant subscription created successfully.";
             }
-
-            // Ensure string properties in the DTO are trimmed
-            tenantSubscriptionDto = TrimDtoStringPropsUtil.TrimDtoStringProps(tenantSubscriptionDto);
-
-            // If TenantId is not provided, set it to the default tenant ID
-            if (tenantSubscriptionDto.TenantId == Guid.Empty || tenantSubscriptionDto.TenantId == null)
-            {
-                tenantSubscriptionDto.TenantId = _tenantId;
-            }
-
-            // Map DTO to entity
-            var newSubscription = tenantSubscriptionDto.Adapt<TenantSubscription>();
-            newSubscription.MaxCredits = subscriptionPlan.MaxCredits;
-            newSubscription.TenantId = _tenantId;
-            newSubscription.MaxPublishedItems = subscriptionPlan.MaxPublishedItems;
-            newSubscription.MaxSpaces = subscriptionPlan.MaxSpaces;
-            newSubscription.MaxUsers = subscriptionPlan.MaxUsers;
-            newSubscription.StorageLimitMB = subscriptionPlan.StorageLimitMB;
-            newSubscription.HistoryRetentionDays = subscriptionPlan.HistoryRetentionDays;
-
-            // Set audit fields
-            newSubscription.CreatedByUserId = _userId;
-            newSubscription.LastModifiedByUserId = _userId;
-
-            // Insert the new subscription
-            await _unitOfWork.TenantSubscriptionRepo.InsertAsync(newSubscription);
-
-            // Save changes to database
-            if (!await _unitOfWork.SaveAsync())
-            {
-                _logger.LogError("Failed to persist new tenant subscription for PlanId: {PlanId}", tenantSubscriptionDto.PlanId);
-                return serviceResponse;
-            }
-
-
-            serviceResponse.Data = newSubscription.Adapt<TenantSubscriptionDto>();
-            serviceResponse.StatusCode = 200;
-            serviceResponse.Message = "Tenant subscription created successfully.";
         }
         catch (Exception ex)
         {
@@ -214,50 +232,102 @@ public class TenantSubscriptionService : ITenantSubscriptionService
             Message = "Failed to update tenant subscription. Please try again."
         };
 
+        TenantSubscriptionDto? updatedSubscription = null;
         try
         {
-
-            // Retrieve existing subscription from DB
-            var existingSubscription = await _unitOfWork.TenantSubscriptionRepo
-                .GetByConditionAsync(w => w.Id == tenantSubscriptionDto.Id)
-                .SingleOrDefaultAsync();
-
-            if (existingSubscription == null)
+            await _unitOfWork.ExecuteInTransactionAsync(async () =>
             {
-                _logger.LogWarning("Tenant subscription not found with ID: {TenantSubscriptionId}", tenantSubscriptionDto.Id);
-                serviceResponse.Message = "Tenant subscription not found.";
-                return serviceResponse;
-            }
+                await _unitOfWork.AcquireAdvisoryLockAsync(TenantSubscriptionHelpers.TenantPlanLockKey(_tenantId));
 
-            // Ensure string properties in the DTO are trimmed
-            tenantSubscriptionDto = TrimDtoStringPropsUtil.TrimDtoStringProps(tenantSubscriptionDto);
+                // Retrieve existing subscription from DB
+                var existingSubscription = await _unitOfWork.TenantSubscriptionRepo
+                    .GetByConditionAsync(w => w.Id == tenantSubscriptionDto.Id)
+                    .Include(i => i.Plan)
+                    .SingleOrDefaultAsync();
 
-            // If TenantId is not provided, set it to the default tenant ID
-            if (tenantSubscriptionDto.TenantId == Guid.Empty || tenantSubscriptionDto.TenantId == null)
+                if (existingSubscription == null)
+                {
+                    _logger.LogWarning("Tenant subscription not found with ID: {TenantSubscriptionId}", tenantSubscriptionDto.Id);
+                    serviceResponse.Message = "Tenant subscription not found.";
+                    return;
+                }
+
+                var targetPlanId = tenantSubscriptionDto.PlanId != Guid.Empty
+                    ? tenantSubscriptionDto.PlanId
+                    : existingSubscription.PlanId;
+                var planChanged = targetPlanId != existingSubscription.PlanId;
+                var activatesSubscription = tenantSubscriptionDto.IsActive && !existingSubscription.IsActive;
+                SubscriptionPlan? targetPlan = null;
+                if (planChanged || activatesSubscription)
+                {
+                    targetPlan = planChanged
+                        ? await _unitOfWork.SubscriptionPlanRepo
+                            .GetByConditionAsync(w => w.Id == targetPlanId)
+                            .SingleOrDefaultAsync()
+                        : existingSubscription.Plan;
+                    if (targetPlan == null)
+                    {
+                        serviceResponse.Message = "Subscription plan not found.";
+                        return;
+                    }
+
+                    var downgradeLimitError = await GetDowngradeLimitErrorAsync(targetPlan);
+                    if (downgradeLimitError != null)
+                    {
+                        serviceResponse.Message = downgradeLimitError;
+                        serviceResponse.StatusCode = 400;
+                        return;
+                    }
+                }
+
+                // Ensure string properties in the DTO are trimmed
+                tenantSubscriptionDto = TrimDtoStringPropsUtil.TrimDtoStringProps(tenantSubscriptionDto);
+
+                // If TenantId is not provided, set it to the default tenant ID
+                if (tenantSubscriptionDto.TenantId == Guid.Empty || tenantSubscriptionDto.TenantId == null)
+                {
+                    tenantSubscriptionDto.TenantId = _tenantId;
+                }
+
+                // Map updated data onto existing entity
+                tenantSubscriptionDto.Adapt(existingSubscription);
+                existingSubscription.TenantId = _tenantId;
+                existingSubscription.PlanId = targetPlanId;
+                if (targetPlan != null)
+                {
+                    existingSubscription.PlanId = targetPlan.Id;
+                    existingSubscription.Plan = targetPlan;
+                    existingSubscription.MaxCredits = targetPlan.MaxCredits;
+                    existingSubscription.MaxPublishedItems = 0;
+                    existingSubscription.MaxSpaces = targetPlan.MaxSpaces;
+                    existingSubscription.MaxUsers = targetPlan.MaxUsers;
+                    existingSubscription.StorageLimitMB = targetPlan.StorageLimitMB;
+                    existingSubscription.HistoryRetentionDays = targetPlan.HistoryRetentionDays;
+                }
+
+                // Update audit fields
+                existingSubscription.LastModifiedByUserId = _userId;
+
+                // Update the subscription entity
+                _unitOfWork.TenantSubscriptionRepo.Update(existingSubscription);
+
+                // Persist changes
+                if (!await _unitOfWork.SaveAsync())
+                {
+                    _logger.LogError("Failed to save changes for tenant subscription ID: {TenantSubscriptionId}", tenantSubscriptionDto.Id);
+                    return;
+                }
+
+
+                updatedSubscription = existingSubscription.Adapt<TenantSubscriptionDto>();
+            });
+
+            if (updatedSubscription != null)
             {
-                tenantSubscriptionDto.TenantId = _tenantId;
+                serviceResponse.Data = updatedSubscription;
+                serviceResponse.StatusCode = 200;
+                serviceResponse.Message = "Tenant subscription updated successfully.";
             }
-
-            // Map updated data onto existing entity
-            tenantSubscriptionDto.Adapt(existingSubscription);
-
-            // Update audit fields
-            existingSubscription.LastModifiedByUserId = _userId;
-
-            // Update the subscription entity
-            _unitOfWork.TenantSubscriptionRepo.Update(existingSubscription);
-
-            // Persist changes
-            if (!await _unitOfWork.SaveAsync())
-            {
-                _logger.LogError("Failed to save changes for tenant subscription ID: {TenantSubscriptionId}", tenantSubscriptionDto.Id);
-                return serviceResponse;
-            }
-
-
-            serviceResponse.Data = existingSubscription.Adapt<TenantSubscriptionDto>();
-            serviceResponse.StatusCode = 200;
-            serviceResponse.Message = "Tenant subscription updated successfully.";
         }
         catch (Exception ex)
         {
@@ -502,72 +572,90 @@ public class TenantSubscriptionService : ITenantSubscriptionService
                 return serviceResponse;
             }
 
-            // Fetch existing tenant subscription (if any), including plan and creator information
-            var existingTenantSubscription = await _unitOfWork.TenantSubscriptionRepo
-                .GetByConditionAsync(w => w.TenantId == _tenantId && !w.IsActive)
-                .FirstOrDefaultAsync();
-
-            // IMPORTANT NOTE: 
-            // For condition to check existing subscription: Since tenant should have only one active 
-            // subscription at max so if tenant has no active subscription then means onboarding is not completed yet 
-            // user is yet to purchase first free/paid plan.
-            // 
-            // With above logic even if user comes after few days of half completed onboarding still they will be able to use the same
-            // onboarding flow without any issues.
-            //
-            // Once user has completed onboarding, then there will always be an 1 active subscription at 
-            // any point of time even that subscription's status is expired. Users will be able to login even if subscription 
-            // is expired they won't be able to access any paid features. In future, we may downgrade user's subscription to 
-            // free Starter plan automatically once subscription is expired. In that case also there will be always one active subscription.
-
-            // If no existing subscription, initialize a new one
-            var tenantSubscription = existingTenantSubscription == null
-                                    ? tenantSubscriptionPurchaseDto.Adapt<TenantSubscription>()
-                                    : existingTenantSubscription;
-
-            // Map entity and dto properties as per Pro plan requirements
-            tenantSubscription.Frequency = tenantSubscriptionPurchaseDto.Frequency;
-            tenantSubscription.Status = SubscriptionStatusTypesEnum.Initiated;
-            tenantSubscription.PlanId = tenantSubscriptionPurchaseDto.PlanId;
-            tenantSubscription.IsActive = false;
-            tenantSubscription.TenantId = _tenantId;
-            tenantSubscription.NextBillingDate = DateTime.UtcNow.Date;
-            tenantSubscription.MaxCredits = subscriptionPlan.MaxCredits;
-            tenantSubscription.MaxPublishedItems = subscriptionPlan.MaxPublishedItems;
-            tenantSubscription.MaxSpaces = subscriptionPlan.MaxSpaces;
-            tenantSubscription.MaxUsers = subscriptionPlan.MaxUsers;
-            tenantSubscription.StorageLimitMB = subscriptionPlan.StorageLimitMB;
-            tenantSubscription.HistoryRetentionDays = subscriptionPlan.HistoryRetentionDays;
-            tenantSubscription.LastModifiedByUserId = _userId;
-
-            // If plan is Starter, activate immediately
-            if (subscriptionPlan.Type == SubscriptionPlanTypeEnum.Starter)
+            TenantSubscription tenantSubscription = null!;
+            var subscriptionSaved = false;
+            await _unitOfWork.ExecuteInTransactionAsync(async () =>
             {
-                tenantSubscription.Status = SubscriptionStatusTypesEnum.Active;
-                tenantSubscription.IsActive = true;
-                // Since Starter plan starts immediately, need to set NextBillingDate accordingly.
-                tenantSubscription.NextBillingDate = tenantSubscriptionPurchaseDto.Frequency == SubscriptionFrequenciesEnum.Monthly
-                                                        ? DateTime.UtcNow.Date.AddMonths(1)
-                                                        : DateTime.UtcNow.Date.AddYears(1);
-            }
+                await _unitOfWork.AcquireAdvisoryLockAsync(TenantSubscriptionHelpers.TenantPlanLockKey(_tenantId));
 
-            // Insert tenant subscription if new
-            if (existingTenantSubscription == null)
-            {
-                tenantSubscription.CreatedByUserId = _userId;
-                await _unitOfWork.TenantSubscriptionRepo.InsertAsync(tenantSubscription);
-            }
-            else
-            {
-                _unitOfWork.TenantSubscriptionRepo.Update(tenantSubscription);
-            }
+                var downgradeLimitError = await GetDowngradeLimitErrorAsync(subscriptionPlan);
+                if (downgradeLimitError != null)
+                {
+                    serviceResponse.Message = downgradeLimitError;
+                    serviceResponse.StatusCode = 400;
+                    return;
+                }
 
-            // Save changes to the database
-            if (!await _unitOfWork.SaveAsync())
-            {
-                _logger.LogError("Failed to persist tenant subscription for PlanId: {PlanId}", tenantSubscriptionPurchaseDto.PlanId);
-                return serviceResponse;
-            }
+                // Fetch existing tenant subscription (if any), including plan and creator information
+                var existingTenantSubscription = await _unitOfWork.TenantSubscriptionRepo
+                    .GetByConditionAsync(w => w.TenantId == _tenantId && !w.IsActive)
+                    .FirstOrDefaultAsync();
+
+                // IMPORTANT NOTE:
+                // For condition to check existing subscription: Since tenant should have only one active
+                // subscription at max so if tenant has no active subscription then means onboarding is not completed yet
+                // user is yet to purchase first free/paid plan.
+                //
+                // With above logic even if user comes after few days of half completed onboarding still they will be able to use the same
+                // onboarding flow without any issues.
+                //
+                // Once user has completed onboarding, then there will always be an 1 active subscription at
+                // any point of time even that subscription's status is expired. Users will be able to login even if subscription
+                // is expired they won't be able to access any paid features. In future, we may downgrade user's subscription to
+                // free Starter plan automatically once subscription is expired. In that case also there will be always one active subscription.
+
+                // If no existing subscription, initialize a new one
+                tenantSubscription = existingTenantSubscription == null
+                                        ? tenantSubscriptionPurchaseDto.Adapt<TenantSubscription>()
+                                        : existingTenantSubscription;
+
+                // Map entity and dto properties as per Pro plan requirements
+                tenantSubscription.Frequency = tenantSubscriptionPurchaseDto.Frequency;
+                tenantSubscription.Status = SubscriptionStatusTypesEnum.Initiated;
+                tenantSubscription.PlanId = tenantSubscriptionPurchaseDto.PlanId;
+                tenantSubscription.IsActive = false;
+                tenantSubscription.TenantId = _tenantId;
+                tenantSubscription.NextBillingDate = DateTime.UtcNow.Date;
+                tenantSubscription.MaxCredits = subscriptionPlan.MaxCredits;
+                tenantSubscription.MaxPublishedItems = 0;
+                tenantSubscription.MaxSpaces = subscriptionPlan.MaxSpaces;
+                tenantSubscription.MaxUsers = subscriptionPlan.MaxUsers;
+                tenantSubscription.StorageLimitMB = subscriptionPlan.StorageLimitMB;
+                tenantSubscription.HistoryRetentionDays = subscriptionPlan.HistoryRetentionDays;
+                tenantSubscription.LastModifiedByUserId = _userId;
+
+                // If plan is Starter, activate immediately
+                if (subscriptionPlan.Type == SubscriptionPlanTypeEnum.Starter)
+                {
+                    tenantSubscription.Status = SubscriptionStatusTypesEnum.Active;
+                    tenantSubscription.IsActive = true;
+                    // Since Starter plan starts immediately, need to set NextBillingDate accordingly.
+                    tenantSubscription.NextBillingDate = tenantSubscriptionPurchaseDto.Frequency == SubscriptionFrequenciesEnum.Monthly
+                                                            ? DateTime.UtcNow.Date.AddMonths(1)
+                                                            : DateTime.UtcNow.Date.AddYears(1);
+                }
+
+                // Insert tenant subscription if new
+                if (existingTenantSubscription == null)
+                {
+                    tenantSubscription.CreatedByUserId = _userId;
+                    await _unitOfWork.TenantSubscriptionRepo.InsertAsync(tenantSubscription);
+                }
+                else
+                {
+                    _unitOfWork.TenantSubscriptionRepo.Update(tenantSubscription);
+                }
+
+                // Save changes to the database
+                if (!await _unitOfWork.SaveAsync())
+                {
+                    _logger.LogError("Failed to persist tenant subscription for PlanId: {PlanId}", tenantSubscriptionPurchaseDto.PlanId);
+                    return;
+                }
+
+                subscriptionSaved = true;
+            });
+            if (!subscriptionSaved) return serviceResponse;
 
             // Map the subscription purchase DTO to a new BillingDetail entity
             var billingDetail = tenantSubscriptionPurchaseDto.Adapt<BillingDetail>();
@@ -824,17 +912,17 @@ public class TenantSubscriptionService : ITenantSubscriptionService
                         MaxUsers = currentPlan.MaxUsers,
                         MaxCredits = currentPlan.MaxCredits,
                         HistoryRetentionDays = effectiveHistoryRetentionDays,
-                        MaxPublishedItems = currentPlan.MaxPublishedItems
+                        MaxPublishedItems = 0
                     },
                     // TODO: Calculate the resource usage dynamically based on actual usage data
-                    // Currently, all resource usage values are set to 0. 
+                    // Currently, all resource usage values are set to 0.
                     Usage = new List<ResourceUsageDto>()
                     {
                         new ResourceUsageDto()
                         {
                             ResourceName = "PublishedItems",
                             Used = 0,
-                            Limit = currentPlan.MaxPublishedItems,
+                            Limit = 0,
                             Unit = "number"
                         },
                         new ResourceUsageDto()
@@ -897,6 +985,18 @@ public class TenantSubscriptionService : ITenantSubscriptionService
         return serviceResponse;
     }
 
+    private async Task<string?> GetDowngradeLimitErrorAsync(SubscriptionPlan targetPlan)
+    {
+        var currentSubscriptions = await TenantSubscriptionHelpers.GetActiveSubscriptionsForFitAsync(_unitOfWork, _tenantId);
+        return await TenantSubscriptionHelpers.GetDowngradeLimitErrorAsync(
+            _unitOfWork,
+            _azureBlobStorageService,
+            _tenantId,
+            _currentTenantService.CurrentTenantContainerName,
+            currentSubscriptions,
+            targetPlan);
+    }
+
     // Upgrades the subscription plan for a tenant. If no subscription exists, creates a new one.
     public async Task<ServiceResponse<TenantSubscriptionDto>> UpgradeSubscriptionPlanAsync(TenantSubscriptionPurchaseDto tenantSubscriptionPurchaseDto)
     {
@@ -933,74 +1033,108 @@ public class TenantSubscriptionService : ITenantSubscriptionService
                 return serviceResponse;
             }
 
-            // Fetch existing tenant subscription (if any), including plan and creator information
-            var exitingtSubscription = await _unitOfWork.TenantSubscriptionRepo
-                .GetByConditionAsync(w =>
-                    w.IsActive &&
-                    w.TenantId == _tenantId
-                )
-                .Include(i => i.Plan)
-                .Include(i => i.CreatedByUser)
-                .SingleOrDefaultAsync();
-
-            if (exitingtSubscription != null)
+            TenantSubscription tenantSubscription = null!;
+            TenantSubscription? unchangedSubscription = null;
+            var nameChanged = false;
+            var subscriptionSaved = false;
+            await _unitOfWork.ExecuteInTransactionAsync(async () =>
             {
-                // Early return if the plan IDs are identical
-                if (exitingtSubscription.PlanId == tenantSubscriptionPurchaseDto.PlanId)
+                await _unitOfWork.AcquireAdvisoryLockAsync(TenantSubscriptionHelpers.TenantPlanLockKey(_tenantId));
+
+                // Fetch existing tenant subscription (if any), including plan and creator information
+                var exitingtSubscription = await _unitOfWork.TenantSubscriptionRepo
+                    .GetByConditionAsync(w =>
+                        w.IsActive &&
+                        w.TenantId == _tenantId
+                    )
+                    .Include(i => i.Plan)
+                    .Include(i => i.CreatedByUser)
+                    .SingleOrDefaultAsync();
+
+                if (exitingtSubscription != null && exitingtSubscription.PlanId == tenantSubscriptionPurchaseDto.PlanId)
                 {
-                    serviceResponse.Data = exitingtSubscription.Adapt<TenantSubscriptionDto>();
-                    serviceResponse.StatusCode = 200;
-                    serviceResponse.Message = "No changes required. The subscription plan is already up to date.";
-                    return serviceResponse;
+                    unchangedSubscription = exitingtSubscription;
+                    return;
                 }
-            }
 
-            var nameChanged = currentUser != null && await StageBillingContactAsync(tenantSubscriptionPurchaseDto, currentUser);
-
-            // Fetch existing tenant subscription (if any), including plan and creator information
-            var tenantSubscription = await _unitOfWork.TenantSubscriptionRepo
-                .GetByConditionAsync(w =>
-                    w.TenantId == _tenantId &&
-                    w.PlanId == tenantSubscriptionPurchaseDto.PlanId &&
-                    w.Status == SubscriptionStatusTypesEnum.Initiated
-                )
-                .Include(i => i.Plan)
-                .Include(i => i.CreatedByUser)
-                .FirstOrDefaultAsync();
-
-            if (tenantSubscription == null || tenantSubscription.CreatedOn.Date != DateTimeOffset.UtcNow.Date)
-            {
-                // No existing subscription — create new
-                tenantSubscription = tenantSubscriptionPurchaseDto.Adapt<TenantSubscription>();
-                tenantSubscription.Id = Guid.NewGuid();
-                tenantSubscription.PlanId = subscriptionPlan.Id;
-                tenantSubscription.TenantId = _tenantId;
-                tenantSubscription.RazorpaySubscriptionId = exitingtSubscription?.RazorpaySubscriptionId;
-                tenantSubscription.IsActive = subscriptionPlan.Type == SubscriptionPlanTypeEnum.Starter ? true : false;
-                tenantSubscription.Status = subscriptionPlan.Type == SubscriptionPlanTypeEnum.Starter ? SubscriptionStatusTypesEnum.Active : SubscriptionStatusTypesEnum.Initiated;
-                tenantSubscription.NextBillingDate = DateTime.UtcNow.Date;
-                tenantSubscription.IsRecurringPayment = tenantSubscriptionPurchaseDto.IsRecurringPayment;
-                tenantSubscription.CreatedByUserId = _userId;
-                tenantSubscription.LastModifiedByUserId = _userId;
-                tenantSubscription.MaxCredits = subscriptionPlan.MaxCredits;
-                tenantSubscription.MaxPublishedItems = subscriptionPlan.MaxPublishedItems;
-                tenantSubscription.MaxSpaces = subscriptionPlan.MaxSpaces;
-                tenantSubscription.MaxUsers = subscriptionPlan.MaxUsers;
-                tenantSubscription.StorageLimitMB = subscriptionPlan.StorageLimitMB;
-                tenantSubscription.HistoryRetentionDays = subscriptionPlan.HistoryRetentionDays;
-
-                await _unitOfWork.TenantSubscriptionRepo.InsertAsync(tenantSubscription);
-                if (!await _unitOfWork.SaveAsync())
+                var downgradeLimitError = await GetDowngradeLimitErrorAsync(subscriptionPlan);
+                if (downgradeLimitError != null)
                 {
-                    _logger.LogError("Failed to create tenant subscription. TenantId: {TenantId}, PlanId: {PlanId}", _tenantId, tenantSubscriptionPurchaseDto.PlanId);
-                    return serviceResponse;
+                    serviceResponse.Message = downgradeLimitError;
+                    serviceResponse.StatusCode = 400;
+                    return;
                 }
-            }
-            else if (!await _unitOfWork.SaveAsync(checkHasChanges: true))
+
+                nameChanged = currentUser != null && await StageBillingContactAsync(tenantSubscriptionPurchaseDto, currentUser);
+
+                // Fetch existing tenant subscription (if any), including plan and creator information
+                tenantSubscription = (await _unitOfWork.TenantSubscriptionRepo
+                    .GetByConditionAsync(w =>
+                        w.TenantId == _tenantId &&
+                        w.PlanId == tenantSubscriptionPurchaseDto.PlanId &&
+                        w.Status == SubscriptionStatusTypesEnum.Initiated
+                    )
+                    .Include(i => i.Plan)
+                    .Include(i => i.CreatedByUser)
+                    .FirstOrDefaultAsync())!;
+
+                if (tenantSubscription == null || tenantSubscription.CreatedOn.Date != DateTimeOffset.UtcNow.Date)
+                {
+                    // No existing subscription — create new
+                    tenantSubscription = tenantSubscriptionPurchaseDto.Adapt<TenantSubscription>();
+                    tenantSubscription.Id = Guid.NewGuid();
+                    tenantSubscription.PlanId = subscriptionPlan.Id;
+                    tenantSubscription.TenantId = _tenantId;
+                    tenantSubscription.RazorpaySubscriptionId = exitingtSubscription?.RazorpaySubscriptionId;
+                    tenantSubscription.IsActive = subscriptionPlan.Type == SubscriptionPlanTypeEnum.Starter ? true : false;
+                    tenantSubscription.Status = subscriptionPlan.Type == SubscriptionPlanTypeEnum.Starter ? SubscriptionStatusTypesEnum.Active : SubscriptionStatusTypesEnum.Initiated;
+                    tenantSubscription.NextBillingDate = DateTime.UtcNow.Date;
+                    tenantSubscription.IsRecurringPayment = tenantSubscriptionPurchaseDto.IsRecurringPayment;
+                    tenantSubscription.CreatedByUserId = _userId;
+                    tenantSubscription.LastModifiedByUserId = _userId;
+                    tenantSubscription.MaxCredits = subscriptionPlan.MaxCredits;
+                    tenantSubscription.MaxPublishedItems = 0;
+                    tenantSubscription.MaxSpaces = subscriptionPlan.MaxSpaces;
+                    tenantSubscription.MaxUsers = subscriptionPlan.MaxUsers;
+                    tenantSubscription.StorageLimitMB = subscriptionPlan.StorageLimitMB;
+                    tenantSubscription.HistoryRetentionDays = subscriptionPlan.HistoryRetentionDays;
+
+                    if (tenantSubscription.IsActive)
+                    {
+                        await TenantSubscriptionHelpers.DeactivateActiveSubscriptionsAsync(_unitOfWork, _tenantId, tenantSubscription.Id, _userId);
+                    }
+
+                    await _unitOfWork.TenantSubscriptionRepo.InsertAsync(tenantSubscription);
+                    if (!await _unitOfWork.SaveAsync())
+                    {
+                        _logger.LogError("Failed to create tenant subscription. TenantId: {TenantId}, PlanId: {PlanId}", _tenantId, tenantSubscriptionPurchaseDto.PlanId);
+                        return;
+                    }
+                }
+                else
+                {
+                    if (tenantSubscription.IsActive)
+                    {
+                        await TenantSubscriptionHelpers.DeactivateActiveSubscriptionsAsync(_unitOfWork, _tenantId, tenantSubscription.Id, _userId);
+                    }
+
+                    if (!await _unitOfWork.SaveAsync(checkHasChanges: true))
+                    {
+                        _logger.LogError("Failed to persist the billing contact for TenantId: {TenantId}.", _tenantId);
+                        return;
+                    }
+                }
+
+                subscriptionSaved = true;
+            });
+            if (unchangedSubscription != null)
             {
-                _logger.LogError("Failed to persist the billing contact for TenantId: {TenantId}.", _tenantId);
+                serviceResponse.Data = unchangedSubscription.Adapt<TenantSubscriptionDto>();
+                serviceResponse.StatusCode = 200;
+                serviceResponse.Message = "No changes required. The subscription plan is already up to date.";
                 return serviceResponse;
             }
+            if (!subscriptionSaved) return serviceResponse;
 
             if (nameChanged && currentUser != null)
                 await SyncUserNameToOtherDbsAsync(currentUser);
@@ -1277,6 +1411,13 @@ public class TenantSubscriptionService : ITenantSubscriptionService
                     subscriptionPlan.Status != PlanStatusTypesEnum.Current)
                 {
                     transactionResponse = ServiceResponse<TenantSubscriptionDto>.Create("The requested plan must be the current Pro plan in the opposite frequency and same currency.", 400);
+                    return;
+                }
+
+                var downgradeLimitError = await GetDowngradeLimitErrorAsync(subscriptionPlan);
+                if (downgradeLimitError != null)
+                {
+                    transactionResponse = ServiceResponse<TenantSubscriptionDto>.Create(downgradeLimitError, 400);
                     return;
                 }
 

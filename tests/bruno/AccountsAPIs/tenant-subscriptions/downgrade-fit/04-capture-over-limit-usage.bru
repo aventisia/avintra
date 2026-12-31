@@ -1,0 +1,35 @@
+meta {
+  name: Capture usage over the one-space target
+  type: http
+  seq: 4
+}
+
+get {
+  url: {{ACCOUNTS_API_BASE_URL}}/tenant-subscriptions/current-plan
+  body: none
+  auth: bearer
+}
+
+auth:bearer {
+  token: {{PLAN_FIT_TA_TOKEN}}
+}
+
+script:pre-request {
+  if (!bru.getVar("PLAN_FIT_SPACE_ID")) {
+    bru.runner.skipRequest();
+  }
+}
+
+script:post-response {
+  const spaces = res.getBody()?.data?.currentPlan?.usage?.find((item) => item.resourceName === "Spaces");
+  if (spaces) {
+    bru.setVar("PLAN_FIT_SPACES_USED", String(spaces.used));
+  }
+}
+
+tests {
+  test("reports at least two spaces used", function() {
+    const spaces = res.getBody().data.currentPlan.usage.find((item) => item.resourceName === "Spaces");
+    expect(spaces.used).to.be.at.least(2);
+  });
+}

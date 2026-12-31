@@ -1,0 +1,57 @@
+meta {
+  name: Create temporary Pro plan with a one-space limit
+  type: http
+  seq: 12
+}
+
+post {
+  url: {{ACCOUNTS_API_BASE_URL}}/subscription-plans
+  body: json
+  auth: bearer
+}
+
+auth:bearer {
+  token: {{PLAN_FIT_SA_TOKEN}}
+}
+
+body:json {
+  {
+    "name": "Plan fit frequency {{$guid}}",
+    "price": 0,
+    "type": "Pro",
+    "frequency": "Yearly",
+    "currency": "EUR",
+    "status": "Custom",
+    "maxCredits": 500,
+    "maxPublishedItems": 0,
+    "historyRetentionDays": 1,
+    "maxSpaces": 1,
+    "storageLimitMB": 0,
+    "maxUsers": 0,
+    "isRazorpay": false
+  }
+}
+
+script:pre-request {
+  if (bru.getVar("PLAN_FIT_SKIP") === "1" || !bru.getVar("PLAN_FIT_SA_TOKEN")) {
+    bru.runner.skipRequest();
+  }
+}
+
+script:post-response {
+  if (res.getStatus() == 200 && res.getBody()?.data?.id) {
+    bru.setVar("PLAN_FIT_PRO_PLAN_ID", res.getBody().data.id);
+    bru.setVar("PLAN_FIT_PRO_PLAN_NAME", res.getBody().data.name);
+  }
+}
+
+tests {
+  test("responds with 200", function() {
+    expect(res.getStatus()).to.equal(200);
+  });
+
+  test("returns the temporary plan id", function() {
+    expect(res.getBody().data.id).to.be.a("string");
+    expect(res.getBody().data.maxSpaces).to.equal(1);
+  });
+}

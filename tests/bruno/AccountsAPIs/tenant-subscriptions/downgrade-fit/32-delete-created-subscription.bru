@@ -1,0 +1,33 @@
+meta {
+  name: Remove any subscription created by a refused downgrade
+  type: http
+  seq: 32
+}
+
+delete {
+  url: {{ACCOUNTS_API_BASE_URL}}/tenant-subscriptions/{{PLAN_FIT_CREATED_SUBSCRIPTION_ID}}
+  body: none
+  auth: bearer
+}
+
+auth:bearer {
+  token: {{PLAN_FIT_TA_TOKEN}}
+}
+
+script:pre-request {
+  if (!bru.getVar("PLAN_FIT_CREATED_SUBSCRIPTION_ID")) {
+    bru.runner.skipRequest();
+  }
+}
+
+script:post-response {
+  if (res.getStatus() == 200) {
+    bru.setVar("PLAN_FIT_CREATED_SUBSCRIPTION_ID", "");
+  }
+}
+
+tests {
+  test("responds with 200", function() {
+    expect(res.getStatus()).to.equal(200);
+  });
+}

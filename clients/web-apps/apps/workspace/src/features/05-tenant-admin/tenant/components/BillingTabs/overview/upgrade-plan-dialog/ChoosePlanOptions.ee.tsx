@@ -3,7 +3,6 @@ import { useShowAlertHandler } from "@avplatform/ui/hooks";
 import { IconTile } from "@avplatform/ui/icon-tile";
 import { cn } from "@avplatform/ui/lib";
 import { recordLabelClass } from "@avplatform/ui/record-sheet";
-import { useUserSessionStore } from "@avplatform/ui/stores";
 import type { IconProps } from "@avplatform/ui/types";
 import {
   ArrowRightIcon,
@@ -140,7 +139,6 @@ const ChoosePlanOptions = () => {
       setOpen: state.setOpen,
     })),
   );
-  const isStarterPlan = useUserSessionStore((state) => state.userSession?.planType == "Starter");
   const { showCustomAlertDialog } = useShowAlertHandler();
 
   return (
@@ -152,7 +150,7 @@ const ChoosePlanOptions = () => {
           eyebrow="Enterprise / commercial"
           title="Self-hosted"
           features={SELF_HOSTED_FEATURES}
-          isWide={!isStarterPlan}
+          isWide={false}
           action={
             <Button
               variant="outline"
@@ -173,22 +171,20 @@ const ChoosePlanOptions = () => {
             </Button>
           }
         />
-        {isStarterPlan && (
-          <DeploymentCard
-            Icon={RocketLaunchIcon}
-            eyebrow="Pro"
-            title="Aventisia multi-tenant cloud"
-            features={CLOUD_FEATURES}
-            isWide={false}
-            isFeatured
-            action={
-              <Button className="w-full gap-1.5" onClick={() => setChosenPlan("Pro")}>
-                Choose Pro
-                <ArrowRightIcon className="size-4" />
-              </Button>
-            }
-          />
-        )}
+        <DeploymentCard
+          Icon={RocketLaunchIcon}
+          eyebrow="Pro"
+          title="Aventisia multi-tenant cloud"
+          features={CLOUD_FEATURES}
+          isWide={false}
+          isFeatured
+          action={
+            <Button className="w-full gap-1.5" onClick={() => setChosenPlan("Pro")}>
+              Choose Pro
+              <ArrowRightIcon className="size-4" />
+            </Button>
+          }
+        />
       </div>
     </div>
   );

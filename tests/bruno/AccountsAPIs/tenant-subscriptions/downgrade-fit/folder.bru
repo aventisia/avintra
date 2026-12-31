@@ -1,0 +1,31 @@
+meta {
+  name: Plan downgrade fit
+  seq: 17
+}
+
+docs {
+  > Downgrade fit guard on subscription mutations (issue #455). Run the folder in order.
+  >
+  > Prerequisites:
+  > - `MY_EMAIL` / `MY_PWD` is a tenant admin (TA) of a tenant on an unlimited-spaces plan
+  >   (such as the default Pro plan) with one existing space.
+  > - `SA_EMAIL` / `SA_PWD` is a super admin allowed to create and delete subscription plans.
+  >   The plan-fixture requests skip themselves when those credentials are not set.
+  >
+  > The folder creates a temporary space and a temporary Starter plan with a one-space limit,
+  > attempts the over-limit downgrade directly through the API (against the contract, not the UI),
+  > through the generic subscription update, creation, purchase, and frequency routes, and asserts
+  > the rejection message and that the active subscription is unchanged. It then deletes the space,
+  > repeats the same downgrade, asserts the new smaller-plan subscription replaced the baseline as the
+  > only active row and is the current plan, asserts no subscription was left for the blocked plans,
+  > and removes the subscription and plan it created before reactivating the baseline. It also creates an inactive historical row for the smaller
+  > plan, deactivates/reactivates the baseline to prove a missing active subscription cannot fall back
+  > to that historical row, deletes the extra space, and checks that reactivating the historical row
+  > is refused and left inactive. It then creates a second temporary plan with a one-published-agent
+  > limit and asserts the direct downgrade still succeeds because published agents are unlimited (0)
+  > on every plan, then reactivates the baseline after removing that subscription. It uploads a temporary file just over 1 MB through WorkspaceAPIs, creates a third
+  > temporary plan with a one-MB storage limit, and checks the storage refusal before deleting the
+  > file again. A fitting generic update to a one-space temporary plan checks that the copied limit
+  > snapshot blocks the next space creation, then restores the baseline plan and usage. Finally, a
+  > generic update with an empty planId proves the active subscription keeps its existing plan.
+}

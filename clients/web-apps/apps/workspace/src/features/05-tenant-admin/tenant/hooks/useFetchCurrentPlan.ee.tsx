@@ -13,6 +13,7 @@ export const useFetchCurrentPlan = () => {
   const { data, isFetching, isLoading, isError, error, refetch } = useQuery({
     queryKey: ["CURRENT_PLAN"],
     queryFn: getTenantCurrentPlan,
+    refetchOnMount: "always",
   });
 
   // Show toast on fetch error
@@ -21,5 +22,5 @@ export const useFetchCurrentPlan = () => {
   }, [error, isError]);
 
   // Return isFetching and isLoading flag
-  return { data, isFetching, isLoading, refetch };
+  return { data, isFetching, isLoading, isError, refetch };
 };
