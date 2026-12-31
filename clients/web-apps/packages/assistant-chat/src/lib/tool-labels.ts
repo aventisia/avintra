@@ -58,3 +58,29 @@ export const humanizeToolLabel = (toolName?: string): string => {
 
   return sentenceCase(tokens.join(" "));
 };
+
+export type ToolCallLabelState = {
+  isRunning?: boolean;
+  isError?: boolean;
+  status?: string | null;
+};
+
+const isFailedToolStatus = (status?: string | null): boolean =>
+  typeof status === "string" && /error|fail/i.test(status);
+
+/** Human-readable tool label with call-control state wording when relevant. */
+export const formatToolCallLabel = (toolName?: string, state: ToolCallLabelState = {}): string => {
+  const failed = Boolean(state.isError) || isFailedToolStatus(state.status);
+  const controlTool = toolName?.trim().toLowerCase();
+  if (controlTool === "hold_call") {
+    if (state.isRunning) return "Putting call on hold…";
+    if (failed) return "Could not put call on hold";
+    return "Call is on hold";
+  }
+  if (controlTool === "end_call") {
+    if (state.isRunning) return "Ending call…";
+    if (failed) return "Could not end call";
+    return "End call";
+  }
+  return humanizeToolLabel(toolName);
+};

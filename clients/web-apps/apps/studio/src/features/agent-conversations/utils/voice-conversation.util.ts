@@ -169,9 +169,11 @@ const toOutcome = (status: ConversationStatusEnum): VoiceConversationOutcome => 
 const toToolCall = (message: ConversationMessageDto): VoiceToolCall => {
   const name = message.metadata?.name;
   const durationMs = toNumber(message.metadata?.duration_ms);
+  const status = message.metadata?.status;
   return {
     name: typeof name === "string" && name ? name : "Tool",
     ...(durationMs !== null ? { durationMs } : {}),
+    ...(typeof status === "string" && status ? { status } : {}),
   };
 };
 

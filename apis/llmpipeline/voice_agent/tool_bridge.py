@@ -36,7 +36,10 @@ from app.features.langgraph.tools.tool_resolver import resolve_configured_tools
 from app.features.langgraph.tools.voice.voice_tools import (
     END_CALL_RESULT,
     END_CALL_TOOL_NAME,
+    HOLD_CALL_RESULT,
+    HOLD_CALL_TOOL_NAME,
     end_call,
+    hold_call,
 )
 from app.features.llm_providers.llm_kb_retrieval import (
     KnowledgeBaseLookupError,
@@ -167,6 +170,7 @@ class RealtimeToolBridge:
         if self.has_knowledge_search:
             tools.append(self._knowledge_tool())
         tools.append(self._end_call_tool())
+        tools.append(self._hold_call_tool())
         if self._on_delegate is not None and self._delegate_candidates:
             tools.append(
                 build_delegate_tool(self._delegate_candidates, self._on_delegate)
@@ -231,15 +235,12 @@ class RealtimeToolBridge:
         ) -> str:
             if self._blocked is not None and self._blocked():
                 return "The call is still starting. Please wait."
-            self._publish_tool_call(
-                tool_name=END_CALL_TOOL_NAME,
-                args={},
-                call_id=ctx.function_call.call_id,
-                content=END_CALL_RESULT,
-                status=TOOL_STATUS_SUCCESS,
-                started_at=time.perf_counter(),
+            return self._run_control_tool(
+                END_CALL_TOOL_NAME,
+                {},
+                ctx.function_call.call_id,
+                END_CALL_RESULT,
             )
-            return END_CALL_RESULT
 
         return llm.function_tool(
             invoke,
@@ -249,6 +250,88 @@ class RealtimeToolBridge:
                 "parameters": {"type": "object", "properties": {}},
             },
         )
+
+    def _hold_call_tool(self) -> llm.Tool:
+        async def invoke(
+            raw_arguments: dict[str, Any],
+            ctx: RunContext,
+        ) -> str:
+            if self._blocked is not None and self._blocked():
+                return "The call is still starting. Please wait."
+            args: dict[str, Any] = {}
+            duration = (
+                raw_arguments.get("duration_seconds")
+                if isinstance(raw_arguments, dict)
+                else None
+            )
+            if duration is not None:
+                if (
+                    isinstance(duration, bool)
+                    or not isinstance(duration, (int, float))
+                    or duration <= 0
+                ):
+                    error = "duration_seconds must be a positive number of seconds."
+                    return self._run_control_tool(
+                        HOLD_CALL_TOOL_NAME,
+                        {"duration_seconds": duration},
+                        ctx.function_call.call_id,
+                        error,
+                        status=TOOL_STATUS_ERROR,
+                    )
+                args["duration_seconds"] = duration
+            return self._run_control_tool(
+                HOLD_CALL_TOOL_NAME,
+                args,
+                ctx.function_call.call_id,
+                HOLD_CALL_RESULT,
+            )
+
+        return llm.function_tool(
+            invoke,
+            raw_schema={
+                "name": HOLD_CALL_TOOL_NAME,
+                "description": hold_call.description,
+                "parameters": {
+                    "type": "object",
+                    "properties": {
+                        "duration_seconds": {
+                            "type": "integer",
+                            "minimum": 1,
+                            "maximum": 3600,
+                            "description": (
+                                "Optional hold length in seconds. Omit to hold "
+                                "until the caller speaks again."
+                            ),
+                        }
+                    },
+                },
+            },
+        )
+
+    def _run_control_tool(
+        self,
+        tool_name: str,
+        args: dict[str, Any],
+        call_id: str,
+        content: str,
+        *,
+        status: str = TOOL_STATUS_SUCCESS,
+    ) -> str:
+        started_at = time.perf_counter()
+        self._publish_tool_started(
+            tool_name=tool_name,
+            args=args,
+            call_id=call_id,
+        )
+        self._publish_tool_call(
+            tool_name=tool_name,
+            args=args,
+            call_id=call_id,
+            content=content,
+            status=status,
+            started_at=started_at,
+        )
+        return content
 
     def _knowledge_tool(self) -> llm.Tool:
         async def invoke(
@@ -372,6 +455,24 @@ class RealtimeToolBridge:
             started_at=started_at,
         )
         return content
+
+    def _publish_tool_started(
+        self,
+        *,
+        tool_name: str,
+        args: dict[str, Any],
+        call_id: str,
+    ) -> None:
+        turn_id = self._events.current_turn_id()
+        self._events.tool_call(
+            {
+                "tool_call_id": call_id,
+                "name": tool_name,
+                "args": args,
+                "turnId": turn_id,
+            },
+            turn_id=turn_id,
+        )
 
     def _publish_tool_call(
         self,

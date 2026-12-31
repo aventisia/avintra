@@ -573,6 +573,15 @@ const getToolCallId = (tool: unknown): string | undefined =>
 
 const isToolCallFinished = (tool: unknown): boolean => isRecord(tool) && tool.status !== undefined;
 
+const getToolStatus = (tool: unknown): string | undefined =>
+  isRecord(tool) ? toMaybeName(tool.status) : undefined;
+
+const getToolContent = (tool: unknown): string | undefined =>
+  isRecord(tool) ? toString(tool.content) : undefined;
+
+const getToolDuration = (tool: unknown): number | undefined =>
+  isRecord(tool) ? (toNumber(tool.duration_ms) ?? toNumber(tool.durationMs)) : undefined;
+
 const toUnixSeconds = (value: unknown): number | undefined => {
   const timestamp = toNumber(value);
   if (timestamp === undefined) return undefined;
@@ -638,6 +647,14 @@ const appendToolCall = (
   const name = getToolName(tool);
   const callId = getToolCallId(tool);
   const finished = isToolCallFinished(tool);
+  const status = getToolStatus(tool);
+  const content = getToolContent(tool);
+  const durationMs = getToolDuration(tool);
+  const details = {
+    ...(status ? { status } : {}),
+    ...(content !== undefined ? { content } : {}),
+    ...(durationMs !== undefined ? { durationMs } : {}),
+  };
   const index = findAnnotationTurnIndex(snapshot.turns, turnId);
 
   if (index === -1) {
@@ -646,7 +663,7 @@ const appendToolCall = (
         turnId !== undefined ? agentTurnId(turnId) : nextTurnId(snapshot.turns, AGENT_TURN_PREFIX),
       speaker: "agent",
       text: "",
-      toolCalls: [{ name, ...(callId ? { callId } : {}), isRunning: !finished }],
+      toolCalls: [{ name, ...(callId ? { callId } : {}), ...details, isRunning: !finished }],
       ...withCreatedAt(timestamp),
     };
     return { ...snapshot, turns: [...snapshot.turns, placeholder] };
@@ -664,7 +681,14 @@ const appendToolCall = (
       turns: replaceTurn(snapshot.turns, index, {
         ...turn,
         toolCalls: (turn.toolCalls ?? []).map((toolCall, position) =>
-          position === existingIndex && finished ? { ...toolCall, isRunning: false } : toolCall,
+          position === existingIndex
+            ? {
+                ...toolCall,
+                ...(name !== FALLBACK_TOOL_NAME ? { name } : {}),
+                ...details,
+                ...(finished ? { isRunning: false } : {}),
+              }
+            : toolCall,
         ),
       }),
     };
@@ -673,7 +697,8 @@ const appendToolCall = (
   const toolCall: VoiceToolCall = {
     name,
     ...(callId ? { callId } : {}),
-    ...(!turn.text && !finished ? { isRunning: true } : {}),
+    ...details,
+    ...((!turn.text || Boolean(callId)) && !finished ? { isRunning: true } : {}),
   };
   return {
     ...snapshot,
@@ -846,16 +871,7 @@ const appendLatency = (snapshot: VoiceCallSnapshot, event: VoiceServerEvent): Vo
       ? lastPlaceholderIndex(snapshot.turns)
       : snapshot.turns.findIndex((turn) => turn.id === id);
 
-  if (index === -1) {
-    const agentTurn: VoiceCaptionTurn = {
-      id: id ?? nextTurnId(snapshot.turns, AGENT_TURN_PREFIX),
-      speaker: "agent",
-      text: "",
-      latency,
-      ...withCreatedAt(event.timestamp),
-    };
-    return { ...snapshot, turns: [...snapshot.turns, agentTurn] };
-  }
+  if (index === -1) return snapshot;
 
   const turn = snapshot.turns[index];
   const createdAt = turn.createdAt ?? toCreatedAt(event.timestamp);
