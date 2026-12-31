@@ -16,6 +16,7 @@ from app.core.vault_credential_manager import VaultCredentialManager
 from app.features.auth.authenticated_user import User
 from app.features.litellm.core.credit_utils import agent_has_fixed_credits
 from app.features.litellm.core.credentials import is_byok
+from app.features.litellm.core.provider_registry import normalize_openrouter_model_id
 from app.features.llm_providers.llm_job_manager import active_llm_jobs
 from app.features.llm_providers.llm_providers_schemas import (
     EmbeddingRequest,
@@ -34,7 +35,6 @@ from app.features.llm_providers.llm_providers_base import BaseLLMProvider
 from app.features.llm_providers.openrouter.sdk import (
     EMBEDDING_TIMEOUT_SECONDS,
     GENERATION_TIMEOUT_SECONDS,
-    _model_name,
     build_client,
     raise_if_failed,
     readable_error,
@@ -97,7 +97,7 @@ def _model_service_map(model: str | None) -> dict:
 
 
 def _embedding_service_type(model: str | None) -> str | None:
-    raw_model = _model_name(model or "").lower()
+    raw_model = normalize_openrouter_model_id(model or "").lower()
     short_model = raw_model.split("/")[-1] if "/" in raw_model else raw_model
     return _EMBEDDING_MODEL_MAP.get(raw_model) or _EMBEDDING_MODEL_MAP.get(short_model)
 
@@ -375,7 +375,7 @@ class OpenRouterProvider(BaseLLMProvider):
             output_type = "text"
 
         kwargs: dict = {
-            "model": _model_name(llm_request.model),
+            "model": normalize_openrouter_model_id(llm_request.model),
             "messages": self._messages(llm_request),
             "stream": stream_value,
             "response_format": response_format,
@@ -540,7 +540,7 @@ class OpenRouterProvider(BaseLLMProvider):
         response_data = {}
         start_time = time.perf_counter()
         payload = {
-            "model": _model_name(embedding_request.model),
+            "model": normalize_openrouter_model_id(embedding_request.model),
             "input": embedding_request.input,
             "encoding_format": embedding_request.encoding_format,
         }

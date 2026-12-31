@@ -113,6 +113,18 @@ def strip_catalog_prefix(model: str, provider: str) -> str:
     return bare
 
 
+def normalize_openrouter_model_id(model: str) -> str:
+    """Return the ID OpenRouter's API expects for a catalog or API model ID."""
+    model_id = (model or "").strip()
+    bare = strip_catalog_prefix(model_id, "openrouter")
+    # IMPORTANT NOTE: OpenRouter's own models, such as `openrouter/auto`, are only valid with the prefix.
+    return bare if "/" in bare else model_id
+
+
+def _listed_model_id(provider: str, model: str) -> str:
+    return normalize_openrouter_model_id(model) if provider == "openrouter" else model
+
+
 def capability_for_model(model: str) -> str | None:
     """Return the capability ('text'/'embedding'/'tts'/'stt') of a model id.
 
@@ -288,7 +300,7 @@ def get_credit_service_type(provider: str, model: str, kind: str) -> str | None:
     enum is defined.
     """
     provider = normalize_provider(provider)
-    model_map = (PROVIDER_MODEL_MAP.get(provider) or {}).get(model)
+    model_map = (PROVIDER_MODEL_MAP.get(provider) or {}).get(_listed_model_id(provider, model))
     if not model_map:
         return None
     return model_map.get(kind)
@@ -364,7 +376,7 @@ def validate_model(provider: str, model: str, credential_name: str | None = None
     else:
         available = set(get_models_for_provider(provider))
 
-    if model not in available:
+    if _listed_model_id(provider, model) not in available:
         raise HTTPException(
             status_code=400,
             detail=f"Unsupported model '{model}' for provider '{provider}'. "

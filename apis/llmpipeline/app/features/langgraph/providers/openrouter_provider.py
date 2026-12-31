@@ -27,16 +27,10 @@ from app.features.auth.authenticated_user import User
 from app.features.langgraph.providers.anthropic_provider import HOME_CHAT_ACTION
 from app.features.langgraph.providers.model_families import openrouter_supports_effort
 from app.features.litellm.core.credentials import is_byok, resolve_platform_api_credentials
+from app.features.litellm.core.provider_registry import normalize_openrouter_model_id
 from app.features.llm_providers.llm_providers_schemas import LLMRequest
-from app.features.llm_providers.openrouter.sdk import _model_name
 
 _HOME_CHAT_EFFORTS = ("low", "medium", "high")
-
-
-def normalize_openrouter_model_id(model: str) -> str:
-    """Return the bare OpenRouter model ID for a catalog or API model ID."""
-
-    return _model_name(model)
 
 
 def _is_server_tool(tool: Any) -> bool:

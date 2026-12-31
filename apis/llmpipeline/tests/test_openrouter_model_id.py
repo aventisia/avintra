@@ -5,11 +5,12 @@ from unittest.mock import patch
 
 import pytest
 
-from app.features.langgraph.providers.openrouter_provider import (
-    create_openrouter_model,
+from app.features.langgraph.providers.openrouter_provider import create_openrouter_model
+from app.features.litellm.core.provider_registry import (
+    get_credit_service_type,
     normalize_openrouter_model_id,
+    validate_model,
 )
-from app.features.llm_providers.openrouter.sdk import _model_name
 
 
 @pytest.mark.parametrize(
@@ -33,17 +34,16 @@ def test_normalizes_catalog_ids_to_bare_openrouter_ids(model, expected):
 
 
 @pytest.mark.parametrize(
-    ("model", "expected"),
+    ("model", "kind", "service"),
     [
-        ("OpenRouter/openai/gpt-4o", "openai/gpt-4o"),
-        ("  openrouter/openai/gpt-4o  ", "openai/gpt-4o"),
-        ("openrouter/auto", "openrouter/auto"),
-        ("openrouter/free", "openrouter/free"),
-        ("openrouter/openrouter/auto", "openrouter/auto"),
+        ("openrouter/openai/gpt-4o", "input", "Gpt4oInput"),
+        ("openrouter/openai/text-embedding-3-small", "service", "OpenRouterOpenAIEmbedding3Small"),
     ],
 )
-def test_sdk_model_name_strips_catalog_prefixes_and_keeps_openrouter_models(model, expected):
-    assert _model_name(model) == expected
+def test_platform_credit_routes_accept_and_bill_catalog_ids(model, kind, service):
+    validate_model("openrouter", model)
+
+    assert get_credit_service_type("openrouter", model, kind) == service
 
 
 def test_create_openrouter_model_strips_the_catalog_provider_prefix():
