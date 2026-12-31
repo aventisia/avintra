@@ -65,6 +65,7 @@ public class WorkspaceDbContext : DbContext
         modelBuilder.Entity<KnowledgeBase>().HasQueryFilter(qf => qf.TenantId == CurrentTenantId && (CurrentSpaceId == Guid.Empty ? qf.SpaceId == null : qf.SpaceId == CurrentSpaceId));
         modelBuilder.Entity<KnowledgeBaseFile>().HasQueryFilter(qf => qf.TenantId == CurrentTenantId && (CurrentSpaceId == Guid.Empty ? qf.SpaceId == null : qf.SpaceId == CurrentSpaceId));
         modelBuilder.Entity<Skill>().HasQueryFilter(qf => qf.TenantId == CurrentTenantId && (CurrentSpaceId == Guid.Empty ? qf.SpaceId == null : qf.SpaceId == CurrentSpaceId));
+        modelBuilder.Entity<SkillFolder>().HasQueryFilter(qf => qf.IsGlobal || qf.TenantId == CurrentTenantId);
         modelBuilder.Entity<SkillFile>().HasQueryFilter(qf => qf.TenantId == CurrentTenantId && (CurrentSpaceId == Guid.Empty ? qf.SpaceId == null : qf.SpaceId == CurrentSpaceId));
         modelBuilder.Entity<SkillVersion>().HasQueryFilter(qf => qf.TenantId == CurrentTenantId);
         modelBuilder.Entity<TenantSkill>().HasQueryFilter(qf => qf.TenantId == CurrentTenantId);
@@ -359,6 +360,12 @@ public class WorkspaceDbContext : DbContext
         modelBuilder.Entity<Folder>().HasOne(one => one.CreatedByUser).WithMany().HasForeignKey(f => f.CreatedByUserId).OnDelete(DeleteBehavior.Restrict);
         modelBuilder.Entity<Folder>().HasOne(one => one.LastModifiedByUser).WithMany().HasForeignKey(f => f.LastModifiedByUserId).OnDelete(DeleteBehavior.Restrict);
         modelBuilder.Entity<Flow>().HasOne<Folder>().WithMany().HasForeignKey(f => f.FolderId).OnDelete(DeleteBehavior.SetNull);
+        modelBuilder.Entity<SkillFolder>().HasOne(one => one.CreatedByUser).WithMany().HasForeignKey(f => f.CreatedByUserId).OnDelete(DeleteBehavior.Restrict);
+        modelBuilder.Entity<SkillFolder>().HasOne(one => one.LastModifiedByUser).WithMany().HasForeignKey(f => f.LastModifiedByUserId).OnDelete(DeleteBehavior.Restrict);
+        modelBuilder.Entity<Skill>().HasOne<SkillFolder>().WithMany().HasForeignKey(s => s.FolderId).OnDelete(DeleteBehavior.SetNull);
+        // IMPORTANT NOTE: The lower("Name") partial unique indexes on ai_SkillFolders (global and tenant scopes)
+        // are created by raw SQL in AddSkillFolders. EF Core 8 cannot model expression indexes, so they are
+        // intentionally absent here; future migrations must not recreate them.
 
         // Configure One-to-One relationship between Ticket and WorkspaceUser
         modelBuilder.Entity<Ticket>().HasOne(one => one.CreatedByUser).WithMany().HasForeignKey(f => f.CreatedByUserId).OnDelete(DeleteBehavior.Restrict);
@@ -545,6 +552,7 @@ public class WorkspaceDbContext : DbContext
     public DbSet<ResourceUserAccess> ResourceUserAccesses { get; set; }
     public DbSet<ResourceFlowAccess> ResourceFlowAccesses { get; set; }
     public DbSet<Skill> Skills { get; set; }
+    public DbSet<SkillFolder> SkillFolders { get; set; }
     public DbSet<SkillFile> SkillFiles { get; set; }
     public DbSet<SkillVersion> SkillVersions { get; set; }
     public DbSet<TenantSkill> TenantSkills { get; set; }

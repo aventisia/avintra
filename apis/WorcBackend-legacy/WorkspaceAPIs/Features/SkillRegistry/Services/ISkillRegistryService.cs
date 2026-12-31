@@ -64,6 +64,13 @@ public interface ISkillRegistryService
     Task<ServiceResponse<SkillDto>> UpdateSkillAsync(SkillDto skillDto);
 
     /// <summary>
+    /// Moves a skill into a folder or to the unfiled list.
+    /// </summary>
+    /// <param name="moveSkillToFolderDto">The skill and its target folder.</param>
+    /// <returns>The task result contains the service response indicating whether the skill was moved.</returns>
+    Task<ServiceResponse<bool>> MoveSkillToFolderAsync(MoveSkillToFolderDto moveSkillToFolderDto);
+
+    /// <summary>
     /// Deletes a skill by its ID.
     /// </summary>
     /// <param name="skillId">The ID of the skill to delete.</param>

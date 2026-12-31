@@ -1,0 +1,38 @@
+meta {
+  name: Insert tenant skill folder
+  type: http
+  seq: 1
+}
+
+post {
+  url: {{WORKSPACE_API_BASE_URL}}/skill-folder
+  body: json
+  auth: bearer
+}
+
+auth:bearer {
+  token: {{ACCESS_TOKEN}}
+}
+
+body:json {
+  {
+    "name": "Skill Folder {{$randomInt}} Alpha",
+    "description": "{{$randomLoremSentence}}",
+    "color": "emerald"
+  }
+}
+
+script:post-response {
+  const body = res.getBody();
+  test("tenant skill folder is added with 201", function() {
+    expect(res.getStatus()).to.equal(201);
+    expect(body.message).to.equal("Folder added");
+    expect(body.data.isGlobal).to.equal(false);
+    expect(body.data.skillCount).to.equal(0);
+    expect(body.data.color).to.equal("emerald");
+  });
+  if (res.getStatus() == 201) {
+    bru.setGlobalEnvVar("SKILL_FOLDER_ID", body.data.id);
+    bru.setGlobalEnvVar("SKILL_FOLDER_NAME", body.data.name);
+  }
+}

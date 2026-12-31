@@ -1,6 +1,6 @@
 import { SubmitButton } from "@avplatform/ui/buttons";
 import { CrudDialogActions, useCrudDialogDirty } from "@avplatform/ui/crud-dialog";
-import { Form, InputField, SwitchField, TextareaField } from "@avplatform/ui/form";
+import { Form, InputField, SelectField, SwitchField, TextareaField } from "@avplatform/ui/form";
 import { useListOptimisticMutation } from "@avplatform/ui/hooks";
 import { useQueryClient } from "@tanstack/react-query";
 import { useEffect } from "react";
@@ -16,15 +16,17 @@ import {
 import { skillZodSchema } from "../../constants/skill-zod-schema.constant";
 import { SkillTableDto } from "../../dtos/skill-table.dto";
 import { useDefineSkillForm } from "../../hooks/useDefineSkillForm.hook";
+import { useSkillFolderOptions } from "../../hooks/useSkillFolderOptions.hook";
 import { useTableTab } from "../../hooks/useTableTab.hook";
-import { invalidateSkillQueries } from "../../utils/skill-query.util";
+import { getSkillFoldersQueryKey, invalidateSkillQueries } from "../../utils/skill-query.util";
 
 interface SkillCrudFormProps {
   rowId: string;
   crudAction: "create" | "update";
+  initialFolderId?: string | null;
 }
 
-export const SkillCrudForm = ({ rowId, crudAction }: SkillCrudFormProps) => {
+export const SkillCrudForm = ({ rowId, crudAction, initialFolderId }: SkillCrudFormProps) => {
   const { onCloseConfirmed } = useCrudDialogDirty();
   const queryClient = useQueryClient();
 
@@ -38,10 +40,11 @@ export const SkillCrudForm = ({ rowId, crudAction }: SkillCrudFormProps) => {
     isCheckPending,
     handleInputChange,
     refineFormData,
-  } = useDefineSkillForm({ rowId, crudAction });
+  } = useDefineSkillForm({ rowId, crudAction, initialFolderId });
 
   // Use this in place DATA_QUERY_KEY to handle Personal/Shared tabs list
   const { queryKey, scope } = useTableTab();
+  const folderOptions = useSkillFolderOptions();
 
   // Define optimistic mutation to create or update the skill
   const {
@@ -69,7 +72,11 @@ export const SkillCrudForm = ({ rowId, crudAction }: SkillCrudFormProps) => {
   // Refresh detail views after an update and close the dialog once the mutation succeeds
   useEffect(() => {
     if (!isSuccess) return;
-    if (crudAction === "update") invalidateSkillQueries(queryClient, rowId);
+    if (crudAction === "update") {
+      invalidateSkillQueries(queryClient, rowId);
+    } else {
+      void queryClient.invalidateQueries({ queryKey: getSkillFoldersQueryKey() });
+    }
     onCloseConfirmed();
   }, [isSuccess, crudAction, onCloseConfirmed, queryClient, rowId]);
 
@@ -82,6 +89,15 @@ export const SkillCrudForm = ({ rowId, crudAction }: SkillCrudFormProps) => {
         disabled={crudAction !== "create"}
       />
       <TextareaField {...descriptionProps} />
+      {crudAction === "create" && (
+        <SelectField
+          name="folderId"
+          label="Folder"
+          selectOptions={folderOptions}
+          placeholder="No folder"
+          description="Optional. Folders only organize the list."
+        />
+      )}
       {crudAction === "create" && scope === "space" && <SwitchField {...isTenantWideAccessProps} />}
       {crudAction !== "create" && <SwitchField {...isDisabledProps} />}
       <CrudDialogActions>

@@ -1,0 +1,84 @@
+meta {
+  name: Insert skill in a folder
+  type: http
+  seq: 45
+}
+
+post {
+  url: {{WORKSPACE_API_BASE_URL}}/skill-registry
+  body: json
+  auth: bearer
+}
+
+auth:bearer {
+  token: {{ACCESS_TOKEN}}
+}
+
+body:json {
+  {
+    "name": "placeholder",
+    "description": "Skill created in a folder",
+    "folderId": "{{INSERT_SKILL_FOLDER_ID}}",
+    "isGlobal": false,
+    "isTenantWideAccess": false,
+    "isActive": true,
+    "isDisabled": false
+  }
+}
+
+script:pre-request {
+  const baseUrl = bru.getEnvVar("WORKSPACE_API_BASE_URL");
+  const headers = {
+    Authorization: `Bearer ${bru.getEnvVar("ACCESS_TOKEN")}`,
+    "Content-Type": "application/json",
+  };
+  const folder = await bru.sendRequest({
+    url: `${baseUrl}/skill-folder`,
+    method: "POST",
+    headers,
+    data: { name: `Skill In Folder ${Date.now()}`, color: "emerald" },
+  });
+  const folderId = folder?.data?.data?.id;
+  if (!folderId) {
+    throw new Error("Could not create a skill folder: " + JSON.stringify(folder?.data));
+  }
+  bru.setVar("INSERT_SKILL_FOLDER_ID", folderId);
+  bru.setVar("INSERT_SKILL_NAME", `in-folder-${Date.now()}`);
+  req.setBody({
+    name: bru.getVar("INSERT_SKILL_NAME"),
+    description: "Skill created in a folder",
+    folderId,
+    isGlobal: false,
+    isTenantWideAccess: false,
+    isActive: true,
+    isDisabled: false,
+  });
+}
+
+tests {
+  test("creates the skill with its folder id", function () {
+    expect(res.status).to.equal(201);
+    expect(res.body.data.folderId).to.equal(bru.getVar("INSERT_SKILL_FOLDER_ID"));
+  });
+}
+
+script:post-response {
+  const baseUrl = bru.getEnvVar("WORKSPACE_API_BASE_URL");
+  const headers = {
+    Authorization: `Bearer ${bru.getEnvVar("ACCESS_TOKEN")}`,
+    "Content-Type": "application/json",
+  };
+  const skillId = res.getBody()?.data?.id;
+  if (skillId) {
+    await bru.sendRequest({
+      url: `${baseUrl}/skill-registry/${skillId}`,
+      method: "DELETE",
+      headers,
+    });
+  }
+  await bru.sendRequest({
+    url: `${baseUrl}/skill-folder/${bru.getVar("INSERT_SKILL_FOLDER_ID")}`,
+    method: "DELETE",
+    headers,
+  });
+}

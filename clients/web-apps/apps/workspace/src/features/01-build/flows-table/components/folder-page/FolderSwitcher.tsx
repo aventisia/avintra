@@ -5,12 +5,12 @@ import { DropdownMenu } from "radix-ui";
 import { useNavigate } from "react-router-dom";
 
 import NewAgentIcon from "@/components/NewAgentIcon";
+import { FolderMark } from "@/components/folder/FolderMark";
+import { getFolderColor } from "@/utils/folder-color.util";
 
 import { useAgentsPagePaths } from "../../hooks/useAgentsPagePaths.hook";
 import { useFolderFormDialog } from "../../hooks/useFolderFormDialog.hook";
 import { FolderSummary } from "../../types/folder-summary.type";
-import { getFolderColor } from "../../utils/folder-color.util";
-import { FolderMark } from "../folder/FolderMark";
 
 const CURRENT_FOLDER_ITEM_CLASS_NAME =
   "relative font-medium before:absolute before:inset-y-2 before:left-0 before:w-[3px] before:rounded-full";

@@ -2621,6 +2621,7 @@ public class FlowBuilderService : IFlowBuilderService
                     Id = Guid.NewGuid(),
                     Name = devSkill.Name,
                     Description = devSkill.Description,
+                    FolderId = devSkill.FolderId,
                     Type = devSkill.Type,
                     IsGlobal = devSkill.IsGlobal,
                     IsTenantWideAccess = devSkill.IsTenantWideAccess,

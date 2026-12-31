@@ -4,13 +4,14 @@ import { useMatch, useNavigate } from "react-router-dom";
 
 import { CardDialog } from "@/components/card-dialog/CardDialog";
 import { CardDialogButton } from "@/components/card-dialog/CardDialogButton";
+import { FolderMark } from "@/components/folder/FolderMark";
+import { getFolderColor } from "@/utils/folder-color.util";
 import { pluralize } from "@/utils/pluralize.util";
 
 import { AGENTS_PAGE_PATH, FOLDER_PAGE_PATH_PATTERN } from "../../constants";
 import { FoldersTableRowDto } from "../../dtos/folders-table-row.dto";
 import { useDeleteFolder } from "../../hooks/useDeleteFolder.hook";
-import { getFolderColor } from "../../utils/folder-color.util";
-import { AgentsRootMark, FolderMark } from "../folder/FolderMark";
+import { AgentsRootMark } from "../folder/AgentsRootMark";
 
 type FolderDeleteDialogProps = {
   isOpen: boolean;

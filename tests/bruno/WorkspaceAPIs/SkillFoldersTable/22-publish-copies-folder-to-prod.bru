@@ -1,0 +1,248 @@
+meta {
+  name: Publish copies the folder to the Prod skill copy
+  type: http
+  seq: 22
+}
+
+put {
+  url: {{WORKSPACE_API_BASE_URL}}/flow/publish
+  body: json
+  auth: bearer
+}
+
+auth:bearer {
+  token: {{SKILL_FOLDER_OM_TOKEN}}
+}
+
+body:json {
+  {
+    "id": "{{SKILL_FOLDER_PUBLISH_VERSION_ID}}",
+    "flowId": "{{SKILL_FOLDER_PUBLISH_FLOW_ID}}",
+    "name": "{{SKILL_FOLDER_PUBLISH_FLOW_NAME}}",
+    "type": "Agent"
+  }
+}
+
+script:pre-request {
+  const baseUrl = bru.getEnvVar("WORKSPACE_API_BASE_URL");
+  const login = await bru.sendRequest({
+    url: `${bru.getEnvVar("ACCOUNTS_API_BASE_URL")}/auth/login`,
+    method: "POST",
+    data: { email: bru.getEnvVar("OM_EMAIL"), pwd: bru.getEnvVar("OM_PWD") },
+  });
+  const token = login?.data?.data?.accessToken;
+  if (!token) {
+    throw new Error("OM login failed; set OM_EMAIL and OM_PWD");
+  }
+  const headers = { Authorization: `Bearer ${token}`, "Content-Type": "application/json" };
+
+  const folderA = await bru.sendRequest({
+    url: `${baseUrl}/skill-folder`,
+    method: "POST",
+    headers,
+    data: { name: `Prod Copy Folder A ${Date.now()}`, color: "emerald" },
+  });
+  const folderAId = folderA?.data?.data?.id;
+  if (!folderAId) {
+    throw new Error("Could not create folder A: " + JSON.stringify(folderA?.data));
+  }
+  const folderB = await bru.sendRequest({
+    url: `${baseUrl}/skill-folder`,
+    method: "POST",
+    headers,
+    data: { name: `Prod Copy Folder B ${Date.now()}`, color: "sky" },
+  });
+  const folderBId = folderB?.data?.data?.id;
+  if (!folderBId) {
+    throw new Error("Could not create folder B: " + JSON.stringify(folderB?.data));
+  }
+
+  const skillName = `prod-folder-copy-${Date.now()}`;
+  const skill = await bru.sendRequest({
+    url: `${baseUrl}/skill-registry`,
+    method: "POST",
+    headers,
+    data: {
+      name: skillName,
+      description: "Skill whose Prod copy inherits its folder",
+      folderId: folderAId,
+      isGlobal: false,
+      isTenantWideAccess: false,
+      isActive: true,
+      isDisabled: false,
+    },
+  });
+  const skillId = skill?.data?.data?.id;
+  if (!skillId) {
+    throw new Error("Could not create the skill: " + JSON.stringify(skill?.data));
+  }
+
+  const flow = await bru.sendRequest({
+    url: `${baseUrl}/flow`,
+    method: "POST",
+    headers,
+    data: {
+      type: "Agent",
+      name: `Folder Prod Copy Flow ${Date.now()}`,
+      description: "Publishes a skill in a folder",
+    },
+  });
+  const flowId = flow?.data?.data?.id;
+  const flowName = flow?.data?.data?.name;
+  if (!flowId) {
+    throw new Error("Could not create the flow: " + JSON.stringify(flow?.data));
+  }
+
+  const versions = await bru.sendRequest({
+    url: `${baseUrl}/flow-version/list/${flowId}`,
+    method: "GET",
+    headers,
+  });
+  const version = (versions?.data?.data ?? []).find((item) => item.versionNumber === 1);
+  if (!version?.id) {
+    throw new Error("Could not find the flow's first version: " + JSON.stringify(versions?.data));
+  }
+
+  const assigned = await bru.sendRequest({
+    url: `${baseUrl}/resource-flows/assign`,
+    method: "POST",
+    headers,
+    data: { resourceType: "Skill", resourceId: skillId, flowIds: [flowId] },
+  });
+  if (assigned?.status !== 200) {
+    throw new Error("Could not assign the skill to the flow: " + JSON.stringify(assigned?.data));
+  }
+
+  const graph = {
+    nodes: [
+      {
+        id: "node-1",
+        type: "toolNode",
+        data: {
+          name: "node-1",
+          label: "node-1",
+          outputs: [],
+          inputs: [{ key: "__SkillsConfig__", value: { skills: [skillName] } }],
+        },
+      },
+    ],
+    edges: [],
+  };
+  const saved = await bru.sendRequest({
+    url: `${baseUrl}/flow/save`,
+    method: "PUT",
+    headers,
+    data: {
+      id: flowId,
+      versionId: version.id,
+      thumbnail: "none",
+      reactFlowObject: JSON.stringify(graph),
+    },
+  });
+  if (saved?.status !== 200) {
+    throw new Error("Could not save the flow graph: " + JSON.stringify(saved?.data));
+  }
+
+  bru.setVar("SKILL_FOLDER_OM_TOKEN", token);
+  bru.setVar("SKILL_FOLDER_PUBLISH_FOLDER_A_ID", folderAId);
+  bru.setVar("SKILL_FOLDER_PUBLISH_FOLDER_B_ID", folderBId);
+  bru.setVar("SKILL_FOLDER_PUBLISH_SKILL_ID", skillId);
+  bru.setVar("SKILL_FOLDER_PUBLISH_SKILL_NAME", skillName);
+  bru.setVar("SKILL_FOLDER_PUBLISH_FLOW_ID", flowId);
+  bru.setVar("SKILL_FOLDER_PUBLISH_FLOW_NAME", flowName);
+  bru.setVar("SKILL_FOLDER_PUBLISH_VERSION_ID", version.id);
+  req.setBody({ id: version.id, flowId, name: flowName, type: "Agent" });
+}
+
+script:post-response {
+  test("publishing the flow succeeds", function() {
+    expect(res.getStatus()).to.equal(200);
+    expect(res.getBody().data).to.equal(true);
+  });
+
+  const baseUrl = bru.getEnvVar("WORKSPACE_API_BASE_URL");
+  const token = bru.getVar("SKILL_FOLDER_OM_TOKEN");
+  const skillName = bru.getVar("SKILL_FOLDER_PUBLISH_SKILL_NAME");
+  const folderA = bru.getVar("SKILL_FOLDER_PUBLISH_FOLDER_A_ID");
+  const folderB = bru.getVar("SKILL_FOLDER_PUBLISH_FOLDER_B_ID");
+  const devSkillId = bru.getVar("SKILL_FOLDER_PUBLISH_SKILL_ID");
+  const flowId = bru.getVar("SKILL_FOLDER_PUBLISH_FLOW_ID");
+  const flowName = bru.getVar("SKILL_FOLDER_PUBLISH_FLOW_NAME");
+  const versionId = bru.getVar("SKILL_FOLDER_PUBLISH_VERSION_ID");
+  const devHeaders = { Authorization: `Bearer ${token}`, "Content-Type": "application/json" };
+  const prodHeaders = { ...devHeaders, "X-Env-Type": "Prod" };
+
+  const readSkill = async (skillId, headers) => {
+    const response = await bru.sendRequest({
+      url: `${baseUrl}/skill-registry/${skillId}`,
+      method: "GET",
+      headers,
+    });
+    return response?.data?.data;
+  };
+  const findProdSkill = async () => {
+    const response = await bru.sendRequest({
+      url: `${baseUrl}/skill-registry/list`,
+      method: "GET",
+      headers: prodHeaders,
+    });
+    return (response?.data?.data ?? []).find((skill) => skill.name === skillName);
+  };
+
+  const prodSkill = await findProdSkill();
+  test("the first publish puts the Prod copy in the Dev skill's folder", function() {
+    expect(prodSkill).to.not.equal(undefined);
+    expect(prodSkill.folderId).to.equal(folderA);
+  });
+  if (!prodSkill?.id) return;
+  bru.setVar("SKILL_FOLDER_PUBLISH_PROD_SKILL_ID", prodSkill.id);
+
+  const prodMove = await bru.sendRequest({
+    url: `${baseUrl}/skill-registry/folder`,
+    method: "PUT",
+    headers: prodHeaders,
+    data: { skillId: prodSkill.id, folderId: folderB },
+  });
+  const devSkillAfterProdMove = await readSkill(devSkillId, devHeaders);
+  const movedProdSkill = await readSkill(prodSkill.id, prodHeaders);
+  test("moving the Prod skill succeeds and leaves the Dev skill in its folder", function() {
+    expect(prodMove.status).to.equal(200);
+    expect(devSkillAfterProdMove.folderId).to.equal(folderA);
+    expect(movedProdSkill.folderId).to.equal(folderB);
+  });
+
+  const devMove = await bru.sendRequest({
+    url: `${baseUrl}/skill-registry/folder`,
+    method: "PUT",
+    headers: devHeaders,
+    data: { skillId: devSkillId, folderId: null },
+  });
+  const devSkillAfterDevMove = await readSkill(devSkillId, devHeaders);
+  const prodSkillAfterDevMove = await readSkill(prodSkill.id, prodHeaders);
+  test("moving the Dev skill leaves the Prod skill in its folder", function() {
+    expect(devMove.status).to.equal(200);
+    expect(devSkillAfterDevMove.folderId).to.equal(null);
+    expect(prodSkillAfterDevMove.folderId).to.equal(folderB);
+  });
+
+  const republish = await bru.sendRequest({
+    url: `${baseUrl}/flow/publish`,
+    method: "PUT",
+    headers: devHeaders,
+    data: { id: versionId, flowId, name: flowName, type: "Agent" },
+  });
+  const prodSkillAfterRepublish = await readSkill(prodSkill.id, prodHeaders);
+  test("republishing after a Dev move keeps the Prod folder", function() {
+    expect(republish.status).to.equal(200);
+    expect(prodSkillAfterRepublish.folderId).to.equal(folderB);
+  });
+
+  for (const folderId of [folderA, folderB]) {
+    if (!folderId) continue;
+    await bru.sendRequest({
+      url: `${baseUrl}/skill-folder/${folderId}`,
+      method: "DELETE",
+      headers: devHeaders,
+    });
+  }
+}

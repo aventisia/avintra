@@ -17,6 +17,11 @@ public class ImportSkillFromGitHubDto
     public string? Description { get; set; }
 
     /// <summary>
+    /// Gets or sets the ID of the folder the imported skill belongs to, or null when it is unfiled.
+    /// </summary>
+    public Guid? FolderId { get; set; }
+
+    /// <summary>
     /// Gets or sets the public GitHub repo, subfolder, or raw SKILL.md URL to import from. Max-2048 characters.
     /// </summary>
     [StringLength(2048)]

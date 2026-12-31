@@ -1,9 +1,10 @@
 import { useCrudDialogUrlState } from "@avplatform/ui/crud-dialog";
 import { PlusIcon } from "@phosphor-icons/react";
 
+import { FolderMark } from "@/components/folder/FolderMark";
+import { getFolderColor } from "@/utils/folder-color.util";
+
 import { FoldersTableRowDto } from "../../dtos/folders-table-row.dto";
-import { getFolderColor } from "../../utils/folder-color.util";
-import { FolderMark } from "../folder/FolderMark";
 
 /**
  * Empty folder page: explains how agents get into a folder and offers to create one here.

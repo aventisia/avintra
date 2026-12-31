@@ -145,6 +145,14 @@ public class ManageTenantService : IManageTenantService
             if (!await DeleteEntitiesAsync(_unitOfWork.CodeAuditSettingsRepo, s => s.TenantId == tenantIdToBeDeleted, nameof(CodeAuditSettings), tenantIdToBeDeleted, ignoreQueryFilters: true))
                 return serviceResponse;
 
+            // IMPORTANT NOTE: Delete SkillFolder before WorkspaceUser because its user foreign keys restrict deletion.
+            if (!await DeleteEntitiesAsync(_unitOfWork.SkillFolderRepo, f => !f.IsGlobal && f.TenantId == tenantIdToBeDeleted, nameof(SkillFolder), tenantIdToBeDeleted, ignoreQueryFilters: true))
+                return serviceResponse;
+
+            // IMPORTANT NOTE: Platform folders survive tenant deletion, so their user keys must move to the caller before WorkspaceUser rows go.
+            if (!await ReassignGlobalSkillFoldersAsync(tenantIdToBeDeleted))
+                return serviceResponse;
+
             // Delete WorkspaceUser
             if (!await DeleteEntitiesAsync(_unitOfWork.WorkspaceUserRepo, w => w.TenantId == tenantIdToBeDeleted, nameof(WorkspaceUser), tenantIdToBeDeleted))
                 return serviceResponse;
@@ -162,6 +170,43 @@ public class ManageTenantService : IManageTenantService
 
         // Return service response
         return serviceResponse;
+    }
+
+    // Helper: Moves platform folder user references off the departing tenant's users.
+    private async Task<bool> ReassignGlobalSkillFoldersAsync(Guid tenantIdToBeDeleted)
+    {
+        var tenantUserIds = await _unitOfWork.WorkspaceUserRepo
+            .GetByConditionAsync(w => w.TenantId == tenantIdToBeDeleted)
+            .Select(w => w.Id)
+            .ToListAsync();
+        if (tenantUserIds.Count == 0)
+            return true;
+
+        var globalFolders = await _unitOfWork.SkillFolderRepo
+            .GetByConditionAsync(f =>
+                f.IsGlobal &&
+                (tenantUserIds.Contains(f.CreatedByUserId) || tenantUserIds.Contains(f.LastModifiedByUserId)))
+            .IgnoreQueryFilters()
+            .ToListAsync();
+        if (globalFolders.Count == 0)
+            return true;
+
+        foreach (var folder in globalFolders)
+        {
+            if (tenantUserIds.Contains(folder.CreatedByUserId))
+                folder.CreatedByUserId = _userId;
+            if (tenantUserIds.Contains(folder.LastModifiedByUserId))
+                folder.LastModifiedByUserId = _userId;
+        }
+
+        _unitOfWork.SkillFolderRepo.Update(globalFolders);
+        if (!await _unitOfWork.SaveAsync())
+        {
+            _logger.LogError($"Context SaveChanges failed while reassigning global {nameof(SkillFolder)} records from tenant {tenantIdToBeDeleted}.");
+            return false;
+        }
+
+        return true;
     }
 
     // Helper: To delete entities with a common pattern

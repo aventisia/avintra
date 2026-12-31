@@ -1,0 +1,21 @@
+meta {
+  name: Delete tenant skill folder again not found
+  type: http
+  seq: 11
+}
+
+delete {
+  url: {{WORKSPACE_API_BASE_URL}}/skill-folder/{{SKILL_FOLDER_ID}}
+  body: none
+  auth: bearer
+}
+
+auth:bearer {
+  token: {{ACCESS_TOKEN}}
+}
+
+script:post-response {
+  test("deleting the same folder again returns 404", function() {
+    expect(res.getStatus()).to.equal(404);
+  });
+}

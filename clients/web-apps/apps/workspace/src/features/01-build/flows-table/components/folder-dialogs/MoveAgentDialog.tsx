@@ -10,19 +10,20 @@ import { Kbd } from "@/components/Kbd";
 import { CardDialog } from "@/components/card-dialog/CardDialog";
 import { CardDialogButton } from "@/components/card-dialog/CardDialogButton";
 import { StatusLine } from "@/components/card-dialog/StatusLine";
+import { FolderMark } from "@/components/folder/FolderMark";
+import { FOLDER_NAME_MAX_LENGTH } from "@/constants/folder-zod-schema.constant";
+import { FolderColor } from "@/types/folder-color.type";
+import { getFolderColor, getRandomFolderColor } from "@/utils/folder-color.util";
 
 import { PANEL_TRANSITION } from "../../constants/folder-motion.constant";
-import { FOLDER_NAME_MAX_LENGTH } from "../../constants/folder-zod-schema.constant";
 import { useMoveFlowToFolder } from "../../hooks/useMoveFlowToFolder.hook";
 import { useMoveTargetPicker } from "../../hooks/useMoveTargetPicker.hook";
 import { useSaveFolder } from "../../hooks/useSaveFolder.hook";
-import { FolderColor } from "../../types/folder-color.type";
 import { FolderSummary } from "../../types/folder-summary.type";
 import { MovableAgent } from "../../types/movable-agent.type";
 import { MoveTarget } from "../../types/move-target.type";
-import { getFolderColor, getRandomFolderColor } from "../../utils/folder-color.util";
 import { getMoveTargetKey } from "../../utils/move-targets.util";
-import { AgentsRootMark, FolderMark } from "../folder/FolderMark";
+import { AgentsRootMark } from "../folder/AgentsRootMark";
 import { MoveTargetOption } from "./MoveTargetOption";
 
 type MoveAgentDialogProps = {

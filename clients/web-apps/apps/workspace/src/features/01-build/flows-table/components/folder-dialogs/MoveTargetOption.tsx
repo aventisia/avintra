@@ -4,11 +4,12 @@ import { MetaLine } from "@avplatform/ui/meta-line";
 import { PlusIcon } from "@phosphor-icons/react";
 import { motion } from "motion/react";
 
+import { FolderMark } from "@/components/folder/FolderMark";
+import { getFolderColor } from "@/utils/folder-color.util";
 import { pluralize } from "@/utils/pluralize.util";
 
 import { MoveTarget } from "../../types/move-target.type";
-import { getFolderColor } from "../../utils/folder-color.util";
-import { AgentsRootMark, FolderMark } from "../folder/FolderMark";
+import { AgentsRootMark } from "../folder/AgentsRootMark";
 
 type MoveTargetOptionProps = {
   id: string;
