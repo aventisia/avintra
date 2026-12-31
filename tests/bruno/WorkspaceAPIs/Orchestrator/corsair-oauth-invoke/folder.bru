@@ -1,0 +1,9 @@
+meta {
+  name: Corsair steps with a delegated OAuth credential
+  seq: 91
+}
+
+docs {
+  > A flow's Corsair step must accept an OAuth credential. The fixture is never signed in, so the invoke
+  > gets as far as the provider connection and fails there, not on the credential's type.
+}
