@@ -1,0 +1,41 @@
+meta {
+  name: Insert platform folder forbidden for tenant admin
+  type: http
+  seq: 15
+}
+
+post {
+  url: {{WORKSPACE_API_BASE_URL}}/skill-folder/platform
+  body: json
+  auth: bearer
+}
+
+auth:bearer {
+  token: {{SKILL_FOLDER_TA_TOKEN}}
+}
+
+body:json {
+  {
+    "name": "TA Platform Folder {{$randomInt}}",
+    "color": "violet"
+  }
+}
+
+script:pre-request {
+  const login = await bru.sendRequest({
+    url: `${bru.getEnvVar("ACCOUNTS_API_BASE_URL")}/auth/login`,
+    method: "POST",
+    data: { email: bru.getEnvVar("TA_EMAIL"), pwd: bru.getEnvVar("TA_PWD") },
+  });
+  const token = login?.data?.data?.accessToken;
+  if (!token) {
+    throw new Error("TA login failed; set TA_EMAIL and TA_PWD");
+  }
+  bru.setVar("SKILL_FOLDER_TA_TOKEN", token);
+}
+
+script:post-response {
+  test("a tenant admin cannot create a platform folder", function() {
+    expect(res.getStatus()).to.equal(403);
+  });
+}

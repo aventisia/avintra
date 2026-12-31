@@ -1,0 +1,71 @@
+meta {
+  name: Delete platform skill folder
+  type: http
+  seq: 9
+}
+
+delete {
+  url: {{WORKSPACE_API_BASE_URL}}/skill-folder/platform/{{PLATFORM_SKILL_FOLDER_ID}}
+  body: none
+  auth: none
+}
+
+script:pre-request {
+  const login = await bru.sendRequest({
+    url: `${bru.getEnvVar("ACCOUNTS_API_BASE_URL")}/auth/login`,
+    method: "POST",
+    data: { email: bru.getEnvVar("SA_EMAIL"), pwd: bru.getEnvVar("SA_PWD") },
+  });
+  const token = login?.data?.data?.accessToken;
+  if (!token) {
+    throw new Error("SA login failed; set SA_EMAIL and SA_PWD");
+  }
+  req.setHeader("Authorization", `Bearer ${token}`);
+}
+
+script:post-response {
+  test("platform folder is deleted with 200", function() {
+    expect(res.getStatus()).to.equal(200);
+    expect(res.getBody().message).to.equal("Folder deleted");
+  });
+
+  const baseUrl = bru.getEnvVar("WORKSPACE_API_BASE_URL");
+  const headers = {
+    Authorization: `Bearer ${bru.getGlobalEnvVar("ACCESS_TOKEN")}`,
+    "Content-Type": "application/json",
+  };
+
+  const unfiledSkill = await bru.sendRequest({
+    url: `${baseUrl}/skill-registry/${bru.getGlobalEnvVar("MERGE_TENANT_SKILL_ID")}`,
+    method: "GET",
+    headers,
+  });
+  test("deleting the platform folder keeps the skill and unfiles it", function() {
+    expect(unfiledSkill.status).to.equal(200);
+    expect(unfiledSkill?.data?.data?.folderId).to.equal(null);
+  });
+
+  const otherSkillId = bru.getGlobalEnvVar("MERGE_OTHER_SKILL_ID");
+  const otherFolderId = bru.getGlobalEnvVar("MERGE_OTHER_FOLDER_ID");
+  if (bru.getGlobalEnvVar("MERGE_TENANT_SKILL_ID")) {
+    await bru.sendRequest({
+      url: `${baseUrl}/skill-registry/${bru.getGlobalEnvVar("MERGE_TENANT_SKILL_ID")}`,
+      method: "DELETE",
+      headers,
+    });
+  }
+  if (otherSkillId) {
+    await bru.sendRequest({
+      url: `${baseUrl}/skill-registry/${otherSkillId}`,
+      method: "DELETE",
+      headers,
+    });
+  }
+  if (otherFolderId) {
+    await bru.sendRequest({
+      url: `${baseUrl}/skill-folder/${otherFolderId}`,
+      method: "DELETE",
+      headers,
+    });
+  }
+}

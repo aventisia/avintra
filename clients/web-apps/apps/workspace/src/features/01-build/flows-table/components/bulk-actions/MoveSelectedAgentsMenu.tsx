@@ -3,14 +3,15 @@ import { TableCNActionBarItem } from "@avplatform/ui/table-cn";
 import { FolderOpenIcon } from "@phosphor-icons/react";
 import { DropdownMenu } from "radix-ui";
 
+import { FolderMark } from "@/components/folder/FolderMark";
+import { getFolderColor } from "@/utils/folder-color.util";
 import { pluralize } from "@/utils/pluralize.util";
 
 import { FlowsTableDto } from "../../dtos/flows-table-dto";
 import { useFetchFolders } from "../../hooks/useFetchFolders.hook";
 import { useMoveFlowToFolder } from "../../hooks/useMoveFlowToFolder.hook";
 import { canMoveAgent } from "../../utils/agent-drag.util";
-import { getFolderColor } from "../../utils/folder-color.util";
-import { AgentsRootMark, FolderMark } from "../folder/FolderMark";
+import { AgentsRootMark } from "../folder/AgentsRootMark";
 
 type MoveSelectedAgentsMenuProps = {
   agents: FlowsTableDto[];

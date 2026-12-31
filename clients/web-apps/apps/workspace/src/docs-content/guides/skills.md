@@ -13,6 +13,20 @@ Every Configure page has a **Dev** / **Prod** switch next to the **Configure** h
 - **All** — your own skills and the skills shared with you.
 - **Library** — ready-made skills provided by Avintra. These are read-only.
 
+## Folders
+
+Folders group related skills so a long list is easier to browse. Each skills page lists folders first, then the skills that are in no folder. A folder shows its name, its description and how many of the skills on that tab are inside it. Clicking a folder opens a page with its skills, a search that covers only that folder, and a breadcrumb back to the list and tab you came from.
+
+- **Who manages folders.** Super admins create, edit and delete platform folders on the platform **Skills library**. Tenant admins and orchestration managers create, edit and delete tenant folders on the tenant **Skills library**, on its **Tenant** tab. Platform folders appear in every tenant and are marked **Global**; they cannot be edited or deleted from a tenant. Everyone on **Configure → Skills** sees both kinds of folders but cannot create, edit or delete them. The server refuses folder changes from anyone without the required role.
+- **Folder names and merging.** A folder name is required, up to 50 characters, and unique ignoring case within its scope. A tenant folder cannot take a platform folder's name or another folder name in the same tenant. If a super admin creates or renames a platform folder to a name a tenant already uses, that tenant's folder merges into the platform folder: its skills move into the platform folder and the tenant folder disappears. Descriptions are up to 250 characters.
+- **Which folders a skill can use.** Platform skills can go only in platform folders. Tenant skills and your own custom skills can go in platform folders or your own tenant's folders. No skill can go in another tenant's folder. Folders are one level deep and a skill belongs to one folder or none.
+- **Creating in a folder.** The **Create skill** dialog, for both **Custom** and **GitHub** imports, has an optional **Folder** picker listing the folders the skill can use. Creating a skill from inside a folder preselects that folder.
+- **Moving skills.** A skill's **⋮** menu has **Move to folder…**, and **Remove from folder** when the skill is in a folder. You can also drag a skill card onto a folder. Moving your own custom skill requires Owner or Edit access to it. Any tenant admin or orchestration manager can move any tenant skill, and any super admin can move any platform skill. In **Prod**, moving follows the same OM-only rule as other edits.
+- **Searching.** Searching a skills page finds matching folders and matching skills in any folder; a skill found inside a folder shows its folder's name. Searching inside a folder covers only that folder.
+- **Library tabs.** The **Library** tab and the tenant library's **Platform** tab are read-only and hide folders with nothing in them. On the **Library** tab, tenant and platform skills filed under the same folder appear together in one folder.
+- **Deleting a folder.** Deleting a folder asks for confirmation, states how many skills it holds, and returns its skills to the unfiled list. No skill is deleted. Deleting a platform folder counts skills across all tenants and users without naming them.
+- **Folders never grant access.** People see only the skills they could already see, so a folder's count can differ from person to person. Folders do not affect version history: reverting a skill leaves it in its current folder. Existing skills start in no folder. Publishing an agent that creates a skill's **Prod** copy puts the copy in the **Dev** skill's folder; after that, moving one does not move the other.
+
 ## The cards
 
 Skills are displayed as **cards** in a grid (not a table). Each card shows:
@@ -26,12 +40,14 @@ Each card has a **⋮** menu with actions such as:
 
 - **Open** — view the skill and its files.
 - **Edit** — change the skill's description.
+- **Move to folder…** — move the skill into a folder you can use.
+- **Remove from folder** — return the skill to the unfiled list.
 - **Assign agents** — choose which agents can use the skill.
 - **Share** — share the skill with other users.
 - **Delete** — remove the skill.
 - **Remove access** — removes a skill shared with you from your list.
 
-Library skills only offer **Open**.
+Library skills only offer **Open**, the folder actions you are allowed to use, and the library enable or disable toggles.
 
 ## Creating a skill
 
@@ -39,6 +55,7 @@ Click the **Create skill** button. Fill in:
 
 - **Unique name** — _Required._ A unique, descriptive name.
 - **Description** — _Optional_, but recommended.
+- **Folder** — _Optional._ Pick an existing folder, or leave it as **No folder**. Inside a folder, that folder is preselected.
 
 After creating the skill, open it and use **Add file** to upload the files that define what the skill does.
 

@@ -513,9 +513,15 @@ public class SkillRegistryService : ISkillRegistryService
                 return serviceResponse;
             }
 
+            var isGlobalPlatformSkill = isLibrarySkill && skillDto.IsGlobal;
+            var (folderError, folderStatusCode) = await ValidateFolderAssignmentAsync(skillDto.FolderId, isGlobalPlatformSkill);
+            if (folderError != null)
+                return serviceResponse.Update(folderError, folderStatusCode);
+
             // Map DTO to entity, keeping the requested library type for admins,
             // and set audit fields.
             var newSkill = skillDto.Adapt<Skill>();
+            newSkill.FolderId = skillDto.FolderId;
             newSkill.Type = isLibrarySkill ? ComponentTypeEnum.Platform : ComponentTypeEnum.Custom;
             newSkill.IsGlobal = isLibrarySkill && skillDto.IsGlobal;
             newSkill.EnvType = _currentTenantService.CurrentEnvType;
@@ -653,6 +659,11 @@ public class SkillRegistryService : ISkillRegistryService
                 return serviceResponse;
             }
 
+            var isGlobalPlatformSkill = isLibrarySkill && importDto.IsGlobal;
+            var (folderError, folderStatusCode) = await ValidateFolderAssignmentAsync(importDto.FolderId, isGlobalPlatformSkill);
+            if (folderError != null)
+                return serviceResponse.Update(folderError, folderStatusCode);
+
             if (!SkillRegistryHelpers.TryParseGitHubUrl(importDto.GitHubUrl, out var location, out var parseError) || location is null)
             {
                 serviceResponse.Message = parseError;
@@ -692,6 +703,7 @@ public class SkillRegistryService : ISkillRegistryService
                 SpaceId = null,
                 Name = importDto.Name,
                 Description = string.IsNullOrWhiteSpace(importDto.Description) ? parsed.Value.Description : importDto.Description,
+                FolderId = importDto.FolderId,
                 Type = isLibrarySkill ? ComponentTypeEnum.Platform : ComponentTypeEnum.Custom,
                 EnvType = _currentTenantService.CurrentEnvType,
                 CreatedByUserId = _userId,
@@ -1014,6 +1026,96 @@ public class SkillRegistryService : ISkillRegistryService
         catch (Exception ex)
         {
             _logger.LogError(ex, "Error updating skill for user {UserId}", _userId);
+        }
+
+        return serviceResponse;
+    }
+
+    /// <summary>
+    /// Moves a skill into a folder or to the unfiled list.
+    /// </summary>
+    public async Task<ServiceResponse<bool>> MoveSkillToFolderAsync(MoveSkillToFolderDto moveSkillToFolderDto)
+    {
+        var serviceResponse = ServiceResponse<bool>.Create("Failed to move skill", 500);
+
+        try
+        {
+            if (moveSkillToFolderDto.SkillId == Guid.Empty)
+                return serviceResponse.Update("A valid skill ID is required", 400);
+
+            var currentTenantId = _currentTenantService.CurrentTenantId;
+            var currentSpaceId = _currentTenantService.CurrentSpaceId;
+            var currentEnv = _currentTenantService.CurrentEnvType;
+            var skill = await _unitOfWork.SkillRepo
+                .GetByConditionAsync(w =>
+                    w.Id == moveSkillToFolderDto.SkillId &&
+                    (
+                        (
+                            w.Type == ComponentTypeEnum.Platform &&
+                            (w.IsGlobal || w.TenantId == currentTenantId)
+                        ) ||
+                        (
+                            w.Type != ComponentTypeEnum.Platform &&
+                            w.TenantId == currentTenantId &&
+                            w.EnvType == currentEnv &&
+                            (currentSpaceId == Guid.Empty ? w.SpaceId == null : w.SpaceId == currentSpaceId)
+                        )
+                    ))
+                .IgnoreQueryFilters()
+                .FirstOrDefaultAsync();
+
+            if (skill == null)
+                return serviceResponse.Update("Skill not found", 404);
+
+            var prodUpdateBlock = ProdResourceUpdateGuard.Validate<bool>(
+                skill.EnvType,
+                _userManagementGuardService.HasRole(CustomRolesEnum.OM.ToString()),
+                "skill");
+            if (prodUpdateBlock != null)
+                return prodUpdateBlock;
+
+            if (skill.Type == ComponentTypeEnum.Platform)
+            {
+                if (LacksLibraryWriteRole(skill))
+                    return serviceResponse.Update("You do not have access to move this skill", 403);
+            }
+            else
+            {
+                var (canEdit, _) = await _resourceUserAccessService.GetResourceAccessAsync(
+                    _userId,
+                    skill.Id,
+                    ResourceTypeEnum.Skill,
+                    skill.CreatedByUserId,
+                    false,
+                    new[]
+                    {
+                        ResourceAccessTypeEnum.Owner,
+                        ResourceAccessTypeEnum.Edit,
+                    });
+
+                if (!canEdit)
+                    return serviceResponse.Update("You do not have access to move this skill", 403);
+            }
+
+            var isGlobalPlatformSkill = skill.Type == ComponentTypeEnum.Platform && skill.IsGlobal;
+            var (folderError, folderStatusCode) = await ValidateFolderAssignmentAsync(moveSkillToFolderDto.FolderId, isGlobalPlatformSkill);
+            if (folderError != null)
+                return serviceResponse.Update(folderError, folderStatusCode);
+
+            skill.FolderId = moveSkillToFolderDto.FolderId;
+            skill.LastModifiedByUserId = _userId;
+            skill.LastModifiedOn = DateTimeOffset.UtcNow;
+
+            _unitOfWork.SkillRepo.Update(skill);
+
+            if (!await _unitOfWork.SaveAsync())
+                return serviceResponse;
+
+            return serviceResponse.Update("Skill moved", 200, true);
+        }
+        catch (Exception ex)
+        {
+            _logger.LogError(ex, "Error moving skill {SkillId} for user {UserId}", moveSkillToFolderDto.SkillId, _userId);
         }
 
         return serviceResponse;
@@ -1509,6 +1611,24 @@ public class SkillRegistryService : ISkillRegistryService
         return skill.IsGlobal
             ? !_userManagementGuardService.HasRole(CustomRolesEnum.SA.ToString())
             : !LibrarySkillVisibility.IsLibraryAdmin(_userManagementGuardService);
+    }
+
+    private async Task<(string? Error, int StatusCode)> ValidateFolderAssignmentAsync(Guid? folderId, bool isGlobalPlatformSkill)
+    {
+        if (!folderId.HasValue)
+            return (null, 200);
+
+        var folder = await _unitOfWork.SkillFolderRepo
+            .GetByConditionAsync(f => f.Id == folderId.Value)
+            .FirstOrDefaultAsync();
+
+        if (folder == null)
+            return ("Folder not found", 404);
+
+        if (isGlobalPlatformSkill && !folder.IsGlobal)
+            return ("Platform skills can only be placed in platform folders", 400);
+
+        return (null, 200);
     }
 
     /// <summary>

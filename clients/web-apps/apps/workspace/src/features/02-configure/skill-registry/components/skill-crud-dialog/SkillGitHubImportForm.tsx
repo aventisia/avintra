@@ -1,6 +1,6 @@
 import { SubmitButton } from "@avplatform/ui/buttons";
 import { CrudDialogActions, useCrudDialogDirty } from "@avplatform/ui/crud-dialog";
-import { Form, InputField, TextareaField } from "@avplatform/ui/form";
+import { Form, InputField, SelectField, TextareaField } from "@avplatform/ui/form";
 import { useCheckAvailability } from "@avplatform/ui/hooks";
 import { toast } from "@avplatform/ui/sonner";
 import type { CustomFormMessage } from "@avplatform/ui/types";
@@ -12,7 +12,7 @@ import { useNavigate } from "react-router-dom";
 import { z } from "zod";
 
 import { isSkillNameAvailable } from "../../apis/skill-registry.apis";
-import { SKILL_SCOPE_BASE_PATHS } from "../../constants";
+import { NO_SKILL_FOLDER_VALUE, SKILL_SCOPE_BASE_PATHS } from "../../constants";
 import {
   descriptionProps,
   githubUrlProps,
@@ -27,17 +27,20 @@ import { useSkillScope } from "../../contexts/skill-scope.context";
 import { ComponentTypeEnum } from "../../enums/component-type.enum";
 import { useImportSkillFromGitHub } from "../../hooks/useImportSkillFromGitHub.hook";
 import { usePreviewSkillFromGitHub } from "../../hooks/usePreviewSkillFromGitHub.hook";
+import { useSkillFolderOptions } from "../../hooks/useSkillFolderOptions.hook";
 
-export const SkillGitHubImportForm = () => {
+export const SkillGitHubImportForm = ({ initialFolderId }: { initialFolderId?: string | null }) => {
   const { onCloseConfirmed, setIsDirty } = useCrudDialogDirty();
   const navigate = useNavigate();
   const scope = useSkillScope();
+  const folderOptions = useSkillFolderOptions();
 
   const form = useForm<z.infer<typeof skillGitHubImportZodSchema>>({
     resolver: zodResolver(skillGitHubImportZodSchema),
     defaultValues: {
       name: "",
       description: "",
+      folderId: initialFolderId ?? NO_SKILL_FOLDER_VALUE,
       githubUrl: "",
     },
   });
@@ -120,6 +123,8 @@ export const SkillGitHubImportForm = () => {
     importSkill({
       name: formData.name,
       description: formData.description,
+      folderId:
+        formData.folderId && formData.folderId !== NO_SKILL_FOLDER_VALUE ? formData.folderId : null,
       githubUrl: formData.githubUrl,
       ...(isLibraryImport
         ? { type: ComponentTypeEnum.Platform, isGlobal: scope === "platform" }
@@ -155,6 +160,13 @@ export const SkillGitHubImportForm = () => {
         nonErrorMessage={availabilityMessage}
       />
       <TextareaField {...descriptionProps} />
+      <SelectField
+        name="folderId"
+        label="Folder"
+        selectOptions={folderOptions}
+        placeholder="No folder"
+        description="Optional. Folders only organize the list."
+      />
       <CrudDialogActions>
         <SubmitButton
           primaryText="Import skill"

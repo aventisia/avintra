@@ -1,7 +1,7 @@
 import { CrudRowAction } from "@avplatform/ui/crud-dialog";
 import { DropdownMenuSeparator, SimpleDDMenuItem } from "@avplatform/ui/dropdown-menu";
 import { TableCNRowActionsMenu } from "@avplatform/ui/table-cn";
-import { ArrowSquareOutIcon } from "@phosphor-icons/react";
+import { ArrowSquareOutIcon, FolderOpenIcon, FoldersIcon } from "@phosphor-icons/react";
 import { useNavigate } from "react-router-dom";
 
 import { useConfigureResourceAccessActions } from "@/features/02-configure/hooks/useConfigureResourceAccessActions.hook";
@@ -13,7 +13,9 @@ import { ResourceTypeEnum } from "@/features/resource-user-access/enums/resource
 
 import { SKILL_DIALOG_ENTITIES, TABLE_TAB_QUERY_PARAM } from "../../constants";
 import { useSkillScope } from "../../contexts/skill-scope.context";
+import { useMoveSkillToFolder } from "../../hooks/useMoveSkillToFolder.hook";
 import { useTableTab } from "../../hooks/useTableTab.hook";
+import { useSkillFolderDialogStore } from "../../stores/skill-folder-dialog.store";
 import { SkillRowDeleteAction } from "./SkillRowDeleteAction";
 import { SkillRowToggleEnabledAction } from "./SkillRowToggleEnabledAction";
 import { SkillRowToggleGlobalAction } from "./SkillRowToggleGlobalAction";
@@ -30,6 +32,8 @@ interface SkillRowActionsProps {
   allowGlobalToggle?: boolean;
   detailsBasePath?: string;
   isEnabled?: boolean;
+  folderId?: string | null;
+  canMoveSkill?: boolean;
 }
 
 export const SkillRowActions = ({
@@ -44,8 +48,12 @@ export const SkillRowActions = ({
   allowGlobalToggle = false,
   detailsBasePath = "/configure/skill-registry",
   isEnabled = false,
+  folderId = null,
+  canMoveSkill = false,
 }: SkillRowActionsProps) => {
   const navigate = useNavigate();
+  const openFolderDialog = useSkillFolderDialogStore((state) => state.openDialog);
+  const { moveSkill } = useMoveSkillToFolder();
 
   const { actions, isProd, resourceActions } = useConfigureResourceAccessActions(accessLevel);
 
@@ -79,7 +87,7 @@ export const SkillRowActions = ({
 
   return (
     // Dropdown menu for skill table row action
-    <TableCNRowActionsMenu ariaLabel="Open skill actions" contentClassName="w-36 min-w-36">
+    <TableCNRowActionsMenu ariaLabel="Open skill actions" contentClassName="w-44 min-w-44">
       {actions?.read && (
         <SimpleDDMenuItem
           Icon={ArrowSquareOutIcon}
@@ -113,6 +121,34 @@ export const SkillRowActions = ({
       {/* Enable or disable a global skill for the tenant */}
       {isLibraryRow && isGlobal && allowToggle && (
         <SkillRowToggleEnabledAction skillId={rowId} isEnabled={isEnabled} />
+      )}
+      {canMoveSkill && (
+        <SimpleDDMenuItem
+          Icon={FolderOpenIcon}
+          content="Move to folder…"
+          onClick={(event) => {
+            event.stopPropagation();
+            openFolderDialog({
+              kind: "move",
+              skill: {
+                id: rowId,
+                name,
+                folderId,
+                isGlobalPlatformSkill: isLibraryRow && isGlobal,
+              },
+            });
+          }}
+        />
+      )}
+      {canMoveSkill && folderId && (
+        <SimpleDDMenuItem
+          Icon={FoldersIcon}
+          content="Remove from folder"
+          onClick={(event) => {
+            event.stopPropagation();
+            moveSkill({ skillId: rowId, skillName: name, folder: null });
+          }}
+        />
       )}
       {canManageRow && !isLibraryRow && actions?.update && (
         <ResourceFlowAccessRowAction

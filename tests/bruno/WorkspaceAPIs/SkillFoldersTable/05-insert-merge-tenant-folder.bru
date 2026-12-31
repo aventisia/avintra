@@ -1,0 +1,97 @@
+meta {
+  name: Insert tenant folder for platform merge
+  type: http
+  seq: 5
+}
+
+post {
+  url: {{WORKSPACE_API_BASE_URL}}/skill-folder
+  body: json
+  auth: bearer
+}
+
+auth:bearer {
+  token: {{ACCESS_TOKEN}}
+}
+
+body:json {
+  {
+    "name": "Merge Folder {{$randomInt}}",
+    "description": "Tenant folder to merge",
+    "color": "sky"
+  }
+}
+
+script:post-response {
+  const body = res.getBody();
+  test("tenant merge folder is added with 201", function() {
+    expect(res.getStatus()).to.equal(201);
+  });
+  if (res.getStatus() == 201) {
+    bru.setGlobalEnvVar("MERGE_TENANT_FOLDER_ID", body.data.id);
+    bru.setGlobalEnvVar("MERGE_FOLDER_NAME", body.data.name);
+
+    const baseUrl = bru.getEnvVar("WORKSPACE_API_BASE_URL");
+    const headers = {
+      Authorization: `Bearer ${bru.getGlobalEnvVar("ACCESS_TOKEN")}`,
+      "Content-Type": "application/json",
+    };
+
+    const mergeSkill = await bru.sendRequest({
+      url: `${baseUrl}/skill-registry`,
+      method: "POST",
+      headers,
+      data: {
+        name: `merge-skill-${Date.now()}`,
+        description: "Skill in the tenant folder that gets merged",
+        folderId: body.data.id,
+        isGlobal: false,
+        isTenantWideAccess: false,
+        isActive: true,
+        isDisabled: false,
+      },
+    });
+    test("merge fixture skill is created in the tenant folder", function() {
+      expect(mergeSkill.status).to.equal(201);
+      expect(mergeSkill?.data?.data?.folderId).to.equal(body.data.id);
+    });
+    if (mergeSkill?.data?.data?.id) {
+      bru.setGlobalEnvVar("MERGE_TENANT_SKILL_ID", mergeSkill.data.data.id);
+    }
+
+    const otherFolder = await bru.sendRequest({
+      url: `${baseUrl}/skill-folder`,
+      method: "POST",
+      headers,
+      data: { name: `Other Folder ${Date.now()}`, color: "amber" },
+    });
+    test("unrelated tenant folder is created", function() {
+      expect(otherFolder.status).to.equal(201);
+    });
+    if (otherFolder?.data?.data?.id) {
+      bru.setGlobalEnvVar("MERGE_OTHER_FOLDER_ID", otherFolder.data.data.id);
+
+      const otherSkill = await bru.sendRequest({
+        url: `${baseUrl}/skill-registry`,
+        method: "POST",
+        headers,
+        data: {
+          name: `other-skill-${Date.now()}`,
+          description: "Skill in an unrelated tenant folder",
+          folderId: otherFolder.data.data.id,
+          isGlobal: false,
+          isTenantWideAccess: false,
+          isActive: true,
+          isDisabled: false,
+        },
+      });
+      test("unrelated fixture skill keeps its tenant folder", function() {
+        expect(otherSkill.status).to.equal(201);
+        expect(otherSkill?.data?.data?.folderId).to.equal(otherFolder.data.data.id);
+      });
+      if (otherSkill?.data?.data?.id) {
+        bru.setGlobalEnvVar("MERGE_OTHER_SKILL_ID", otherSkill.data.data.id);
+      }
+    }
+  }
+}

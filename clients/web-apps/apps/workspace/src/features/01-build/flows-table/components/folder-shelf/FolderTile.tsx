@@ -3,15 +3,15 @@ import { cn } from "@avplatform/ui/lib";
 import { MetaLine } from "@avplatform/ui/meta-line";
 import { NavLink } from "react-router-dom";
 
+import { FolderMark } from "@/components/folder/FolderMark";
+import { getFolderColor } from "@/utils/folder-color.util";
 import { pluralize } from "@/utils/pluralize.util";
 
 import { useAgentsPagePaths } from "../../hooks/useAgentsPagePaths.hook";
 import { FolderSummary } from "../../types/folder-summary.type";
 import { MovableAgent } from "../../types/movable-agent.type";
 import { getAgentDropHandlers } from "../../utils/agent-drag.util";
-import { getFolderColor } from "../../utils/folder-color.util";
 import { FolderActionsMenu } from "../folder/FolderActionsMenu";
-import { FolderMark } from "../folder/FolderMark";
 
 type FolderTileProps = {
   summary: FolderSummary;

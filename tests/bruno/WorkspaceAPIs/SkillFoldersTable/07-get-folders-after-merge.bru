@@ -1,0 +1,56 @@
+meta {
+  name: Get skill folders after merge
+  type: http
+  seq: 7
+}
+
+get {
+  url: {{WORKSPACE_API_BASE_URL}}/skill-folder/list
+  body: none
+  auth: bearer
+}
+
+auth:bearer {
+  token: {{ACCESS_TOKEN}}
+}
+
+script:post-response {
+  test("platform folder is listed and the merged tenant folder is gone", function() {
+    expect(res.getStatus()).to.equal(200);
+    const folders = res.getBody().data;
+    const ids = folders.map(folder => folder.id);
+    expect(ids).to.include(bru.getGlobalEnvVar("PLATFORM_SKILL_FOLDER_ID"));
+    expect(ids).to.not.include(bru.getGlobalEnvVar("MERGE_TENANT_FOLDER_ID"));
+    expect(ids).to.include(bru.getGlobalEnvVar("MERGE_OTHER_FOLDER_ID"));
+  });
+
+  const baseUrl = bru.getEnvVar("WORKSPACE_API_BASE_URL");
+  const headers = {
+    Authorization: `Bearer ${bru.getGlobalEnvVar("ACCESS_TOKEN")}`,
+    "Content-Type": "application/json",
+  };
+
+  const mergedSkill = await bru.sendRequest({
+    url: `${baseUrl}/skill-registry/${bru.getGlobalEnvVar("MERGE_TENANT_SKILL_ID")}`,
+    method: "GET",
+    headers,
+  });
+  test("skill from the merged tenant folder moved into the platform folder", function() {
+    expect(mergedSkill.status).to.equal(200);
+    expect(mergedSkill?.data?.data?.folderId).to.equal(
+      bru.getGlobalEnvVar("PLATFORM_SKILL_FOLDER_ID"),
+    );
+  });
+
+  const otherSkill = await bru.sendRequest({
+    url: `${baseUrl}/skill-registry/${bru.getGlobalEnvVar("MERGE_OTHER_SKILL_ID")}`,
+    method: "GET",
+    headers,
+  });
+  test("skill in an unrelated tenant folder was not moved", function() {
+    expect(otherSkill.status).to.equal(200);
+    expect(otherSkill?.data?.data?.folderId).to.equal(
+      bru.getGlobalEnvVar("MERGE_OTHER_FOLDER_ID"),
+    );
+  });
+}

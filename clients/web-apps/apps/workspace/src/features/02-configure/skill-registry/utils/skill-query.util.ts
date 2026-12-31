@@ -24,6 +24,11 @@ export const getSkillLibraryQueryKey = (
 ) => [...DATA_QUERY_KEY, "PLATFORM", scope, space, env];
 
 /**
+ * Query key for the platform and current tenant skill folders.
+ */
+export const getSkillFoldersQueryKey = () => [...DATA_QUERY_KEY, "folders"];
+
+/**
  * Invalidates the skill detail subtree and the skills list after a skill mutation.
  */
 export const invalidateSkillQueries = (queryClient: QueryClient, skillId: string) => {

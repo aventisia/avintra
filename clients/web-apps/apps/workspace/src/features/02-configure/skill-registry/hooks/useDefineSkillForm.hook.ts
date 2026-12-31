@@ -13,6 +13,7 @@ import { useShallow } from "zustand/react/shallow";
 import { ResourceAccessTypeEnum } from "@/features/resource-user-access/enums/resource-access-type-enum";
 
 import { isSkillNameAvailable } from "../apis/skill-registry.apis";
+import { NO_SKILL_FOLDER_VALUE } from "../constants";
 import { skillNameSchema, skillZodSchema } from "../constants/skill-zod-schema.constant";
 import { SkillTableDto } from "../dtos/skill-table.dto";
 import { ComponentTypeEnum } from "../enums/component-type.enum";
@@ -22,12 +23,18 @@ import { useTableTab } from "./useTableTab.hook";
 interface UseDefineSkillFormOptions {
   rowId: string;
   crudAction: CrudActionType;
+  /** Folder preselected when creating a skill from inside a folder. */
+  initialFolderId?: string | null;
 }
 
 /**
  * Custom hook for defining a skill form.
  */
-export const useDefineSkillForm = ({ rowId, crudAction }: UseDefineSkillFormOptions) => {
+export const useDefineSkillForm = ({
+  rowId,
+  crudAction,
+  initialFolderId,
+}: UseDefineSkillFormOptions) => {
   // Set skill name state (required for availability check)
   const [skillName, setSkillName] = useState("");
 
@@ -50,6 +57,7 @@ export const useDefineSkillForm = ({ rowId, crudAction }: UseDefineSkillFormOpti
       id: "",
       name: "",
       description: "",
+      folderId: initialFolderId ?? NO_SKILL_FOLDER_VALUE,
       isDisabled: false,
       isTenantWideAccess: false,
       createdBy: getUserDisplayName(userSession),
@@ -89,6 +97,10 @@ export const useDefineSkillForm = ({ rowId, crudAction }: UseDefineSkillFormOpti
       id: rowId,
       name: skillData?.name ?? "",
       description: skillData?.description ?? "",
+      folderId:
+        crudAction === "create"
+          ? (initialFolderId ?? NO_SKILL_FOLDER_VALUE)
+          : (skillData?.folderId ?? NO_SKILL_FOLDER_VALUE),
       isDisabled: skillData?.isDisabled ?? false,
       isTenantWideAccess: skillData?.isTenantWideAccess ?? false,
       createdBy: skillData?.createdBy ?? getUserDisplayName(userSession),
@@ -96,7 +108,7 @@ export const useDefineSkillForm = ({ rowId, crudAction }: UseDefineSkillFormOpti
       lastModifiedBy: skillData?.lastModifiedBy ?? getUserDisplayName(userSession),
       lastModifiedOn: skillData?.lastModifiedOn ? new Date(skillData?.lastModifiedOn) : new Date(),
     });
-  }, [rowId, form, queryClient, userSession, queryKey, detailSkill]);
+  }, [rowId, form, queryClient, userSession, queryKey, detailSkill, crudAction, initialFolderId]);
 
   // Get check availability state and methods
   const {
@@ -128,6 +140,7 @@ export const useDefineSkillForm = ({ rowId, crudAction }: UseDefineSkillFormOpti
         id: formData.id || undefined,
         name: formData.name,
         description: formData.description,
+        folderId: existing?.folderId ?? null,
         type: existing?.type ?? ComponentTypeEnum.Custom,
         isDisabled: formData.isDisabled,
         createdBy: formData.createdBy,
@@ -145,6 +158,8 @@ export const useDefineSkillForm = ({ rowId, crudAction }: UseDefineSkillFormOpti
       id: formData.id || undefined,
       name: formData.name,
       description: formData.description,
+      folderId:
+        formData.folderId && formData.folderId !== NO_SKILL_FOLDER_VALUE ? formData.folderId : null,
       type: isLibraryCreate ? ComponentTypeEnum.Platform : ComponentTypeEnum.Custom,
       isDisabled: formData.isDisabled,
       createdBy: formData.createdBy,

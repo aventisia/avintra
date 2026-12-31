@@ -1,0 +1,71 @@
+meta {
+  name: Move skill to a missing folder rejected
+  type: http
+  seq: 48
+}
+
+put {
+  url: {{WORKSPACE_API_BASE_URL}}/skill-registry/folder
+  body: json
+  auth: bearer
+}
+
+auth:bearer {
+  token: {{ACCESS_TOKEN}}
+}
+
+body:json {
+  {
+    "skillId": "{{INVALID_MOVE_SKILL_ID}}",
+    "folderId": "00000000-0000-4000-8000-000000000001"
+  }
+}
+
+script:pre-request {
+  const baseUrl = bru.getEnvVar("WORKSPACE_API_BASE_URL");
+  const headers = {
+    Authorization: `Bearer ${bru.getEnvVar("ACCESS_TOKEN")}`,
+    "Content-Type": "application/json",
+  };
+  const skill = await bru.sendRequest({
+    url: `${baseUrl}/skill-registry`,
+    method: "POST",
+    headers,
+    data: {
+      name: `invalid-folder-${Date.now()}`,
+      description: "Skill moved to a missing folder",
+      isGlobal: false,
+      isTenantWideAccess: false,
+      isActive: true,
+      isDisabled: false,
+    },
+  });
+  const skillId = skill?.data?.data?.id;
+  if (!skillId) {
+    throw new Error("Could not create a skill: " + JSON.stringify(skill?.data));
+  }
+  bru.setVar("INVALID_MOVE_SKILL_ID", skillId);
+  req.setBody({ skillId, folderId: "00000000-0000-4000-8000-000000000001" });
+}
+
+tests {
+  test("a missing or invisible folder is rejected with 404", function () {
+    expect(res.status).to.equal(404);
+  });
+}
+
+script:post-response {
+  const baseUrl = bru.getEnvVar("WORKSPACE_API_BASE_URL");
+  const headers = {
+    Authorization: `Bearer ${bru.getEnvVar("ACCESS_TOKEN")}`,
+    "Content-Type": "application/json",
+  };
+  const skillId = bru.getVar("INVALID_MOVE_SKILL_ID");
+  if (skillId) {
+    await bru.sendRequest({
+      url: `${baseUrl}/skill-registry/${skillId}`,
+      method: "DELETE",
+      headers,
+    });
+  }
+}

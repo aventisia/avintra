@@ -1,0 +1,64 @@
+meta {
+  name: Delete tenant folder forbidden for tenant user
+  type: http
+  seq: 14
+}
+
+delete {
+  url: {{WORKSPACE_API_BASE_URL}}/skill-folder/{{SKILL_FOLDER_TU_FIXTURE_ID}}
+  body: none
+  auth: bearer
+}
+
+auth:bearer {
+  token: {{SKILL_FOLDER_TU_TOKEN}}
+}
+
+script:pre-request {
+  const baseUrl = bru.getEnvVar("WORKSPACE_API_BASE_URL");
+  const ownerHeaders = {
+    Authorization: `Bearer ${bru.getGlobalEnvVar("ACCESS_TOKEN")}`,
+    "Content-Type": "application/json",
+  };
+  const folder = await bru.sendRequest({
+    url: `${baseUrl}/skill-folder`,
+    method: "POST",
+    headers: ownerHeaders,
+    data: { name: `TU Delete Fixture ${Date.now()}`, color: "amber" },
+  });
+  const folderId = folder?.data?.data?.id;
+  if (!folderId) {
+    throw new Error("Could not create the tenant folder fixture: " + JSON.stringify(folder?.data));
+  }
+  bru.setVar("SKILL_FOLDER_TU_FIXTURE_ID", folderId);
+
+  const login = await bru.sendRequest({
+    url: `${bru.getEnvVar("ACCOUNTS_API_BASE_URL")}/auth/login`,
+    method: "POST",
+    data: { email: bru.getEnvVar("TU_EMAIL"), pwd: bru.getEnvVar("TU_PWD") },
+  });
+  const token = login?.data?.data?.accessToken;
+  if (!token) {
+    throw new Error("TU login failed; set TU_EMAIL and TU_PWD");
+  }
+  bru.setVar("SKILL_FOLDER_TU_TOKEN", token);
+}
+
+script:post-response {
+  test("a tenant user cannot delete a tenant folder", function() {
+    expect(res.getStatus()).to.equal(403);
+  });
+
+  const baseUrl = bru.getEnvVar("WORKSPACE_API_BASE_URL");
+  const folderId = bru.getVar("SKILL_FOLDER_TU_FIXTURE_ID");
+  if (folderId) {
+    await bru.sendRequest({
+      url: `${baseUrl}/skill-folder/${folderId}`,
+      method: "DELETE",
+      headers: {
+        Authorization: `Bearer ${bru.getGlobalEnvVar("ACCESS_TOKEN")}`,
+        "Content-Type": "application/json",
+      },
+    });
+  }
+}
