@@ -1,0 +1,45 @@
+meta {
+  name: Direct subscription creation is refused while over limit
+  type: http
+  seq: 10
+}
+
+post {
+  url: {{ACCOUNTS_API_BASE_URL}}/tenant-subscriptions
+  body: json
+  auth: bearer
+}
+
+auth:bearer {
+  token: {{PLAN_FIT_TA_TOKEN}}
+}
+
+body:json {
+  {
+    "planId": "{{PLAN_FIT_PLAN_ID}}",
+    "frequency": "Yearly",
+    "isActive": true
+  }
+}
+
+script:pre-request {
+  if (!bru.getVar("PLAN_FIT_PLAN_ID")) {
+    bru.runner.skipRequest();
+  }
+}
+
+tests {
+  test("responds with 400", function() {
+    expect(res.getStatus()).to.equal(400);
+  });
+
+  test("names the plan and the exceeded space limit", function() {
+    const body = res.getBody();
+    expect(body).to.contain(bru.getVar("PLAN_FIT_PLAN_NAME") + " plan limits exceeded:");
+    expect(body).to.contain("Spaces " + bru.getVar("PLAN_FIT_SPACES_USED") + "/1");
+  });
+
+  test("asks the user to delete enough to fit", function() {
+    expect(res.getBody()).to.contain("Delete enough spaces and files to fit, then try again.");
+  });
+}

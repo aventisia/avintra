@@ -1,0 +1,41 @@
+meta {
+  name: Refused reactivation leaves the historical row inactive
+  type: http
+  seq: 26
+}
+
+get {
+  url: {{ACCOUNTS_API_BASE_URL}}/tenant-subscriptions/list
+  body: none
+  auth: bearer
+}
+
+auth:bearer {
+  token: {{PLAN_FIT_TA_TOKEN}}
+}
+
+script:pre-request {
+  if (!bru.getVar("PLAN_FIT_INACTIVE_SUB_ID")) {
+    bru.runner.skipRequest();
+  }
+}
+
+tests {
+  test("responds with 200", function() {
+    expect(res.getStatus()).to.equal(200);
+  });
+
+  test("leaves the historical row inactive", function() {
+    const subscriptions = res.getBody().data ?? [];
+    const row = subscriptions.find((item) => item.id === bru.getVar("PLAN_FIT_INACTIVE_SUB_ID"));
+    expect(row, "inactive subscription row").to.be.an("object");
+    expect(row.isActive).to.equal(false);
+  });
+
+  test("the baseline subscription is still the only active one", function() {
+    const subscriptions = res.getBody().data ?? [];
+    const active = subscriptions.filter((item) => item.isActive);
+    expect(active.length).to.equal(1);
+    expect(active[0].id).to.equal(bru.getVar("PLAN_FIT_BASELINE_SUBSCRIPTION_ID"));
+  });
+}

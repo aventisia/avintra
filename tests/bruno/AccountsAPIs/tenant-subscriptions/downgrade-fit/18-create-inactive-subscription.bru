@@ -1,0 +1,48 @@
+meta {
+  name: Create an inactive historical subscription for the smaller plan
+  type: http
+  seq: 18
+}
+
+post {
+  url: {{ACCOUNTS_API_BASE_URL}}/tenant-subscriptions
+  body: json
+  auth: bearer
+}
+
+auth:bearer {
+  token: {{PLAN_FIT_TA_TOKEN}}
+}
+
+body:json {
+  {
+    "planId": "{{PLAN_FIT_PLAN_ID}}",
+    "frequency": "Yearly",
+    "isActive": false
+  }
+}
+
+script:pre-request {
+  if (!bru.getVar("PLAN_FIT_PLAN_ID")) {
+    bru.runner.skipRequest();
+  }
+}
+
+script:post-response {
+  if (res.getStatus() == 200 && res.getBody()?.data?.id) {
+    bru.setVar("PLAN_FIT_INACTIVE_SUB_ID", res.getBody().data.id);
+  }
+}
+
+tests {
+  test("responds with 200", function() {
+    expect(res.getStatus()).to.equal(200);
+  });
+
+  test("creates an inactive subscription for the smaller plan", function() {
+    const data = res.getBody().data;
+    expect(data.id).to.be.a("string");
+    expect(data.planId).to.equal(bru.getVar("PLAN_FIT_PLAN_ID"));
+    expect(data.isActive).to.equal(false);
+  });
+}

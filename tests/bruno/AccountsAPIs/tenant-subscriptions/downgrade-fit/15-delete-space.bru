@@ -1,0 +1,33 @@
+meta {
+  name: Delete the temporary space to fit the plan
+  type: http
+  seq: 15
+}
+
+delete {
+  url: {{ACCOUNTS_API_BASE_URL}}/space/{{PLAN_FIT_SPACE_ID}}
+  body: none
+  auth: bearer
+}
+
+auth:bearer {
+  token: {{PLAN_FIT_TA_TOKEN}}
+}
+
+script:pre-request {
+  if (!bru.getVar("PLAN_FIT_SPACE_ID")) {
+    bru.runner.skipRequest();
+  }
+}
+
+script:post-response {
+  if (res.getStatus() == 200) {
+    bru.setVar("PLAN_FIT_SPACE_ID", "");
+  }
+}
+
+tests {
+  test("responds with 200", function() {
+    expect(res.getStatus()).to.equal(200);
+  });
+}

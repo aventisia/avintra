@@ -1,0 +1,33 @@
+meta {
+  name: Refused downgrade leaves the active subscription unchanged
+  type: http
+  seq: 7
+}
+
+get {
+  url: {{ACCOUNTS_API_BASE_URL}}/tenant-subscriptions/current-plan
+  body: none
+  auth: bearer
+}
+
+auth:bearer {
+  token: {{PLAN_FIT_TA_TOKEN}}
+}
+
+script:pre-request {
+  if (!bru.getVar("PLAN_FIT_PLAN_ID")) {
+    bru.runner.skipRequest();
+  }
+}
+
+tests {
+  test("responds with 200", function() {
+    expect(res.getStatus()).to.equal(200);
+  });
+
+  test("keeps the baseline plan and subscription active", function() {
+    const plan = res.getBody().data.currentPlan;
+    expect(plan.planId).to.equal(bru.getVar("PLAN_FIT_BASELINE_PLAN_ID"));
+    expect(plan.subscriptionId).to.equal(bru.getVar("PLAN_FIT_BASELINE_SUBSCRIPTION_ID"));
+  });
+}

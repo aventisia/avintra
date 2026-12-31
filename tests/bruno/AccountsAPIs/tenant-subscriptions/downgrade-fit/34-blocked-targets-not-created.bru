@@ -1,0 +1,42 @@
+meta {
+  name: Refused downgrades created no subscription for the blocked plans
+  type: http
+  seq: 34
+}
+
+get {
+  url: {{ACCOUNTS_API_BASE_URL}}/tenant-subscriptions/list
+  body: none
+  auth: bearer
+}
+
+auth:bearer {
+  token: {{PLAN_FIT_TA_TOKEN}}
+}
+
+script:pre-request {
+  if (!bru.getVar("PLAN_FIT_PLAN_ID")) {
+    bru.runner.skipRequest();
+  }
+}
+
+tests {
+  test("responds with 200", function() {
+    expect(res.getStatus()).to.equal(200);
+  });
+
+  test("no subscription references a blocked temporary plan", function() {
+    const subscriptions = res.getBody().data ?? [];
+    expect(subscriptions.some((item) => item.planId === bru.getVar("PLAN_FIT_PLAN_ID"))).to.equal(false);
+    if (bru.getVar("PLAN_FIT_PUBLISHED_PLAN_ID")) {
+      expect(subscriptions.some((item) => item.planId === bru.getVar("PLAN_FIT_PUBLISHED_PLAN_ID"))).to.equal(false);
+    }
+  });
+
+  test("the baseline subscription is still the only active one", function() {
+    const subscriptions = res.getBody().data ?? [];
+    const active = subscriptions.filter((item) => item.isActive);
+    expect(active.length).to.equal(1);
+    expect(active[0].id).to.equal(bru.getVar("PLAN_FIT_BASELINE_SUBSCRIPTION_ID"));
+  });
+}

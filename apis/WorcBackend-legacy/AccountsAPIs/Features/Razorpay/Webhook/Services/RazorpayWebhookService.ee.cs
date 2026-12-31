@@ -8,6 +8,7 @@ public class WebhookService : IWebhookService
     private readonly ILogger<WebhookService> _logger;
     private readonly EnvironmentConfig _environmentConfig;
     private readonly IEmailService _emailService;
+    private readonly IAzureBlobStorageService _azureBlobStorageService;
 
     // Declare the constant at the class level
     private const string ACCOUNT_EMAIL = "accounts@aventisia.com";
@@ -16,12 +17,14 @@ public class WebhookService : IWebhookService
         IUnitOfWork unitOfWork,
         ILogger<WebhookService> logger,
         EnvironmentConfig environmentConfig,
-        IEmailService emailService)
+        IEmailService emailService,
+        IAzureBlobStorageService azureBlobStorageService)
     {
         _unitOfWork = unitOfWork;
         _logger = logger;
         _environmentConfig = environmentConfig;
         _emailService = emailService;
+        _azureBlobStorageService = azureBlobStorageService;
     }
 
     public async Task<bool> HandleWebhookAsync(HttpRequest request)
@@ -161,6 +164,12 @@ public class WebhookService : IWebhookService
                 // Handle and save billing-related information from the webhook
                 await ProcessBillingDetail(json, tenantSubscription);
 
+                if (tenantSubscription == null)
+                {
+                    _logger.LogWarning("Skipping credit assignment because subscription.charged did not activate a subscription.");
+                    break;
+                }
+
                 // Allocate credits based on the subscription details
                 await AssignCreditAsync(tenantSubscription);
                 break;
@@ -295,90 +304,88 @@ public class WebhookService : IWebhookService
             }
 
 
-            // Retrieve the current active subscription for the tenant.
-            var currentTenantSubscription = await _unitOfWork.TenantSubscriptionRepo
-                .GetByConditionAsync(s => s.TenantId == tenant.Id && s.IsActive)
-                .Include(i => i.Plan)
-                .FirstOrDefaultAsync();
-
-            // If no active subscription is found, log a warning and deactivate it.
-            if (currentTenantSubscription != null)
+            string? refusalReason = null;
+            await _unitOfWork.ExecuteInTransactionAsync(async () =>
             {
-                _logger.LogWarning("No active subscription found for Razorpay Subscription ID: {RazorpaySubscriptionId}.", razorpaySubscriptionId);
+                await _unitOfWork.AcquireAdvisoryLockAsync(TenantSubscriptionHelpers.TenantPlanLockKey(tenant.Id));
 
-                // Mark subscription as inactive (deactivation step).
-                currentTenantSubscription.IsActive = false;
-                currentTenantSubscription.LastModifiedByUserId = tenant.LastModifiedByUserId;
+                // Retrieve the subscription corresponding to the Razorpay Subscription ID.
+                tenantSubscription = await _unitOfWork.TenantSubscriptionRepo
+                    .GetByConditionAsync(s => s.TenantId == tenant.Id && s.RazorpaySubscriptionId == razorpaySubscriptionId)
+                    .Include(i => i.Plan)
+                    .FirstOrDefaultAsync();
 
-                // Update the subscription status to inactive in the repository.
-                _unitOfWork.TenantSubscriptionRepo.Update(currentTenantSubscription);
-
-                // Handle credits for the Starter plan if applicable.
-                if (currentTenantSubscription.Plan.Type == SubscriptionPlanTypeEnum.Starter)
+                // If no matching subscription is found, log a warning and return null.
+                if (tenantSubscription == null)
                 {
-                    var tenantCredit = await _unitOfWork.TenantCreditRepo
-                        .GetByConditionAsync(c => c.TenantId == tenant.Id && c.SubscriptionId == currentTenantSubscription.Id)
-                        .FirstOrDefaultAsync();
-
-                    // If credits exist, reset them to 0.
-                    if (tenantCredit != null)
-                    {
-                        tenantCredit.AvailableCredits = 0;
-                        tenantCredit.LastModifiedByUserId = tenant.LastModifiedByUserId;
-                        _unitOfWork.TenantCreditRepo.Update(tenantCredit);
-                    }
+                    _logger.LogWarning("No matching subscription found for Razorpay Subscription ID: {RazorpaySubscriptionId}.", razorpaySubscriptionId);
+                    return;
                 }
-            }
 
-            // Retrieve the subscription corresponding to the Razorpay Subscription ID.
-            tenantSubscription = await _unitOfWork.TenantSubscriptionRepo
-                .GetByConditionAsync(s => s.TenantId == tenant.Id && s.RazorpaySubscriptionId == razorpaySubscriptionId)
-                .Include(i => i.Plan)
-                .AsNoTracking()
-                .FirstOrDefaultAsync();
+                // Recheck plan fit before activating so usage that grew after checkout cannot land over-limit.
+                var targetPlan = tenantSubscription.Plan;
+                if (targetPlan == null)
+                {
+                    _logger.LogWarning("No subscription plan found for Razorpay Subscription ID: {RazorpaySubscriptionId}.", razorpaySubscriptionId);
+                    tenantSubscription = null;
+                    return;
+                }
 
-            // If no matching subscription is found, log a warning and return null.
-            if (tenantSubscription == null)
+                // Extract subscription end date from the Razorpay subscription entity.
+                DateTimeOffset? subscriptionEndDate = razorpaySubscriptionEntity["current_end"] != null
+                    ? DateTimeOffset.FromUnixTimeSeconds(Convert.ToInt64(razorpaySubscriptionEntity["current_end"])).ToUniversalTime()
+                    : (DateTimeOffset?)null;
+
+                // Calculate the next billing date based on the subscription's end date, or default to the frequency (monthly or yearly).
+                var nextBillingDate = subscriptionEndDate ?? (tenantSubscription.Frequency == SubscriptionFrequenciesEnum.Monthly
+                    ? DateTimeOffset.UtcNow.AddMonths(1)
+                    : DateTimeOffset.UtcNow.AddYears(1));
+
+                var containerName = string.IsNullOrEmpty(tenant.ContainerName)
+                    ? TenantContainerUtil.GenerateName(tenant.Name)
+                    : tenant.ContainerName;
+
+                refusalReason = await TenantSubscriptionHelpers.ActivateSubscriptionAsync(
+                    _unitOfWork,
+                    _azureBlobStorageService,
+                    tenant.Id,
+                    containerName,
+                    tenantSubscription,
+                    targetPlan,
+                    nextBillingDate,
+                    tenant.LastModifiedByUserId);
+
+                if (refusalReason == null)
+                    return;
+
+                tenantSubscription.IsActive = false;
+                tenantSubscription.Status = SubscriptionStatusTypesEnum.Cancelled;
+                tenantSubscription.PendingPlanId = null;
+                tenantSubscription.PendingFrequency = null;
+                tenantSubscription.LastModifiedByUserId = tenant.LastModifiedByUserId;
+                _unitOfWork.TenantSubscriptionRepo.Update(tenantSubscription);
+                await _unitOfWork.SaveAsync();
+            });
+
+            if (refusalReason != null)
             {
-                _logger.LogWarning("No matching active subscription found for Razorpay Subscription ID: {RazorpaySubscriptionId}.", razorpaySubscriptionId);
-                return null;
-            }
-
-
-            // Extract subscription start and end dates from the Razorpay subscription entity.
-            DateTimeOffset? subscriptionStartDate = razorpaySubscriptionEntity["current_start"] != null
-                ? DateTimeOffset.FromUnixTimeSeconds(Convert.ToInt64(razorpaySubscriptionEntity["current_start"])).ToUniversalTime()
-                : (DateTimeOffset?)null;
-
-            DateTimeOffset? subscriptionEndDate = razorpaySubscriptionEntity["current_end"] != null
-                ? DateTimeOffset.FromUnixTimeSeconds(Convert.ToInt64(razorpaySubscriptionEntity["current_end"])).ToUniversalTime()
-                : (DateTimeOffset?)null;
-
-
-            // Calculate the next billing date based on the subscription's end date, or default to the frequency (monthly or yearly).
-            var nextBillingDate = subscriptionEndDate ?? (tenantSubscription.Frequency == SubscriptionFrequenciesEnum.Monthly
-                ? DateTimeOffset.UtcNow.AddMonths(1)
-                : DateTimeOffset.UtcNow.AddYears(1));
-
-            // Update subscription details including the next billing date and status.
-            tenantSubscription.NextBillingDate = nextBillingDate.Date;
-            tenantSubscription.IsActive = true;
-            tenantSubscription.Status = SubscriptionStatusTypesEnum.Active;
-            tenantSubscription.LastModifiedByUserId = tenant.LastModifiedByUserId;
-
-
-            // Update the subscription entity in the repository.
-            _unitOfWork.TenantSubscriptionRepo.Update(tenantSubscription);
-
-            // Attempt to save changes to the database, and log an error if it fails.
-            if (!await _unitOfWork.SaveAsync())
-            {
-                _logger.LogError("Failed to save the subscription status update for Razorpay Subscription ID: {RazorpaySubscriptionId}.", razorpaySubscriptionId);
+                _logger.LogWarning("Subscription activation refused for Razorpay Subscription ID {RazorpaySubscriptionId}: {Message}", razorpaySubscriptionId, refusalReason);
+                if (tenantSubscription != null)
+                {
+                    var razorpayPaymentId = json["payload"]?["payment"]?["entity"]?["id"]?.ToString();
+                    await SendActivationRefusalEmailAsync(
+                        tenantSubscription,
+                        tenantSubscription.Plan?.Name ?? tenantSubscription.PlanId.ToString(),
+                        refusalReason,
+                        razorpayPaymentId);
+                }
+                tenantSubscription = null;
             }
         }
         catch (Exception ex)
         {
             _logger.LogError(ex, "Failed to activate subscription during webhook processing.");
+            tenantSubscription = null;
         }
 
         // Return the updated tenant subscription, or null if no update was made.
@@ -479,7 +486,7 @@ public class WebhookService : IWebhookService
             {
                 // Retrieve the corresponding subscription
                 tenantSubscription = await _unitOfWork.TenantSubscriptionRepo
-                    .GetByConditionAsync(w => w.TenantId == tenantSubscription.TenantId && w.RazorpaySubscriptionId == subscriptionId)
+                    .GetByConditionAsync(w => w.RazorpaySubscriptionId == subscriptionId)
                     .Include(i => i.Plan)
                     .FirstOrDefaultAsync();
             }
@@ -495,6 +502,12 @@ public class WebhookService : IWebhookService
                 .GetByConditionAsync(w => w.TenantId == tenantSubscription.TenantId)
                 .OrderByDescending(o => o.CreatedOn)
                 .FirstOrDefaultAsync();
+
+            if (lastBillingDetail == null)
+            {
+                _logger.LogWarning("Billing detail processing failed: No billing detail found for TenantId {TenantId}.", tenantSubscription.TenantId);
+                return;
+            }
 
             // Extract Razorpay Payment ID from payment entity
             var razorpayPaymentId = paymentEntity["id"]?.ToString();
@@ -951,43 +964,64 @@ public class WebhookService : IWebhookService
                 return;
             }
 
-            // Find the current active subscription for the tenant
-            var currentTenantSubscription = await _unitOfWork.TenantSubscriptionRepo
-                .GetByConditionAsync(w => w.TenantId == billingHistory.TenantId && w.IsActive)
-                .Include(i => i.Plan)
-                .FirstOrDefaultAsync();
-
-            // If a different active subscription exists, deactivate it
-            if (currentTenantSubscription != null && currentTenantSubscription.Id != billingHistory.SubscriptionId)
+            var paidPlan = paymentMatchesPendingPlan && pendingPlan != null ? pendingPlan : currentPlan;
+            if (paidPlan == null)
             {
-                currentTenantSubscription.IsActive = false;
-                currentTenantSubscription.PendingPlanId = null;
-                currentTenantSubscription.PendingFrequency = null;
-                _unitOfWork.TenantSubscriptionRepo.Update(currentTenantSubscription);
-
-                // Handle credits for the Starter plan if applicable.
-                if (currentTenantSubscription.Plan.Type == SubscriptionPlanTypeEnum.Starter)
-                {
-                    var starterTenantCredit = await _unitOfWork.TenantCreditRepo
-                        .GetByConditionAsync(c => c.TenantId == currentTenantSubscription.TenantId && c.SubscriptionId == currentTenantSubscription.Id)
-                        .FirstOrDefaultAsync();
-
-                    // If credits exist, reset them to 0.
-                    if (starterTenantCredit != null)
-                    {
-                        starterTenantCredit.AvailableCredits = 0;
-                        starterTenantCredit.LastModifiedByUserId = currentTenantSubscription.LastModifiedByUserId;
-                        _unitOfWork.TenantCreditRepo.Update(starterTenantCredit);
-                    }
-                }
+                _logger.LogWarning(
+                    "Payment for order {RazorpayOrderId} does not match the pricing of subscription {SubscriptionId}'s current or scheduled plan; skipping renewal and credits.",
+                    billingHistory.RazorpayOrderId,
+                    tenantSubscription.Id);
+                return;
             }
+
+            var activeSubscriptions = await TenantSubscriptionHelpers.GetActiveSubscriptionsForFitAsync(_unitOfWork, billingHistory.TenantId);
+            var containerName = string.IsNullOrEmpty(tenant?.ContainerName)
+                ? TenantContainerUtil.GenerateName(tenant?.Name ?? string.Empty)
+                : tenant.ContainerName;
+            var refusalReason = await TenantSubscriptionHelpers.GetDowngradeLimitErrorAsync(
+                _unitOfWork,
+                _azureBlobStorageService,
+                billingHistory.TenantId,
+                containerName,
+                activeSubscriptions,
+                paidPlan);
+            var actorUserId = tenant != null && tenant.LastModifiedByUserId != Guid.Empty
+                ? tenant.LastModifiedByUserId
+                : tenantSubscription.LastModifiedByUserId != Guid.Empty
+                    ? tenantSubscription.LastModifiedByUserId
+                    : tenantSubscription.CreatedByUserId;
+
+            if (refusalReason != null)
+            {
+                _logger.LogWarning(
+                    "Subscription activation refused after order payment for SubscriptionId {SubscriptionId}: {Message}",
+                    tenantSubscription.Id,
+                    refusalReason);
+
+                var wasActive = tenantSubscription.IsActive;
+                tenantSubscription.PendingPlanId = null;
+                tenantSubscription.PendingFrequency = null;
+                if (!wasActive)
+                {
+                    tenantSubscription.IsActive = false;
+                    tenantSubscription.Status = SubscriptionStatusTypesEnum.Cancelled;
+                }
+                tenantSubscription.LastModifiedByUserId = actorUserId;
+                _unitOfWork.TenantSubscriptionRepo.Update(tenantSubscription);
+                await _unitOfWork.SaveAsync();
+
+                await SendActivationRefusalEmailAsync(tenantSubscription, paidPlan.Name, refusalReason, billingHistory.RazorpayPaymentId);
+                return;
+            }
+
+            await TenantSubscriptionHelpers.DeactivateActiveSubscriptionsAsync(_unitOfWork, billingHistory.TenantId, tenantSubscription.Id, actorUserId);
 
             if (paymentMatchesPendingPlan && pendingPlan != null)
             {
                 tenantSubscription.PlanId = pendingPlan.Id;
                 tenantSubscription.Frequency = pendingPlan.Frequency;
                 tenantSubscription.MaxCredits = pendingPlan.MaxCredits;
-                tenantSubscription.MaxPublishedItems = pendingPlan.MaxPublishedItems;
+                tenantSubscription.MaxPublishedItems = 0;
                 tenantSubscription.HistoryRetentionDays = pendingPlan.HistoryRetentionDays;
                 tenantSubscription.MaxSpaces = pendingPlan.MaxSpaces;
                 tenantSubscription.StorageLimitMB = pendingPlan.StorageLimitMB;
@@ -1004,6 +1038,7 @@ public class WebhookService : IWebhookService
             }
 
             // Activate the tenant subscription and calculate the next billing date
+            tenantSubscription.MaxPublishedItems = 0;
             tenantSubscription.Status = SubscriptionStatusTypesEnum.Active;
             tenantSubscription.IsActive = true;
 
@@ -1116,6 +1151,37 @@ public class WebhookService : IWebhookService
             return false;
 
         return PaymentMatchesPricing(paymentEntity, CalculatePlanAmount(plan, appliesIndiaTax), plan.Currency);
+    }
+
+    private async Task SendActivationRefusalEmailAsync(TenantSubscription subscription, string planName, string refusalReason, string? razorpayPaymentId)
+    {
+        try
+        {
+            var tenantAdmin = await _unitOfWork.AccountUserRepo
+                .GetByConditionAsync(u => u.Id == subscription.CreatedByUserId)
+                .FirstOrDefaultAsync();
+            var adminEmail = tenantAdmin?.Email;
+            var subject = $"Subscription change not activated: {planName}";
+            var content =
+                $"<p>The paid plan change to <strong>{System.Net.WebUtility.HtmlEncode(planName)}</strong> was not activated because current usage exceeds the plan limits.</p>" +
+                $"<p><strong>Reason:</strong> {System.Net.WebUtility.HtmlEncode(refusalReason)}</p>" +
+                $"<p><strong>Razorpay payment ID:</strong> {System.Net.WebUtility.HtmlEncode(razorpayPaymentId ?? "N/A")}</p>" +
+                $"<p><strong>Subscription ID:</strong> {subscription.Id}</p>" +
+                "<p>The previous plan remains active. The payment has been recorded and our team will review it for a refund.</p>";
+
+            var isEmailSent = string.IsNullOrWhiteSpace(adminEmail)
+                ? await _emailService.SendEmail(ACCOUNT_EMAIL, subject, content)
+                : await _emailService.SendEmail(adminEmail, subject, content, ccEmailAddresses: ACCOUNT_EMAIL);
+
+            if (!isEmailSent)
+            {
+                _logger.LogError("Failed to send subscription activation refusal email for SubscriptionId {SubscriptionId}.", subscription.Id);
+            }
+        }
+        catch (Exception ex)
+        {
+            _logger.LogError(ex, "Error sending subscription activation refusal email for SubscriptionId {SubscriptionId}.", subscription.Id);
+        }
     }
 
     private async Task ProcessInvoicePaidAsync(JObject json)

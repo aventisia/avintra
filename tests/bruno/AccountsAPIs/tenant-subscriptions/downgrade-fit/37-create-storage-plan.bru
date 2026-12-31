@@ -1,0 +1,57 @@
+meta {
+  name: Create temporary plan with a one-MB storage limit
+  type: http
+  seq: 37
+}
+
+post {
+  url: {{ACCOUNTS_API_BASE_URL}}/subscription-plans
+  body: json
+  auth: bearer
+}
+
+auth:bearer {
+  token: {{PLAN_FIT_SA_TOKEN}}
+}
+
+body:json {
+  {
+    "name": "Plan fit storage {{$guid}}",
+    "price": 0,
+    "type": "Starter",
+    "frequency": "Yearly",
+    "currency": "INR",
+    "status": "Custom",
+    "maxCredits": 500,
+    "maxPublishedItems": 0,
+    "historyRetentionDays": 1,
+    "maxSpaces": 0,
+    "storageLimitMB": 1,
+    "maxUsers": 3,
+    "isRazorpay": false
+  }
+}
+
+script:pre-request {
+  if (!bru.getVar("PLAN_FIT_SA_TOKEN")) {
+    bru.runner.skipRequest();
+  }
+}
+
+script:post-response {
+  if (res.getStatus() == 200 && res.getBody()?.data?.id) {
+    bru.setVar("PLAN_FIT_STORAGE_PLAN_ID", res.getBody().data.id);
+    bru.setVar("PLAN_FIT_STORAGE_PLAN_NAME", res.getBody().data.name);
+  }
+}
+
+tests {
+  test("responds with 200", function() {
+    expect(res.getStatus()).to.equal(200);
+  });
+
+  test("returns the temporary plan id", function() {
+    expect(res.getBody().data.id).to.be.a("string");
+    expect(res.getBody().data.storageLimitMB).to.equal(1);
+  });
+}

@@ -43,7 +43,7 @@ export const PlanItem = ({ plan, planFrequency, selectedId }: Props) => {
             className="mt-3 border-t border-line pt-3"
             frequency={plan.frequency}
             credits={plan.maxCredits}
-            publishedItems={plan.maxPublishedItems}
+            publishedItems={0}
             historyRetentionDays={plan.historyRetentionDays}
             spaces={plan.maxSpaces}
             storageLimitMB={plan.storageLimitMB}

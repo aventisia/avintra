@@ -15,9 +15,11 @@ import { useEffect, useState } from "react";
 import { useShallow } from "zustand/react/shallow";
 
 import { useFetchCompanyDetails } from "@/features/05-tenant-admin/tenant/hooks/useFetchCompanyDetails.ee";
+import { useFetchCurrentPlan } from "@/features/05-tenant-admin/tenant/hooks/useFetchCurrentPlan.ee";
 import { useFetchSubscriptionPlans } from "@/features/05-tenant-admin/tenant/hooks/useFetchSubscriptionPlans.ee";
 import { useUpgradePlanDialogStore } from "@/features/05-tenant-admin/tenant/store/overview/upgrade-plan-dialog.store.ee";
 import { PlanFrequency } from "@/features/05-tenant-admin/tenant/types/plan-type.ee";
+import { getPlanFitState } from "@/features/05-tenant-admin/tenant/utils/plan-fit.util.ee";
 
 import BillingDetails from "./BillingDetails.ee";
 import ChargeSummary from "./ChargeSummary.ee";
@@ -96,6 +98,12 @@ const ChoosePlan = ({ isFrequencyChange = false }: { isFrequencyChange?: boolean
   }, [selectedPlanName, currency, data?.data, isFrequencyChange]);
 
   const { data: billingData, isLoading: isBillingDataLoading } = useFetchCompanyDetails();
+  const {
+    data: currentPlanData,
+    isFetching: isCurrentPlanFetching,
+    isLoading: isCurrentPlanLoading,
+    isError: isCurrentPlanError,
+  } = useFetchCurrentPlan();
 
   useEffect(() => {
     if (billingData?.data && billingData.data.country == "India" && currency !== "INR") {
@@ -104,8 +112,17 @@ const ChoosePlan = ({ isFrequencyChange = false }: { isFrequencyChange?: boolean
   }, [billingData?.data]);
 
   const plans = data?.data?.filter((plan) => !EXCLUDED_PLAN_TYPES.includes(plan.type)) ?? [];
+  const selectedPlanData = data?.data?.find((val) => val.id == selectedPlan);
+  const isCurrentPlanPending = isCurrentPlanLoading || isCurrentPlanFetching;
+  const { fitCheckUnavailable, fitCheckPending, fitProblems } = getPlanFitState({
+    isFrequencyChange,
+    selectedPlan: selectedPlanData,
+    currentPlan: currentPlanData?.data?.currentPlan,
+    isCurrentPlanPending,
+    isCurrentPlanError,
+  });
 
-  if (isLoading || isBillingDataLoading) {
+  if (isLoading || isBillingDataLoading || isCurrentPlanLoading) {
     return (
       <div className="flex h-[50vh] items-center justify-center space-y-5 px-8 py-10 pt-3">
         <LoadingSpinner className="h-8 w-8 text-primary" />
@@ -195,10 +212,13 @@ const ChoosePlan = ({ isFrequencyChange = false }: { isFrequencyChange?: boolean
 
           {selectedPlan || topUp.history || topUp.spaces || topUp.storage ? (
             <ChargeSummary
-              plan={data?.data.find((val) => val.id == selectedPlan)}
+              plan={selectedPlanData}
               planFrequency={planFrequency as PlanFrequency}
               billingData={billingData?.data}
               isFrequencyChange={isFrequencyChange}
+              fitProblems={fitProblems}
+              fitCheckUnavailable={fitCheckUnavailable}
+              fitCheckPending={fitCheckPending}
             />
           ) : (
             <RecordSection title="Charge summary">

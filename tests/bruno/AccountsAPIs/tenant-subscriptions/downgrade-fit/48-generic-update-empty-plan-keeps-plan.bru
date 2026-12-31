@@ -1,0 +1,42 @@
+meta {
+  name: Generic update with an empty planId keeps the current plan
+  type: http
+  seq: 48
+}
+
+put {
+  url: {{ACCOUNTS_API_BASE_URL}}/tenant-subscriptions
+  body: json
+  auth: bearer
+}
+
+auth:bearer {
+  token: {{PLAN_FIT_TA_TOKEN}}
+}
+
+body:json {
+  {
+    "id": "{{PLAN_FIT_BASELINE_SUBSCRIPTION_ID}}",
+    "planId": "00000000-0000-0000-0000-000000000000",
+    "frequency": "Yearly",
+    "isActive": true
+  }
+}
+
+script:pre-request {
+  if (!bru.getVar("PLAN_FIT_BASELINE_SUBSCRIPTION_ID")) {
+    bru.runner.skipRequest();
+  }
+}
+
+tests {
+  test("responds with 200", function() {
+    expect(res.getStatus()).to.equal(200);
+  });
+
+  test("keeps the existing plan on the subscription", function() {
+    const data = res.getBody().data;
+    expect(data.planId).to.equal(bru.getVar("PLAN_FIT_BASELINE_PLAN_ID"));
+    expect(data.isActive).to.equal(true);
+  });
+}

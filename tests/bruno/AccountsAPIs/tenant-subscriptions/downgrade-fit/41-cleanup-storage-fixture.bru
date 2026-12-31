@@ -1,0 +1,37 @@
+meta {
+  name: Delete the uploaded storage fixture
+  type: http
+  seq: 41
+}
+
+delete {
+  url: {{WORKSPACE_API_BASE_URL}}/file/delete?fileUrl={{PLAN_FIT_STORAGE_FILE}}
+  body: none
+  auth: bearer
+}
+
+auth:bearer {
+  token: {{PLAN_FIT_TA_TOKEN}}
+}
+
+script:pre-request {
+  if (!bru.getVar("PLAN_FIT_STORAGE_FILE")) {
+    bru.runner.skipRequest();
+  }
+}
+
+script:post-response {
+  if (res.getStatus() == 200) {
+    bru.setVar("PLAN_FIT_STORAGE_FILE", "");
+  }
+}
+
+tests {
+  test("responds with 200", function() {
+    expect(res.getStatus()).to.equal(200);
+  });
+
+  test("deletes the uploaded file", function() {
+    expect(res.getBody().data).to.equal(true);
+  });
+}

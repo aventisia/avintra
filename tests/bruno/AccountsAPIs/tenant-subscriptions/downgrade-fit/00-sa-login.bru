@@ -1,0 +1,40 @@
+meta {
+  name: Super admin signs in for plan fixtures
+  type: http
+  seq: 0
+}
+
+post {
+  url: {{ACCOUNTS_API_BASE_URL}}/auth/login
+  body: json
+  auth: none
+}
+
+body:json {
+  {
+    "email": "{{SA_EMAIL}}",
+    "pwd": "{{SA_PWD}}"
+  }
+}
+
+script:pre-request {
+  if (!bru.getProcessEnv("SA_EMAIL") || !bru.getProcessEnv("SA_PWD")) {
+    bru.runner.skipRequest();
+  }
+}
+
+script:post-response {
+  if (res.getStatus() == 200 && res.getBody()?.data?.accessToken) {
+    bru.setVar("PLAN_FIT_SA_TOKEN", res.getBody().data.accessToken);
+  }
+}
+
+tests {
+  test("responds with 200", function() {
+    expect(res.getStatus()).to.equal(200);
+  });
+
+  test("returns the session token", function() {
+    expect(res.getBody().data.accessToken).to.be.a("string");
+  });
+}

@@ -1,0 +1,58 @@
+meta {
+  name: Fitting downgrade completes
+  type: http
+  seq: 16
+}
+
+put {
+  url: {{ACCOUNTS_API_BASE_URL}}/tenant-subscriptions/upgrade-plan
+  body: json
+  auth: bearer
+}
+
+auth:bearer {
+  token: {{PLAN_FIT_TA_TOKEN}}
+}
+
+body:json {
+  {
+    "planId": "{{PLAN_FIT_PLAN_ID}}",
+    "frequency": "Yearly",
+    "addressLine1": "123 Main Street",
+    "addressLine2": "Apt 4B",
+    "city": "Noida",
+    "postalCode": "123456",
+    "state": "Uttar Pradesh",
+    "country": "India",
+    "isWillingToFileGst": false,
+    "amount": 0,
+    "taxRate": 18,
+    "isRecurringPayment": false,
+    "isNotifyCustomer": false
+  }
+}
+
+script:pre-request {
+  if (!bru.getVar("PLAN_FIT_PLAN_ID")) {
+    bru.runner.skipRequest();
+  }
+}
+
+script:post-response {
+  if (res.getStatus() == 200 && res.getBody()?.data?.id) {
+    bru.setVar("PLAN_FIT_CREATED_SUBSCRIPTION_ID", res.getBody().data.id);
+  }
+}
+
+tests {
+  test("responds with 200", function() {
+    expect(res.getStatus()).to.equal(200);
+  });
+
+  test("creates the active subscription for the smaller plan", function() {
+    const body = res.getBody();
+    expect(body.data.id).to.be.a("string");
+    expect(body.data.planId).to.equal(bru.getVar("PLAN_FIT_PLAN_ID"));
+    expect(body.data.isActive).to.equal(true);
+  });
+}
