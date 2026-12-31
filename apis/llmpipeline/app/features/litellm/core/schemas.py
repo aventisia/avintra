@@ -72,6 +72,7 @@ class ToolConfig(BaseModel):
     user_tool_id: Optional[str] = None
     mentioned: bool = False
     actions: list[ToolAction]
+    queues: Optional[list[str]] = None
     source: Optional[Literal["custom", "platform"]] = None
 
 
@@ -109,6 +110,7 @@ class LLMGenerationRequest(LegacyByokWarningModel):
     action: str = ""
     # Conversation tracking
     conversation_id: Optional[str] = None
+    flow_version_id: Optional[str] = None
     is_temp_chat: bool = False
 
     @field_validator("tool_config", mode="before")

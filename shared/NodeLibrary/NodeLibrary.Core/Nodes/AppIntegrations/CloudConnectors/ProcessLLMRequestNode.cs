@@ -132,6 +132,7 @@ public class ProcessLLMRequestNode : BaseNode
         request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", callerContext.AccessToken);
         NodeHttpHeaders.ApplyEnvHeader(request, callerContext);
         NodeHttpHeaders.ApplySpaceHeader(request, callerContext.SpaceId);
+        NodeHttpHeaders.ApplyRunClaimHeader(request, callerContext.RunClaim);
         request.Content = new StringContent(requestJson, Encoding.UTF8, "application/json");
         return request;
     }
@@ -165,6 +166,7 @@ public class ProcessLLMRequestNode : BaseNode
             ["ref_type"] = "Agent",
             ["ref_id"] = refId,
             ["ref_name"] = refName,
+            ["flow_version_id"] = refId,
             ["action"] = "AgentExecution",
             ["kb_names"] = hasKbNames ? kbNames : null,
             ["top_k"] = hasKbNames ? topK : null,

@@ -825,6 +825,7 @@ public class ResourceFlowAccessService : IResourceFlowAccessService
         try
         {
             var targetSpaceId = spaceId == Guid.Empty ? null : spaceId;
+            ResourceFlowAccessHelpers.CollectReferencedResourceNames(ReactFlowHelper.Parse(reactFlowObject));
             var graphs = new List<(Guid FlowId, ReactFlowDataModel Graph)>();
             var authorizingUserIds = new HashSet<Guid>();
 

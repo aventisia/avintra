@@ -1,3 +1,4 @@
+using System.Text;
 using System.Text.Json;
 using AspNetToolkit.Enums;
 using AspNetToolkit.Services;
@@ -280,6 +281,7 @@ public static class ProcessLLMRequestNodeHarness
                 ConfigureEnvironmentType.Dev,
                 null,
                 Guid.NewGuid(),
+                null,
                 flowJson).GetAwaiter().GetResult();
             AssertEqual(400, response.StatusCode);
             AssertEqual(expected, response.Message);
@@ -302,6 +304,110 @@ public static class ProcessLLMRequestNodeHarness
                         $"empty duplicate '{key}' must not hide the applied credential reference");
                 }
             }
+        });
+
+        failures += Run("FlowValidationCollectsQueuesToolReferences", () =>
+        {
+            var encoded = JsonSerializer.Serialize(new[]
+            {
+                new Dictionary<string, object?>
+                {
+                    ["tool"] = "queues",
+                    ["credential_name"] = "",
+                    ["queues"] = new[] { "Sales", "Support" },
+                    ["actions"] = new[]
+                    {
+                        new Dictionary<string, object?>
+                        {
+                            ["action"] = "get_queue",
+                            ["approval"] = "auto",
+                        },
+                    },
+                },
+            });
+            foreach (var key in new[] { "__ToolsConfig__Voice", "ToolsConfig" })
+            {
+                var references = ResourceFlowAccessHelpers.CollectReferencedResourceNames(
+                    GraphWithRawInputs((key, encoded)));
+
+                AssertTrue(
+                    references["queues"].Contains("Sales") && references["queues"].Contains("Support"),
+                    $"flow validation must collect chosen queues from '{key}'");
+                AssertTrue(
+                    references["tools"].Count == 0,
+                    $"built-in Queues tool must not be collected as a custom tool from '{key}'");
+                AssertTrue(
+                    references["credentials"].Count == 0,
+                    $"built-in Queues tool must not collect credentials from '{key}'");
+            }
+
+            var legacyCustom = JsonSerializer.Serialize(new[]
+            {
+                new Dictionary<string, object?>
+                {
+                    ["tool"] = "queues",
+                    ["credential_name"] = "legacy_queue_credential",
+                    ["actions"] = new[]
+                    {
+                        new Dictionary<string, object?>
+                        {
+                            ["action"] = "get_ticket",
+                            ["approval"] = "auto",
+                        },
+                    },
+                },
+            });
+            var legacyReferences = ResourceFlowAccessHelpers.CollectReferencedResourceNames(
+                GraphWithRawInputs(("ToolsConfig", legacyCustom)));
+
+            AssertTrue(
+                legacyReferences["tools"].Contains("queues"),
+                "a custom tool named queues without selected queues must stay a custom tool");
+            AssertTrue(
+                legacyReferences["credentials"].Contains("legacy_queue_credential"),
+                "a custom tool named queues must keep collecting its credential");
+            AssertTrue(
+                legacyReferences["queues"].Count == 0,
+                "a custom tool named queues must not collect queue references");
+        });
+
+        failures += Run("QueueToolHeaderAllowlistFailsClosed", () =>
+        {
+            var context = new DefaultHttpContext();
+            AssertTrue(
+                QueueAccessHelpers.GetToolAllowedQueueNames(context) is null,
+                "missing queue header must be reported as absent");
+            AssertTrue(
+                QueueAccessHelpers.GetToolAllowedActions(context) is null,
+                "missing action header must be reported as absent");
+
+            context.Request.Headers[QueueAccessHelpers.ToolQueuesHeaderName] =
+                Convert.ToBase64String(Encoding.UTF8.GetBytes("""[" Sales ","support",""]"""));
+            var queues = QueueAccessHelpers.GetToolAllowedQueueNames(context);
+            AssertTrue(
+                queues is not null && queues.Count == 2 && queues.Contains("sales") && queues.Contains("Sales"),
+                "queue header must trim entries, drop blanks and compare case-insensitively");
+
+            context.Request.Headers[QueueAccessHelpers.ToolActionsHeaderName] =
+                Convert.ToBase64String(Encoding.UTF8.GetBytes("""["update_work_item","get_work_item_by_id"]"""));
+            var actions = QueueAccessHelpers.GetToolAllowedActions(context);
+            AssertTrue(
+                actions is not null &&
+                actions.Contains("UPDATE_WORK_ITEM") &&
+                actions.Contains("get_work_item_by_id"),
+                "action header must compare actions case-insensitively");
+
+            context.Request.Headers[QueueAccessHelpers.ToolQueuesHeaderName] = "not-base64";
+            var malformedQueue = QueueAccessHelpers.GetToolAllowedQueueNames(context);
+            AssertTrue(
+                malformedQueue is not null && malformedQueue.Count == 0,
+                "malformed queue header must fail closed with an empty allowlist");
+
+            context.Request.Headers[QueueAccessHelpers.ToolActionsHeaderName] = "not-base64";
+            var malformedActions = QueueAccessHelpers.GetToolAllowedActions(context);
+            AssertTrue(
+                malformedActions is not null && malformedActions.Count == 0,
+                "malformed action header must fail closed with an empty allowlist");
         });
 
         failures += Run("AgentRiskRegistryExtractsStringEncodedTools", () =>

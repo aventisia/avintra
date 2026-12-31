@@ -14,8 +14,45 @@ public sealed class QueueAccessInfo
 
 public static class QueueAccessHelpers
 {
+    public const string ToolQueuesHeaderName = "X-Queue-Tool-Queues";
+    public const string ToolActionsHeaderName = "X-Queue-Tool-Actions";
+
     public static bool IsApiKeyRequest(HttpContext? httpContext)
         => httpContext?.Items.ContainsKey(ApiKeyAuthorizeAttribute.ApiKeyContextItem) == true;
+
+    public static IReadOnlySet<string>? GetToolAllowedQueueNames(HttpContext? httpContext)
+        => ReadHeaderSet(httpContext, ToolQueuesHeaderName);
+
+    public static IReadOnlySet<string>? GetToolAllowedActions(HttpContext? httpContext)
+        => ReadHeaderSet(httpContext, ToolActionsHeaderName);
+
+    private static IReadOnlySet<string>? ReadHeaderSet(HttpContext? httpContext, string headerName)
+    {
+        if (httpContext is null ||
+            !httpContext.Request.Headers.TryGetValue(headerName, out var values))
+        {
+            return null;
+        }
+
+        try
+        {
+            var raw = values.ToString();
+            if (string.IsNullOrWhiteSpace(raw))
+            {
+                return new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            }
+
+            var json = Encoding.UTF8.GetString(Convert.FromBase64String(raw));
+            var items = System.Text.Json.JsonSerializer.Deserialize<List<string>>(json) ?? [];
+            return new HashSet<string>(
+                items.Where(item => !string.IsNullOrWhiteSpace(item)).Select(item => item.Trim()),
+                StringComparer.OrdinalIgnoreCase);
+        }
+        catch
+        {
+            return new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        }
+    }
 
     public static Task<QueueRunClaim?> GetRunClaimAsync(
         HttpContext? httpContext,
@@ -29,7 +66,8 @@ public static class QueueAccessHelpers
         Guid userId,
         IUnitOfWork unitOfWork,
         QueueRunClaim? runClaim,
-        Guid currentSpaceId)
+        Guid currentSpaceId,
+        IReadOnlySet<string>? allowedQueueNames = null)
     {
         var isCreator = userId != Guid.Empty && queue.CreatedByUserId == userId;
 
@@ -100,6 +138,11 @@ public static class QueueAccessHelpers
                 ? ResourceAccessTypeEnum.Edit
                 : ResourceAccessTypeEnum.View;
 
+        if (allowedQueueNames is not null && !allowedQueueNames.Contains(queue.Name))
+        {
+            return new QueueAccessInfo();
+        }
+
         return new QueueAccessInfo
         {
             IsOwner = isOwner,
@@ -123,7 +166,13 @@ public static class QueueAccessHelpers
         EnvironmentConfig environmentConfig)
     {
         var runClaim = await GetRunClaimAsync(httpContext, environmentConfig, unitOfWork, currentTenantId);
-        return await GetAccessAsync(queue, userId, unitOfWork, runClaim, currentSpaceId);
+        return await GetAccessAsync(
+            queue,
+            userId,
+            unitOfWork,
+            runClaim,
+            currentSpaceId,
+            GetToolAllowedQueueNames(httpContext));
     }
 
     public static bool IsInRequestSpace(Queue queue, Guid currentSpaceId)
