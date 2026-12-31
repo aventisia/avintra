@@ -328,11 +328,17 @@ def _tool_config(
         ]
         if not actions:
             continue
+        queues = [
+            str(queue).strip()
+            for queue in (tool.get("queues") or [])
+            if str(queue).strip()
+        ]
         configs.append(
             ToolConfig(
                 tool=name,
                 credential_name=tool.get("credentialName") or None,
                 actions=actions,
+                queues=queues or None,
             )
         )
     if escalation_active:

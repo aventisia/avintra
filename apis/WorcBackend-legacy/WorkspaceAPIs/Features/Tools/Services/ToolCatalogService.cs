@@ -80,10 +80,12 @@ public class ToolCatalogService : IToolCatalogService
                     IsDisabled = false,
                 });
 
-            var usableTools = customTools
-                .Concat(platformTools)
-                .OrderBy(o => o.Name)
-                .ToList();
+            var usableTools = customTools.Concat(platformTools).ToList();
+            if (!customTools.Any(tool => QueuesToolHelpers.IsQueuesToolName(tool.Name)))
+            {
+                usableTools.Add(CreateQueuesToolDto());
+            }
+            usableTools = usableTools.OrderBy(o => o.Name).ToList();
 
             foreach (var tool in usableTools)
             {
@@ -112,6 +114,18 @@ public class ToolCatalogService : IToolCatalogService
         try
         {
             await _platformToolTenantService.EnsureCurrentTenantMaterializedAsync();
+
+            if (toolId == QueuesToolHelpers.ToolId)
+            {
+                return serviceResponse.Update(
+                    "Usable tool operations retrieved successfully.",
+                    200,
+                    new UsableToolOperationsDto
+                    {
+                        CredentialType = null,
+                        Operations = QueuesToolHelpers.GetOperations(),
+                    });
+            }
 
             var resourceAccessMap = await GetUsableToolsResourceAccessAsync();
 
@@ -210,6 +224,10 @@ public class ToolCatalogService : IToolCatalogService
                 });
 
             var usableTools = customTools.Concat(platformTools).ToList();
+            if (!customTools.Any(tool => QueuesToolHelpers.IsQueuesToolName(tool.Name)))
+            {
+                usableTools.Add(CreateQueuesToolCatalogItemDto());
+            }
 
             foreach (var tool in usableTools)
             {
@@ -303,6 +321,31 @@ public class ToolCatalogService : IToolCatalogService
 
         return serviceResponse;
     }
+
+    private UsableToolDto CreateQueuesToolDto() => new()
+    {
+        Id = QueuesToolHelpers.ToolId,
+        Name = QueuesToolHelpers.ToolName,
+        Description = "Work with queues: read queues and work items, and create, update, route or delete work items.",
+        Type = ComponentTypeEnum.Platform,
+        AuthenticationType = ToolAuthenticationTypeEnum.None,
+        IsActive = true,
+        IsVerified = true,
+        IsDisabled = false,
+    };
+
+    private UsableToolCatalogItemDto CreateQueuesToolCatalogItemDto() => new()
+    {
+        Id = QueuesToolHelpers.ToolId,
+        Name = QueuesToolHelpers.ToolName,
+        Description = "Work with queues: read queues and work items, and create, update, route or delete work items.",
+        Type = ComponentTypeEnum.Platform,
+        AuthenticationType = ToolAuthenticationTypeEnum.None,
+        IsActive = true,
+        IsVerified = true,
+        IsDisabled = false,
+        Operations = QueuesToolHelpers.GetOperations(),
+    };
 
     private Task<Dictionary<Guid, ResourceAccessTypeEnum>> GetUsableToolsResourceAccessAsync() =>
         _resourceUserAccessService.GetAccessibleResourcesWithAccessAsync(

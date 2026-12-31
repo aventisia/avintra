@@ -208,7 +208,7 @@ export const VoiceBuilderForm = ({
               <div className="space-y-1">
                 <VoiceTabHeading label="Tools" title="What the agent can do during a call" />
                 <p className="text-hint text-muted-foreground">
-                  Each tool connects to an app with a credential, limited to the actions you pick.
+                  Each tool connects to an app or a queue, limited to the actions you pick.
                 </p>
               </div>
             }

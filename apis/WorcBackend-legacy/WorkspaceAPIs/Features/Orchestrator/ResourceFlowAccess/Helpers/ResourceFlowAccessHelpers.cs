@@ -1,5 +1,6 @@
 using ExecutorLibrary.Helpers;
 using ExecutorLibrary.Models;
+using WorkspaceAPIs.Features.Tools.Helpers;
 
 namespace WorkspaceAPIs.Helpers;
 
@@ -124,7 +125,20 @@ public static class ResourceFlowAccessHelpers
                     if (toolObj.TryGetPropertyValue("tool", out var toolNode) && toolNode is not null
                         && toolNode.ToString() != RunPythonToolEntry)
                     {
-                        AddIfNotPresent(references[ToolsReferenceKey], toolNode.ToString());
+                        var configuredToolName = toolNode.ToString();
+                        if (QueuesToolHelpers.IsQueuesToolName(configuredToolName) &&
+                            toolObj.TryGetPropertyValue("queues", out var queuesNode) &&
+                            queuesNode is JsonArray queuesArray)
+                        {
+                            foreach (var queueName in queuesArray.Where(x => x is not null))
+                            {
+                                AddIfNotPresent(references[QueuesReferenceKey], queueName!.ToString());
+                            }
+
+                            continue;
+                        }
+
+                        AddIfNotPresent(references[ToolsReferenceKey], configuredToolName);
                     }
                     var toolCred = CredentialReferenceUtil.Resolve(toolObj);
                     if (toolCred is not null)
