@@ -34,7 +34,12 @@ export const ToolIcon = ({
 
   if (userIcon && !hasError) {
     return (
-      <img src={userIcon} alt={name} className={className} onError={() => setHasError(true)} />
+      <img
+        src={userIcon}
+        alt={name}
+        className={cn("shrink-0", className)}
+        onError={() => setHasError(true)}
+      />
     );
   }
 
@@ -44,6 +49,7 @@ export const ToolIcon = ({
         src={`${basePath}${brandIcon}`}
         alt={name}
         className={cn(
+          "shrink-0",
           className,
           !isDecorative && ["dark:rounded-[3px] dark:bg-white", backdropPaddingClassName],
         )}
@@ -52,5 +58,5 @@ export const ToolIcon = ({
     );
   }
 
-  return <WrenchIcon className={cn("text-ink-2", className)} aria-hidden="true" />;
+  return <WrenchIcon className={cn("shrink-0 text-ink-2", className)} aria-hidden="true" />;
 };

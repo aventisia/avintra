@@ -70,7 +70,7 @@ const FileQueueRow = ({
     >
       <div className="flex items-center gap-3 flex-1">
         {/* Status icon */}
-        <div className="bg-surface rounded-md flex items-center justify-center size-9 border border-line">
+        <div className="bg-surface rounded-md flex items-center justify-center size-9 shrink-0 border border-line">
           {getStatusIcon(fileItem.status)}
         </div>
 

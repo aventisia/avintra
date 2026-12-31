@@ -217,7 +217,7 @@ export const FileUploader = forwardRef<FileUploaderRef, FileUploaderProps>(
                         className="flex items-center justify-between rounded-xl bg-muted p-2"
                       >
                         <div className="flex items-center gap-3">
-                          <div className="bg-surface rounded-full flex items-center justify-center h-10 w-10 border border-line">
+                          <div className="bg-surface rounded-full flex items-center justify-center h-10 w-10 shrink-0 border border-line">
                             <FileTextIcon className="h-5 w-5 text-primary" />
                           </div>
                           <div className="flex flex-col">
