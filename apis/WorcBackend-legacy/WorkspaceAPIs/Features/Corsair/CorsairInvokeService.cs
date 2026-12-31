@@ -232,6 +232,7 @@ public class CorsairInvokeService : ICorsairInvokeService
     /// </summary>
     private string? MapVaultCredentialTypeToCorsairPlugin(VaultCredentialTypesEnum type)
     {
-        return WorkspaceAPIs.Features.Corsair.CorsairPluginResolver.ResolveApiKeyPlugin(type, _configRepository);
+        return CorsairPluginResolver.ResolveApiKeyPlugin(type, _configRepository)
+            ?? CorsairPluginResolver.ResolveOAuthPlugin(type, _configRepository);
     }
 }
