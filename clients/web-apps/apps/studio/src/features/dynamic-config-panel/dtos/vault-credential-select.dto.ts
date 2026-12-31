@@ -27,4 +27,9 @@ export interface VaultCredentialSelectDto {
    * Optional description providing additional context for the option.
    */
   description?: string;
+
+  /**
+   * Vault credential type, which decides the option's brand icon.
+   */
+  type?: string;
 }

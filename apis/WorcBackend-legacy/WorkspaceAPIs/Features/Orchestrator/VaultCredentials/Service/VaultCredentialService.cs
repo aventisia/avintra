@@ -192,9 +192,9 @@ public class VaultCredentialService : IVaultCredentialService
         return serviceResponse;
     }
 
-    public async Task<ServiceResponse<IEnumerable<SelectOption>>> GetSelectableVaultCredentialOptionsAsync(VaultCredentialTypesEnum? type, Guid? flowId = null, bool applicationAccess = false)
+    public async Task<ServiceResponse<IEnumerable<VaultCredentialSelectOption>>> GetSelectableVaultCredentialOptionsAsync(VaultCredentialTypesEnum? type, Guid? flowId = null, bool applicationAccess = false)
     {
-        var serviceResponse = new ServiceResponse<IEnumerable<SelectOption>>
+        var serviceResponse = new ServiceResponse<IEnumerable<VaultCredentialSelectOption>>
         {
             Data = null,
             Message = "Failed to fetch credentials list. Please try again later."
@@ -228,7 +228,7 @@ public class VaultCredentialService : IVaultCredentialService
                 ? (await secretsQuery.Include(w => w.EncryptedKeyValues).ToListAsync()).Where(HasDirectoryTenantId).ToList()
                 : await secretsQuery.ToListAsync();
 
-            serviceResponse.Data = accessibleSecrets.Adapt<IEnumerable<SelectOption>>();
+            serviceResponse.Data = accessibleSecrets.Adapt<IEnumerable<VaultCredentialSelectOption>>();
             serviceResponse.StatusCode = 200;
             serviceResponse.Message = "Credentials list fetched successfully.";
         }

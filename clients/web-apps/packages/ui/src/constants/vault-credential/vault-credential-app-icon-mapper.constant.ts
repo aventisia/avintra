@@ -1,5 +1,5 @@
-import { VaultCredentialAppsEnum } from "../../enums/vault-credential-apps.enum";
 import catalog from "./corsair-integration-catalog.json";
+import { VaultCredentialAppsEnum } from "./vault-credential-apps.enum";
 
 export const vaultCredentialAppIconMapper: Record<string, string> = {
   [VaultCredentialAppsEnum.OpenAI]: "/brand-img/openai.svg",

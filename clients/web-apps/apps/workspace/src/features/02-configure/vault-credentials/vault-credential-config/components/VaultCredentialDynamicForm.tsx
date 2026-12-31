@@ -5,6 +5,7 @@ import { CrudDialogActions, useCrudDialogDirty } from "@avplatform/ui/crud-dialo
 import { Form, InputField, SwitchField } from "@avplatform/ui/form";
 import { recordLabelClass } from "@avplatform/ui/record-sheet";
 import { type CrudActionType } from "@avplatform/ui/types";
+import { VaultCredentialAppsEnum } from "@avplatform/ui/vault-credential-apps";
 import { InfoIcon, SquaresFourIcon } from "@phosphor-icons/react";
 import { useEffect, useState } from "react";
 import { Controller } from "react-hook-form";
@@ -15,7 +16,6 @@ import { RenderField, shouldRenderField } from "@/features/dynamic-config-panel"
 import { refineSubmittedIO } from "@/features/dynamic-config-panel/utils/refine-submitted-io";
 
 import { useVaultCredentialScope } from "../../contexts/vault-credential-scope.context";
-import { VaultCredentialAppsEnum } from "../../enums/vault-credential-apps.enum";
 import {
   buildCustomApiToolPayload,
   customApiToolSchema,

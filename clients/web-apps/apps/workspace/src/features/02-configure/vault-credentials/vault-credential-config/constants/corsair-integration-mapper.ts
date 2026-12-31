@@ -1,4 +1,4 @@
-import catalog from "./corsair-integration-catalog.json";
+import catalog from "@avplatform/ui/corsair-integration-catalog";
 
 type CorsairIntegration = (typeof catalog)[number];
 

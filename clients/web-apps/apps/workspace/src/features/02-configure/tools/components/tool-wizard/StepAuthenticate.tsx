@@ -7,11 +7,11 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@avplatform/ui/select";
-import { KeyIcon } from "@phosphor-icons/react";
 import { useId } from "react";
 
 import { FormField } from "@/components/card-dialog/FormField";
 import {
+  CredentialTypeIcon,
   useCanCreateVaultCredential,
   useCreateVaultCredential,
 } from "@/features/02-configure/vault-credentials";
@@ -117,7 +117,7 @@ export const StepAuthenticate = () => {
           isLoading={isFetching}
           placeholder="No credential"
           ariaLabel="Credential"
-          optionIcon={<KeyIcon className="size-4 shrink-0 text-muted-foreground" />}
+          optionIcon={(option) => <CredentialTypeIcon type={option.type} />}
           className={crudDialogFieldClasses.selectTrigger}
         />
       </FormField>

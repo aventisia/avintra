@@ -1,7 +1,6 @@
 import { ModelProviderEnum } from "@avplatform/ui/enums";
-
-import { VaultCredentialAppsEnum } from "@/features/02-configure/vault-credentials/enums/vault-credential-apps.enum";
-import { vaultCredentialAppIconMapper } from "@/features/02-configure/vault-credentials/vault-credential-config/constants/vault-credential-app-icon-mapper.constant";
+import { VaultCredentialAppsEnum } from "@avplatform/ui/vault-credential-apps";
+import { vaultCredentialAppIconMapper } from "@avplatform/ui/vault-credential-icons";
 
 export interface ModelProviderDefinition {
   value: ModelProviderEnum;
