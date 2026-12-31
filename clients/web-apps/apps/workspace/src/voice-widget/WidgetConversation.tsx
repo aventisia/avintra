@@ -1,9 +1,10 @@
-import { formatVoiceHandoverStatus } from "@avplatform/assistant-chat/voice";
+import { formatToolCallLabel, formatVoiceHandoverStatus } from "@avplatform/assistant-chat/voice";
 import type { VoiceCaptionTurn } from "@avplatform/voice-client";
 import {
   CircleNotchIcon,
   SparkleIcon,
   UserIcon,
+  WarningIcon,
   WaveformIcon,
   WrenchIcon,
 } from "@phosphor-icons/react";
@@ -58,23 +59,37 @@ const WidgetMessage = memo(function WidgetMessage({
           ) : null}
           {turn.toolCalls?.length ? (
             <div className="vw-chips">
-              {turn.toolCalls.map((tool, index) => (
-                <span key={`${tool.name}-${index}`} className="vw-chip" data-kind="tool">
-                  {tool.isRunning ? (
-                    <CircleNotchIcon aria-hidden="true" className="vw-chip-icon vw-spin" />
-                  ) : (
-                    <WrenchIcon aria-hidden="true" className="vw-chip-icon" />
-                  )}
-                  {tool.name}
-                  <span className="vw-chip-meta">
-                    {tool.isRunning
-                      ? "running…"
-                      : tool.durationMs !== undefined
-                        ? `${tool.durationMs} ms`
-                        : "called"}
+              {turn.toolCalls.map((tool, index) => {
+                const failed = typeof tool.status === "string" && /error|fail/i.test(tool.status);
+                const meta = [
+                  tool.isRunning ? "running…" : undefined,
+                  tool.status ?? (tool.isRunning ? undefined : "called"),
+                  tool.durationMs !== undefined ? `${tool.durationMs} ms` : undefined,
+                ]
+                  .filter(Boolean)
+                  .join(" · ");
+                return (
+                  <span
+                    key={`${tool.name}-${index}`}
+                    className="vw-chip"
+                    data-kind="tool"
+                    data-status={failed ? "error" : undefined}
+                  >
+                    {tool.isRunning ? (
+                      <CircleNotchIcon aria-hidden="true" className="vw-chip-icon vw-spin" />
+                    ) : failed ? (
+                      <WarningIcon aria-hidden="true" className="vw-chip-icon" />
+                    ) : (
+                      <WrenchIcon aria-hidden="true" className="vw-chip-icon" />
+                    )}
+                    {formatToolCallLabel(tool.name, {
+                      isRunning: tool.isRunning,
+                      status: tool.status,
+                    })}
+                    <span className="vw-chip-meta">{meta}</span>
                   </span>
-                </span>
-              ))}
+                );
+              })}
             </div>
           ) : null}
           {isWorking ? (

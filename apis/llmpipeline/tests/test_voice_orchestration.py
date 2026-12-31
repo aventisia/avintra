@@ -234,6 +234,32 @@ class _FakeJobContext:
         self.deleted_rooms += 1
 
 
+def _capture_voice_session(monkeypatch):
+    holder: dict[str, object] = {}
+    original = session_runtime.VoiceSession
+
+    def capture(*args, **kwargs):
+        session = original(*args, **kwargs)
+        holder["session"] = session
+        return session
+
+    monkeypatch.setattr(session_runtime, "VoiceSession", capture)
+    return holder
+
+
+def _control_tool_call(
+    session, name: str, args: dict | None = None, call_id: str = "control-1"
+) -> None:
+    session.events.tool_call(
+        {
+            "tool_call_id": call_id,
+            "name": name,
+            "args": args or {},
+            "status": "success",
+        }
+    )
+
+
 def _fake_agent_session(monkeypatch, *, on_start=None, start_error=None):
     class FakeAgentSession:
         instances: list = []
@@ -1736,31 +1762,44 @@ def test_call_stops_at_the_maximum_duration(monkeypatch, voice_persistence):
     assert closed["code"] == WS_CLOSE_NORMAL
 
 
-def test_a_caller_end_command_by_voice_closes_without_a_reply(
+def test_literal_end_words_do_not_end_the_call_without_a_tool(
     monkeypatch, voice_persistence
 ):
     ctx = _FakeJobContext()
-    order: list[str] = []
-    delete_room = ctx.delete_room
-
-    async def record_delete_room() -> None:
-        order.append("delete_room")
-        await delete_room()
-
-    ctx.delete_room = record_delete_room
 
     def on_start(session) -> None:
         session.handlers["user_input_transcribed"](
             SimpleNamespace(is_final=True, transcript="hang up")
         )
+        ctx.room.handlers["participant_disconnected"](ctx.caller)
 
     fake_session = _fake_agent_session(monkeypatch, on_start=on_start)
 
-    async def record_close(self) -> None:
-        order.append("aclose")
-        self.closed = True
+    asyncio.run(
+        run_session(
+            ctx,
+            _claims(),
+            _settings(firstSpeaker="human", introduction=""),
+        )
+    )
 
-    fake_session.aclose = record_close
+    [session] = fake_session.instances
+    assert session.audio_toggles == []
+    assert session.said == []
+    [lifecycle] = voice_persistence.lifecycles
+    assert lifecycle.end_reason == "participant_disconnected"
+    assert ctx.deleted_rooms == 1
+
+
+def test_a_successful_end_tool_call_closes_the_call(monkeypatch, voice_persistence):
+    monkeypatch.setattr(session_runtime, "END_CALL_MAX_WAIT_SECONDS", 0.02)
+    ctx = _FakeJobContext()
+    holder = _capture_voice_session(monkeypatch)
+
+    def on_start(_session) -> None:
+        _control_tool_call(holder["session"], "end_call")
+
+    fake_session = _fake_agent_session(monkeypatch, on_start=on_start)
 
     asyncio.run(
         run_session(
@@ -1772,16 +1811,15 @@ def test_a_caller_end_command_by_voice_closes_without_a_reply(
 
     [session] = fake_session.instances
     assert session.started["agent"].__class__.__name__ == "CallControlAgent"
-    assert session.audio_toggles == [False]
-    assert session.interrupted == [True]
+    assert session.audio_toggles == []
+    assert session.interrupted == []
     assert session.said == []
-    assert order == ["delete_room", "aclose"]
     [lifecycle] = voice_persistence.lifecycles
     assert lifecycle.calls == 1
     assert lifecycle.failed is False
-    assert lifecycle.end_reason == "user_initiated"
+    assert lifecycle.end_reason == "agent_ended_call"
     [closed] = _of_type(_payloads(ctx), "session.closed")
-    assert closed["reason"] == "user_initiated"
+    assert closed["reason"] == "agent_ended_call"
     assert closed["code"] == WS_CLOSE_NORMAL
     assert ctx.deleted_rooms == 1
 
@@ -1794,16 +1832,15 @@ def test_a_fast_close_teardown_survives_entrypoint_cancellation(
     release = asyncio.Event()
     finished: list[str] = []
     notifications: list = []
+    holder = _capture_voice_session(monkeypatch)
 
     async def notify(claims) -> None:
         notifications.append(claims)
 
     monkeypatch.setattr(session_runtime, "notify_transcript_webhook_ready", notify)
 
-    def on_start(session) -> None:
-        session.handlers["user_input_transcribed"](
-            SimpleNamespace(is_final=True, transcript="hang up")
-        )
+    def on_start(_session) -> None:
+        holder["session"].mark_closed("user_initiated")
 
     fake_session = _fake_agent_session(monkeypatch, on_start=on_start)
 
@@ -1916,11 +1953,10 @@ def test_a_timed_hold_expires_and_speaks_the_resume_notice(
 ):
     monkeypatch.setattr(call_control, "MAX_HOLD_SECONDS", 0.02)
     ctx = _FakeJobContext()
+    holder = _capture_voice_session(monkeypatch)
 
-    async def on_start(session) -> None:
-        session.handlers["user_input_transcribed"](
-            SimpleNamespace(is_final=True, transcript="hold for 2 minutes")
-        )
+    async def on_start(_session) -> None:
+        _control_tool_call(holder["session"], "hold_call", {"duration_seconds": 120})
         await asyncio.sleep(0.06)
         ctx.room.handlers["participant_disconnected"](ctx.caller)
 
@@ -1988,11 +2024,10 @@ def test_a_held_call_ignores_silence_timeouts_and_cleans_up_on_hang_up(
     monkeypatch.setattr(call_control, "INACTIVITY_TIMEOUT_SECONDS", 0.01)
     monkeypatch.setattr(call_control, "NO_RESPONSE_TIMEOUT_SECONDS", 0.01)
     ctx = _FakeJobContext()
+    holder = _capture_voice_session(monkeypatch)
 
-    async def on_start(session) -> None:
-        session.handlers["user_input_transcribed"](
-            SimpleNamespace(is_final=True, transcript="hold for 2 minutes")
-        )
+    async def on_start(_session) -> None:
+        _control_tool_call(holder["session"], "hold_call", {"duration_seconds": 120})
 
         async def hang_up() -> None:
             await asyncio.sleep(0.05)
@@ -2100,35 +2135,47 @@ def test_streaming_final_segments_do_not_hold_on_a_partial_phrase(first, second)
     asyncio.run(run())
 
 
-def test_a_split_end_command_ends_once_the_caller_turn_completes():
+def test_a_successful_end_tool_call_requests_the_end_once():
     session, _published, _toggles, _interrupted = _call_control_session()
 
     async def run() -> None:
-        _user_state(session, "listening", "speaking")
-        _final_transcript(session, "hang")
-        _final_transcript(session, "up")
-        assert session.call_controller.ended is False
-        _user_state(session, "speaking", "listening")
-        assert session.call_controller.ended is True
-        session.call_controller.cancel()
+        session.events.tool_call(
+            {"tool_call_id": "end-1", "name": "end_call", "args": {}}
+        )
+        assert session.end_call_requested is False
+        session.events.tool_call(
+            {
+                "tool_call_id": "end-1",
+                "name": "end_call",
+                "args": {},
+                "status": "success",
+            }
+        )
+        assert session.end_call_requested is True
+        first_task = session.end_call_task
+        session.events.tool_call(
+            {
+                "tool_call_id": "end-1",
+                "name": "end_call",
+                "args": {},
+                "status": "success",
+            }
+        )
+        assert session.end_call_task is first_task
+        session.cancel_end_call()
 
     asyncio.run(run())
 
-    assert session.close_reason == "user_initiated"
 
-
-def test_a_split_timed_hold_starts_once_the_caller_turn_completes():
+def test_a_successful_hold_tool_call_starts_the_timed_hold():
     session, _published, toggles, interrupted = _call_control_session()
 
     async def run() -> None:
-        _user_state(session, "listening", "speaking")
-        _final_transcript(session, "hold")
-        _final_transcript(session, "for 2 minutes")
-        assert session.call_controller.held is False
-        _user_state(session, "speaking", "listening")
+        _control_tool_call(session, "hold_call", {"duration_seconds": 120})
         assert session.call_controller.held is True
         assert session.call_controller.hold_duration_seconds == 120.0
         session.call_controller.cancel()
+        await asyncio.sleep(0)
 
     asyncio.run(run())
 
@@ -2136,26 +2183,20 @@ def test_a_split_timed_hold_starts_once_the_caller_turn_completes():
     assert interrupted == [True]
 
 
-def test_a_hold_during_pending_recording_consent_is_ordinary_conversation():
+def test_hold_and_end_tools_are_ignored_while_recording_consent_is_pending():
     session, _published, toggles, interrupted = _call_control_session()
     session.consent_gate = SimpleNamespace(awaiting=True)
 
     async def run() -> None:
-        _final_transcript(session, "hold on")
+        _control_tool_call(session, "hold_call", {}, call_id="hold-1")
+        _control_tool_call(session, "end_call", {}, call_id="end-1")
         assert session.call_controller.held is False
-        assert session.consent_gate.awaiting is True
-        _user_state(session, "listening", "speaking")
-        _final_transcript(session, "end call")
         assert session.call_controller.ended is False
-        _user_state(session, "speaking", "listening")
-        assert session.call_controller.ended is True
-        session.call_controller.cancel()
+        assert session.end_call_requested is False
+        assert toggles == []
+        assert interrupted == []
 
     asyncio.run(run())
-
-    assert toggles == [False]
-    assert interrupted == [True]
-    assert session.close_reason == "user_initiated"
 
 
 def test_a_hold_works_after_recording_consent_resolves():
@@ -2163,9 +2204,10 @@ def test_a_hold_works_after_recording_consent_resolves():
     session.consent_gate = SimpleNamespace(awaiting=False)
 
     async def run() -> None:
-        _final_transcript(session, "hold on")
+        _control_tool_call(session, "hold_call", {})
         assert session.call_controller.held is True
         session.call_controller.cancel()
+        await asyncio.sleep(0)
 
     asyncio.run(run())
 
@@ -2735,12 +2777,8 @@ def test_a_ringing_escalation_disables_voice_commands_and_silence_timeouts(monke
 
     async def run() -> None:
         session.call_controller.start()
-        session.on_user_input_transcribed(
-            SimpleNamespace(is_final=True, transcript="end call")
-        )
-        session.on_user_input_transcribed(
-            SimpleNamespace(is_final=True, transcript="hold on")
-        )
+        _control_tool_call(session, "end_call", {}, call_id="end-1")
+        _control_tool_call(session, "hold_call", {}, call_id="hold-1")
         session.on_user_state_changed(
             SimpleNamespace(old_state="listening", new_state="speaking")
         )
@@ -2750,6 +2788,7 @@ def test_a_ringing_escalation_disables_voice_commands_and_silence_timeouts(monke
         await asyncio.sleep(0.04)
         assert session.close_reason == ""
         assert session.call_controller.held is False
+        assert session.end_call_requested is False
 
     asyncio.run(run())
 
@@ -2772,7 +2811,7 @@ def test_human_left_while_held_cancels_the_hold_before_speaking():
     session, agent, _published = _passive_session()
 
     async def run() -> None:
-        session.call_controller.handle_caller_transcript("hold for 5 minutes")
+        _control_tool_call(session, "hold_call", {"duration_seconds": 300})
         session.enter_passive_mode()
         await session.human_left(reason="participant_disconnected")
         session.call_controller.cancel()
@@ -2790,12 +2829,8 @@ def test_passive_handoff_disables_voice_commands_and_silence_timeouts(monkeypatc
 
     async def run() -> None:
         session.enter_passive_mode()
-        session.on_user_input_transcribed(
-            SimpleNamespace(is_final=True, transcript="end call")
-        )
-        session.on_user_input_transcribed(
-            SimpleNamespace(is_final=True, transcript="hold on")
-        )
+        _control_tool_call(session, "end_call", {}, call_id="end-1")
+        _control_tool_call(session, "hold_call", {}, call_id="hold-1")
         session.on_user_state_changed(
             SimpleNamespace(old_state="listening", new_state="speaking")
         )
@@ -2804,6 +2839,7 @@ def test_passive_handoff_disables_voice_commands_and_silence_timeouts(monkeypatc
         )
         assert session.close_reason == ""
         assert session.call_controller.held is False
+        assert session.end_call_requested is False
         await asyncio.sleep(0.04)
         assert session.close_reason == ""
         await session.human_left(reason="participant_disconnected")

@@ -54,7 +54,7 @@ create or change nothing, and tools created before this rule keep their names.
 
 A custom action name is `<tool name>_<operationId>`; saving a tool with an action whose
 name matches a built-in action (`translate_text`, `outlook_send_email`,
-`workspace_navigate`, `end_call`, `delegate_to_manager`, `run_python`,
+`workspace_navigate`, `end_call`, `hold_call`, `delegate_to_manager`, `run_python`,
 `run_skill_script`, `save_automation`) ignoring case is refused with a message naming
 the action. The rule applies to create and update, including actions synthesized from
 manual operations.

@@ -49,7 +49,10 @@ from app.features.langgraph.tools.sandbox.skill_script_tool_ee import (
     RUN_SKILL_SCRIPT_TOOL_NAME,
 )
 from app.features.langgraph.tools.tool_config_utils import field, iter_tool_config_entries
-from app.features.langgraph.tools.voice.voice_tools import END_CALL_TOOL_NAME
+from app.features.langgraph.tools.voice.voice_tools import (
+    END_CALL_TOOL_NAME,
+    HOLD_CALL_TOOL_NAME,
+)
 from app.features.langgraph.tools.tool_registry import ToolRegistry
 from app.features.langgraph.tools.tool_resolver import resolve_tools
 from app.features.langgraph.tools.voice_handover_tool import (
@@ -265,6 +268,8 @@ def _create_agent_selector_node(
             configured_tool_names.append(SAVE_AUTOMATION_TOOL_NAME)
         if current_request.is_voice_agent and END_CALL_TOOL_NAME not in configured_tool_names:
             configured_tool_names.append(END_CALL_TOOL_NAME)
+        if current_request.is_voice_agent and HOLD_CALL_TOOL_NAME not in configured_tool_names:
+            configured_tool_names.append(HOLD_CALL_TOOL_NAME)
         if current_request.is_voice_agent and (
             current_request.manager_chain or current_request.handover_targets
         ):

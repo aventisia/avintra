@@ -160,24 +160,24 @@ events, and clean shutdown.
 
 ## Call control and silence timeouts
 
-Caller speech can control an active call without a model round-trip. Commands
-match only once the caller's turn is complete, using the combined final
-transcript segments for that turn, as the whole utterance, case- and
-punctuation-insensitive, with short fillers such as "please" and "can you".
-Negations and partial phrases ("hold my order", "don't hang up", "should I hang
-up", "I was on hold for an hour") remain ordinary conversation even when
-streaming speech-to-text commits them as separate final segments.
+Both engines expose AI-invoked tools `hold_call(duration_seconds: int | None =
+None)` and `end_call()`. Caller phrases are never matched as commands: the model
+decides from context whether to invoke a tool, and the runtime applies the
+effect only after a tool call completes with status `success`. Each invocation
+publishes `tool.call` with the call id, name, and arguments; the completion
+event adds `status`, `content`, and `duration_ms`. Both live captions and
+persisted history show the invocation and its execution status.
 
-| Caller says | Effect |
+| Tool call | Effect |
 | --- | --- |
-| "end call", "hang up", "disconnect" (short variants) | Ends the call with no spoken reply, reason `user_initiated`, code `1000`, and conversation status `Completed`. Works while held too. |
-| "hold", "hold on", "hold until I speak", "hold on a moment" | Mutes agent audio and interrupts current speech until the caller speaks again. |
-| "hold for 2 minutes" (seconds, minutes, or hours, including "an hour and a half"; capped at one hour) | Mutes the agent for the duration, then restores audio and speaks a short resume notice. |
-| "resume", "continue", "I'm back", "go ahead" | Cancels an active hold immediately. Outside a hold these are ordinary conversation. |
+| `end_call()` succeeds | Ends the call after the agent's goodbye, with reason `agent_ended_call`, code `1000`, and conversation status `Completed`. Works while held too and releases the hold first. If the caller talks over the goodbye, the pending hang-up is cancelled. |
+| `hold_call()` succeeds without `duration_seconds` | Mutes agent audio and interrupts current speech until the caller speaks again. |
+| `hold_call(duration_seconds=N)` succeeds | Mutes the agent for `N` seconds (capped at one hour), then restores audio and speaks a short resume notice. |
 | Any caller speech during a hold | Cancels the hold timer, restores audio, and the utterance is answered normally. |
+| Failed or running tool completion | Ignored by the runtime; no hold or end is applied. |
 
-Two 30-second timers close abandoned calls with the conversation marked
-`Completed`:
+There is no separate resume tool. Two 30-second timers close abandoned calls
+with the conversation marked `Completed`:
 
 - `inactivity`: neither caller nor agent produced audio or a transcript for 30
   seconds. A long agent answer is not cut off because agent speech suspends the
@@ -187,18 +187,17 @@ Two 30-second timers close abandoned calls with the conversation marked
   not on a streaming final transcript that arrives mid-turn. A long tool call
   does not pause this timer.
 
-Both holds suspend the two timers, and resume restarts the 30-second checks.
-A hold is ignored while the recording consent prompt awaits an answer (ending
-the call still works), so the consent re-ask is not muted and consent does not
-expire unheard.
-While a human transfer is dialing or a person handles the call, voice commands
-and both timeouts stay off and the existing human-handoff flow and its time
-limits apply. Hold and the
-timeouts are internal state only: no new live-call event is added, and
-`session.closed` carries the new reasons with normal close code `1000`. Realtime
-holds mute the agent's audio output and interrupt current speech; the provider
-may keep generating audio, so stopping provider-side generation or billing is
-not guaranteed.
+Both holds suspend the two timers, and resuming restarts the 30-second checks.
+Both call-control tools are ignored while the recording consent prompt awaits an
+answer, so the consent re-ask is not muted and consent does not expire unheard.
+While a human transfer is dialing or a person handles the call, call-control
+tool calls and both timeouts stay off and the existing human-handoff flow and
+its time limits apply. Hold and timeout state adds no new event type:
+`tool.call` reports the AI's invocations and completions, and `session.closed`
+carries the close reasons with normal close code `1000`. Realtime holds mute
+the agent's audio output and interrupt current speech; the provider may keep
+generating audio, so stopping provider-side generation or billing is not
+guaranteed.
 
 ## Noise cancellation
 
@@ -356,7 +355,7 @@ Every event carries `type`, `conversationId`, and `timestamp`.
 | `transcript.final` | `role`, `text`, `turnId` (pipeline assistant only) | One final caller or assistant transcript. Realtime assistant transcripts carry no `turnId` yet. |
 | `transcript.interim` | `role`, `text` | Live caller caption from a streaming STT; replaced by the final transcript. |
 | `timing` | `stage`, `durationMs`, and turn fields | `stage = "connection"` once the agent is ready, with `voice_connection_timing` and, for a `standard` agent, `noiseCancellation`; `stage = "session"` at close; or `stage = "turn"` with `turnId`, `interrupted`, and `voice_turn_timing`. Realtime turn events carry no `turnId` yet. |
-| `tool.call` | `tool`, `turnId` | One engine tool call reported for the turn. |
+| `tool.call` | `tool`, `turnId` | One engine tool invocation or completion reported for the turn. `tool` carries `tool_call_id`, `name`, and `args`; completion frames add `content`, `status`, and (realtime) `duration_ms`. |
 | `skill.call` | `skill`, `turnId` | One configured skill active for the call; emitted when the session starts. |
 | `error` | `code`, `message`, `retryable`, `turnId` | A non-silent failure report; the session may continue. |
 | `session.closed` | `reason`, `code` | Terminal close with a close code. |
@@ -387,9 +386,9 @@ Error codes come from `voice_agent/contracts.py`:
 | `credentials_unavailable` | `4403` | BYOK is enabled but the credential name is missing or unresolvable. |
 | `upstream_error` | `1011` | Provider, join, or runtime failure. `retryable` is currently `false`. |
 
-A normal caller disconnect, caller end command (`user_initiated`), silence
-timeout (`inactivity` or `no_response`), job shutdown, or completed task closes
-with `1000`. Provider failures are reported as `error` events and a `1011` close;
+A normal caller disconnect, successful `end_call` tool (`agent_ended_call`),
+silence timeout (`inactivity` or `no_response`), job shutdown, or completed task
+closes with `1000`. Provider failures are reported as `error` events and a `1011` close;
 a missing provider configuration closes before the worker connects. A rejected
 job (invalid metadata, expired credential, unreachable settings) emits no room
 events because the worker never joins.
@@ -403,13 +402,11 @@ events because the worker never joins.
   turn timing is merged into the latest assistant UI transcript row's metadata as
   `voice_turn_timing`; realtime timing stays in the assistant message metadata.
   `test` and `live` sessions share this path.
-- On normal disconnect, job shutdown, caller end command, `inactivity`, or
-  `no_response` the worker writes `Completed`, closes the agent session, flushes
-  queued events, and deletes the LiveKit room. A caller end command publishes
-  `session.closed` and deletes the room before the slower flushes so the caller
-  screen and room close promptly; the remaining teardown continues best-effort
-  and idempotently. Configuration errors, join failures, and runtime errors
-  write `Failed`.
+- On normal disconnect, job shutdown, successful `end_call` (`agent_ended_call`),
+  `inactivity`, or `no_response` the worker writes `Completed`, closes the agent
+  session, flushes queued events, publishes `session.closed`, and deletes the
+  LiveKit room; teardown continues best-effort and idempotently. Configuration
+  errors, join failures, and runtime errors write `Failed`.
 - The caller join is bounded. If the worker joins the room but never sees
   `user-<userId>`, it waits `CALLER_JOIN_TIMEOUT_SECONDS` (30 seconds), publishes
   an `error` and `session.closed`, deletes the room, and writes `Failed`, so the

@@ -6,7 +6,7 @@ from app.features.langgraph.tools.queues import QUEUE_TOOLS
 from app.features.langgraph.tools.sandbox.automation_ee import save_automation
 from app.features.langgraph.tools.sandbox.sandbox_tool_ee import run_python
 from app.features.langgraph.tools.sandbox.skill_script_tool_ee import run_skill_script
-from app.features.langgraph.tools.voice.voice_tools import end_call
+from app.features.langgraph.tools.voice.voice_tools import end_call, hold_call
 from app.features.langgraph.tools.workspace.workspace_tools import workspace_navigate
 from app.features.langgraph.tools.voice_handover_tool import delegate_to_manager
 
@@ -19,6 +19,7 @@ BUILTIN_TOOL_NAMES = frozenset(
         "outlook_send_email",
         "workspace_navigate",
         "end_call",
+        "hold_call",
         "delegate_to_manager",
         "run_python",
         "run_skill_script",
@@ -59,6 +60,8 @@ def load_platform_tools(
 
         - end_call: Ends a voice call after the agent says goodbye (offered to every voice agent).
 
+        - hold_call: Holds a voice call until the caller speaks or a timer expires (offered to every voice agent).
+
         - run_python: Runs Python in the Commercial chat code sandbox (offered per request).
 
         - save_automation: Saves a script and its read-only sources so the user can run it again.
@@ -85,6 +88,7 @@ def load_platform_tools(
             delegate_to_manager,
             *QUEUE_TOOLS,
             *M365_TOOLS,
+            hold_call,
         ]
     )
 

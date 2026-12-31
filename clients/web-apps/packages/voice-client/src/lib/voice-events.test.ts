@@ -643,6 +643,72 @@ describe("applyVoiceEvent", () => {
     });
   });
 
+  it("keeps realtime end-call history free of empty turns before the goodbye", () => {
+    const intro = applyVoiceEvent(activeSnapshot(), {
+      type: "transcript.final",
+      conversationId: CONVERSATION_ID,
+      role: "assistant",
+      text: "Hi, this is Acme.",
+      turnId: 0,
+    });
+    const orphanTiming = applyVoiceEvent(intro, {
+      type: "timing",
+      conversationId: CONVERSATION_ID,
+      stage: "turn",
+      interrupted: false,
+      voiceTurnTiming: turnTiming({ durationMs: 6575 }),
+    });
+    const caller = applyVoiceEvent(orphanTiming, {
+      type: "transcript.final",
+      conversationId: CONVERSATION_ID,
+      role: "user",
+      text: "End the call.",
+    });
+    const invoked = applyVoiceEvent(caller, {
+      type: "tool.call",
+      conversationId: CONVERSATION_ID,
+      tool: { tool_call_id: "call-1", name: "end_call", args: {} },
+    });
+    const completed = applyVoiceEvent(invoked, {
+      type: "tool.call",
+      conversationId: CONVERSATION_ID,
+      tool: {
+        tool_call_id: "call-1",
+        name: "end_call",
+        status: "success",
+        content: "The call will disconnect after your goodbye.",
+        duration_ms: 0,
+      },
+    });
+    const goodbye = applyVoiceEvent(completed, {
+      type: "transcript.final",
+      conversationId: CONVERSATION_ID,
+      role: "assistant",
+      text: "Goodbye.",
+      turnId: 1,
+    });
+
+    expect(goodbye.turns).toEqual([
+      { id: "turn-0", speaker: "agent", text: "Hi, this is Acme." },
+      { id: "caller-2", speaker: "caller", text: "End the call." },
+      {
+        id: "turn-1",
+        speaker: "agent",
+        text: "Goodbye.",
+        toolCalls: [
+          {
+            name: "end_call",
+            callId: "call-1",
+            status: "success",
+            content: "The call will disconnect after your goodbye.",
+            durationMs: 0,
+            isRunning: false,
+          },
+        ],
+      },
+    ]);
+  });
+
   it("fills the realtime tool placeholder with the reply that follows", () => {
     const withTool = applyVoiceEvent(activeSnapshot(), {
       type: "tool.call",
@@ -853,7 +919,70 @@ describe("applyVoiceEvent", () => {
       { name: "end_call", callId: "call-1", isRunning: true },
     ]);
     expect(completed.turns[0].toolCalls).toEqual([
-      { name: "end_call", callId: "call-1", isRunning: false },
+      {
+        name: "end_call",
+        callId: "call-1",
+        isRunning: false,
+        status: "success",
+        content: "ok",
+      },
+    ]);
+  });
+
+  it("records the completion status and duration on a running hold call", () => {
+    const invoked = applyVoiceEvent(activeSnapshot(), {
+      type: "tool.call",
+      conversationId: CONVERSATION_ID,
+      tool: { tool_call_id: "call-2", name: "hold_call", args: { duration_seconds: 60 } },
+      turnId: 4,
+    });
+    const completed = applyVoiceEvent(invoked, {
+      type: "tool.call",
+      conversationId: CONVERSATION_ID,
+      tool: {
+        tool_call_id: "call-2",
+        name: "hold_call",
+        status: "success",
+        content: "Call is on hold",
+        duration_ms: 12,
+      },
+      turnId: 4,
+    });
+
+    expect(completed.turns[0].toolCalls).toEqual([
+      {
+        name: "hold_call",
+        callId: "call-2",
+        isRunning: false,
+        status: "success",
+        content: "Call is on hold",
+        durationMs: 12,
+      },
+    ]);
+  });
+
+  it("marks a failed call-control tool completion as not running with its error status", () => {
+    const invoked = applyVoiceEvent(activeSnapshot(), {
+      type: "tool.call",
+      conversationId: CONVERSATION_ID,
+      tool: { tool_call_id: "call-3", name: "hold_call", args: {} },
+      turnId: 4,
+    });
+    const completed = applyVoiceEvent(invoked, {
+      type: "tool.call",
+      conversationId: CONVERSATION_ID,
+      tool: { tool_call_id: "call-3", name: "hold_call", status: "error", content: "blocked" },
+      turnId: 4,
+    });
+
+    expect(completed.turns[0].toolCalls).toEqual([
+      {
+        name: "hold_call",
+        callId: "call-3",
+        isRunning: false,
+        status: "error",
+        content: "blocked",
+      },
     ]);
   });
 
@@ -962,6 +1091,35 @@ describe("applyVoiceEvent", () => {
       voiceTurnTiming: turnTiming(),
     });
     expect(interrupted.turns[0].latency).toBeUndefined();
+  });
+
+  it("drops turn timing that has no matching reply instead of creating an empty turn", () => {
+    const withIntro = applyVoiceEvent(activeSnapshot(), {
+      type: "transcript.final",
+      conversationId: CONVERSATION_ID,
+      role: "assistant",
+      text: "Hi, this is Acme.",
+      turnId: 0,
+    });
+
+    const orphan = applyVoiceEvent(withIntro, {
+      type: "timing",
+      conversationId: CONVERSATION_ID,
+      stage: "turn",
+      interrupted: false,
+      voiceTurnTiming: turnTiming(),
+    });
+    expect(orphan.turns).toEqual(withIntro.turns);
+
+    const unknownTurn = applyVoiceEvent(withIntro, {
+      type: "timing",
+      conversationId: CONVERSATION_ID,
+      stage: "turn",
+      turnId: 7,
+      interrupted: false,
+      voiceTurnTiming: turnTiming(),
+    });
+    expect(unknownTurn.turns).toEqual(withIntro.turns);
   });
 
   it("records session and connection timing without touching turn latency", () => {

@@ -305,8 +305,13 @@ def test_a_hold_during_pending_consent_does_not_mute_the_reask(monkeypatch):
         say=lambda text, **_kwargs: said.append(text),
     )
 
-    session.on_user_input_transcribed(
-        SimpleNamespace(is_final=True, transcript="hold on")
+    session.events.tool_call(
+        {
+            "tool_call_id": "hold-1",
+            "name": "hold_call",
+            "args": {},
+            "status": "success",
+        }
     )
     assert session.call_controller.held is False
     assert session.consent_gate.awaiting is True

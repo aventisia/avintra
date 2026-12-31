@@ -2,7 +2,7 @@ import asyncio
 import uuid
 from types import SimpleNamespace
 
-from langchain_core.messages import AIMessage
+from langchain_core.messages import AIMessage, ToolMessage
 
 from app.features.langgraph.checkpoint.persistence import _message_metadata, load_messages
 
@@ -59,6 +59,23 @@ def test_message_with_usage_is_stored_with_usage_metadata():
     assert _message_metadata(AIMessage(content="Hi", usage_metadata=usage))[
         "usage_metadata"
     ] == usage
+
+
+def test_failed_tool_message_status_is_stored():
+    message = ToolMessage(
+        content="duration_seconds must be positive",
+        tool_call_id="call-1",
+        name="hold_call",
+        status="error",
+    )
+
+    assert _message_metadata(message)["status"] == "error"
+
+
+def test_default_tool_message_status_is_stored():
+    message = ToolMessage(content="ok", tool_call_id="call-1", name="hold_call")
+
+    assert _message_metadata(message)["status"] == "success"
 
 
 def test_load_messages_skips_internal_carrier_but_keeps_annotations():

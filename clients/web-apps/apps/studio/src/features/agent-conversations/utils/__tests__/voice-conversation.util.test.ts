@@ -132,6 +132,8 @@ describe("toVoiceConversationTurns", () => {
       ),
       message("m3", ConversationMessageSenderEnum.Tool, "", "2026-11-19T10:00:03.000Z", {
         name: "lookup",
+        status: "success",
+        duration_ms: 42,
       }),
     ]);
 
@@ -148,7 +150,7 @@ describe("toVoiceConversationTurns", () => {
         speaker: "agent",
         text: "",
         createdAt: "2026-11-19T10:00:03.000Z",
-        toolCalls: [{ name: "lookup" }],
+        toolCalls: [{ name: "lookup", durationMs: 42, status: "success" }],
       },
     ]);
   });

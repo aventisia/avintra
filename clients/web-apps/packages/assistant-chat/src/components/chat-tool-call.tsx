@@ -10,7 +10,7 @@ import {
 } from "@phosphor-icons/react";
 import { useState } from "react";
 
-import { humanizeToolLabel } from "../lib/tool-labels";
+import { formatToolCallLabel } from "../lib/tool-labels";
 
 export type ChatToolCallProps = {
   toolName: string;
@@ -94,7 +94,7 @@ export const ChatToolCall = ({
           )}
         />
         <span className={cn("min-w-0 flex-1 truncate", isCancelled && "line-through")}>
-          {humanizeToolLabel(toolName)}
+          {formatToolCallLabel(toolName, { isRunning, isError: isErrored })}
         </span>
         {hasDetails && (
           <CaretRightIcon className="size-3.5 shrink-0 opacity-60 transition-transform duration-200 group-data-[state=open]/tool:rotate-90" />

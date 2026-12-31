@@ -66,6 +66,8 @@ export type VoiceToolCall = {
   callId?: string;
   durationMs?: number;
   isRunning?: boolean;
+  status?: string;
+  content?: string;
 };
 
 export type VoiceTurnLatency = {

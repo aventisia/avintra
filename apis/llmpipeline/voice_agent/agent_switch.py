@@ -475,7 +475,6 @@ def _new_realtime_agent(session: AgentSession, runtime: RealtimeRuntime) -> Agen
     if chat_ctx is not None:
         options["chat_ctx"] = chat_ctx
     return CallControlAgent(
-        controller=getattr(session, "call_controller", None),
         on_turn_completed=getattr(session, "on_caller_turn_completed", None),
         **options,
     )
@@ -503,7 +502,6 @@ def _new_pipeline_agent(session: AgentSession, runtime: PipelineRuntime) -> Agen
     if chat_ctx is not None:
         options["chat_ctx"] = chat_ctx
     return CallControlAgent(
-        controller=getattr(session, "call_controller", None),
         on_turn_completed=getattr(session, "on_caller_turn_completed", None),
         **options,
     )

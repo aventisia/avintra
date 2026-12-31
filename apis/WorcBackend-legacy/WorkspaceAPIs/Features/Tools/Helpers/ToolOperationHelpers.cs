@@ -31,6 +31,7 @@ public static class ToolOperationHelpers
         "outlook_send_email",
         "workspace_navigate",
         "end_call",
+        "hold_call",
         "delegate_to_manager",
         "run_python",
         "run_skill_script",
