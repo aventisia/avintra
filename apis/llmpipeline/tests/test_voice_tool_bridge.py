@@ -28,7 +28,10 @@ from app.features.langgraph.tools import tool_resolver
 from app.features.langgraph.tools.tool_executor import ToolExecutor
 from app.features.langgraph.tools.tool_registry import ToolRegistry
 from app.features.langgraph.tools.tool_resolver import resolve_configured_tools
-from app.features.langgraph.tools.voice.voice_tools import END_CALL_TOOL_NAME
+from app.features.langgraph.tools.voice.voice_tools import (
+    END_CALL_TOOL_NAME,
+    HOLD_CALL_TOOL_NAME,
+)
 from app.features.llm_providers import llm_kb_retrieval
 from app.features.llm_providers.llm_kb_retrieval import (
     KnowledgeBaseLookupError,
@@ -284,7 +287,11 @@ class TestConfiguredTools:
 
 
 async def _built_tools(bridge):
-    return [tool for tool in await bridge.build() if tool.info.name != END_CALL_TOOL_NAME]
+    return [
+        tool
+        for tool in await bridge.build()
+        if tool.info.name not in (END_CALL_TOOL_NAME, HOLD_CALL_TOOL_NAME)
+    ]
 
 
 class TestRealtimeToolBridge:
@@ -595,9 +602,42 @@ class TestRealtimeToolBridge:
         content = asyncio.run(end_call_tool({}, ctx))
 
         assert "goodbye" in content
-        [payload] = events.tool_calls
+        started, payload = events.tool_calls
+        assert started["name"] == END_CALL_TOOL_NAME
+        assert "status" not in started
         assert payload["name"] == END_CALL_TOOL_NAME
         assert payload["status"] == "success"
+
+    def test_every_realtime_agent_can_hold_the_call(self, monkeypatch):
+        _patch_tool_context(monkeypatch)
+        events = _Events()
+        bridge = RealtimeToolBridge(_claims(), _agent_settings(), events)
+        tools = asyncio.run(bridge.build())
+        [hold_call_tool] = [tool for tool in tools if tool.info.name == HOLD_CALL_TOOL_NAME]
+        ctx = SimpleNamespace(function_call=SimpleNamespace(call_id="call-10"))
+
+        content = asyncio.run(hold_call_tool({"duration_seconds": 120}, ctx))
+
+        assert content == tool_bridge.HOLD_CALL_RESULT
+        started, payload = events.tool_calls
+        assert started["name"] == HOLD_CALL_TOOL_NAME
+        assert "status" not in started
+        assert payload["name"] == HOLD_CALL_TOOL_NAME
+        assert payload["args"] == {"duration_seconds": 120}
+        assert payload["status"] == "success"
+
+    def test_a_non_positive_hold_duration_is_an_error(self, monkeypatch):
+        _patch_tool_context(monkeypatch)
+        events = _Events()
+        bridge = RealtimeToolBridge(_claims(), _agent_settings(), events)
+        tools = asyncio.run(bridge.build())
+        [hold_call_tool] = [tool for tool in tools if tool.info.name == HOLD_CALL_TOOL_NAME]
+        ctx = SimpleNamespace(function_call=SimpleNamespace(call_id="call-11"))
+
+        content = asyncio.run(hold_call_tool({"duration_seconds": 0}, ctx))
+
+        assert "positive" in content
+        assert events.tool_calls[-1]["status"] == "error"
 
     def test_the_call_cannot_end_while_the_recording_decision_is_pending(self, monkeypatch):
         _patch_tool_context(monkeypatch)
@@ -632,7 +672,10 @@ class TestRealtimeToolBridge:
 
     def test_delegate_tool_is_registered_only_with_a_manager(self):
         bridge = RealtimeToolBridge(_claims(), _agent_settings(), _Events())
-        assert asyncio.run(_built_tools(bridge)) == []
+        assert [tool.info.name for tool in asyncio.run(bridge.build())] == [
+            END_CALL_TOOL_NAME,
+            HOLD_CALL_TOOL_NAME,
+        ]
 
         delegated: list[tuple[str, str]] = []
 
@@ -647,7 +690,15 @@ class TestRealtimeToolBridge:
             on_delegate=on_delegate,
             delegate_candidates=[{"id": "flow-manager", "name": "Billing Manager"}],
         )
-        [function_tool] = asyncio.run(_built_tools(bridge))
+        tools = asyncio.run(bridge.build())
+        assert [tool.info.name for tool in tools] == [
+            END_CALL_TOOL_NAME,
+            HOLD_CALL_TOOL_NAME,
+            "delegate_to_manager",
+        ]
+        function_tool = next(
+            tool for tool in tools if tool.info.name == "delegate_to_manager"
+        )
 
         content = asyncio.run(
             function_tool(

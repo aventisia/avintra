@@ -677,6 +677,32 @@ def _disconnect_on_start(ctx: _FakeJobContext):
     return on_start
 
 
+def _capture_voice_session(monkeypatch):
+    holder: dict[str, object] = {}
+    original = session_runtime.VoiceSession
+
+    def capture(*args, **kwargs):
+        session = original(*args, **kwargs)
+        holder["session"] = session
+        return session
+
+    monkeypatch.setattr(session_runtime, "VoiceSession", capture)
+    return holder
+
+
+def _control_tool_call(
+    session, name: str, args: dict | None = None, call_id: str = "control-1"
+) -> None:
+    session.events.tool_call(
+        {
+            "tool_call_id": call_id,
+            "name": name,
+            "args": args or {},
+            "status": "success",
+        }
+    )
+
+
 def _realtime_model(monkeypatch, model=None):
     sentinel = model or _model()
     monkeypatch.setattr(session_runtime, "build_realtime_model", lambda *_: sentinel)
@@ -787,7 +813,7 @@ def test_realtime_session_without_an_introduction_stays_silent(
     assert session.calls == ["start", "aclose"]
 
 
-def test_realtime_caller_end_command_closes_without_a_generated_reply(
+def test_realtime_literal_end_words_do_not_end_without_a_tool(
     monkeypatch, voice_persistence
 ):
     ctx = _FakeJobContext()
@@ -796,6 +822,7 @@ def test_realtime_caller_end_command_closes_without_a_generated_reply(
         session.handlers["user_input_transcribed"](
             SimpleNamespace(is_final=True, transcript="disconnect")
         )
+        ctx.room.handlers["participant_disconnected"](ctx.caller)
 
     fake_session = _fake_agent_session(monkeypatch, on_start=on_start)
     _realtime_model(monkeypatch)
@@ -804,16 +831,40 @@ def test_realtime_caller_end_command_closes_without_a_generated_reply(
 
     [session] = fake_session.instances
     assert session.started["agent"].__class__.__name__ == "CallControlAgent"
-    assert session.audio_toggles == [False]
-    assert session.interrupted == [True]
-    assert session.replies == []
+    assert session.audio_toggles == []
+    assert session.interrupted == []
     assert session.said == []
     [lifecycle] = voice_persistence.lifecycles
-    assert lifecycle.calls == 1
-    assert lifecycle.failed is False
-    assert lifecycle.end_reason == "user_initiated"
+    assert lifecycle.end_reason == "participant_disconnected"
+    assert ctx.deleted_rooms == 1
+
+
+def test_realtime_end_tool_call_closes_after_the_goodbye(
+    monkeypatch, voice_persistence
+):
+    monkeypatch.setattr(session_runtime, "END_CALL_TAIL_SECONDS", 0.01)
+    monkeypatch.setattr(session_runtime, "END_CALL_MAX_WAIT_SECONDS", 0.1)
+    ctx = _FakeJobContext()
+    holder = _capture_voice_session(monkeypatch)
+
+    def on_start(session) -> None:
+        _control_tool_call(holder["session"], "end_call")
+        session.handlers["agent_state_changed"](
+            SimpleNamespace(new_state="speaking", old_state="thinking")
+        )
+        session.handlers["agent_state_changed"](
+            SimpleNamespace(new_state="listening", old_state="speaking")
+        )
+
+    fake_session = _fake_agent_session(monkeypatch, on_start=on_start)
+    _realtime_model(monkeypatch)
+
+    asyncio.run(run_session(ctx, _claims(), _realtime_settings(firstSpeaker="human")))
+
+    [lifecycle] = voice_persistence.lifecycles
+    assert lifecycle.end_reason == "agent_ended_call"
     [closed] = _of_type(_payloads(ctx), "session.closed")
-    assert closed["reason"] == "user_initiated"
+    assert closed["reason"] == "agent_ended_call"
     assert closed["code"] == WS_CLOSE_NORMAL
     assert ctx.deleted_rooms == 1
 
@@ -1203,39 +1254,37 @@ def test_unscripted_realtime_speech_is_interrupted_while_the_decision_is_pending
     assert agent_session.interrupted == [True]
 
 
-def test_realtime_end_command_mutes_interrupts_and_drops_provider_reply():
+def test_realtime_end_tool_call_waits_for_the_goodbye_tail(monkeypatch):
+    monkeypatch.setattr(session_runtime, "END_CALL_TAIL_SECONDS", 0.01)
+    monkeypatch.setattr(session_runtime, "END_CALL_MAX_WAIT_SECONDS", 0.1)
     agent_session = _AgentSessionStub()
-    published: list[dict] = []
-    writer = _RealtimeWriterStub()
     session = _realtime_session(
         events=session_runtime.VoiceSessionEvents(
-            "conversation-1", publish=published.append
+            "conversation-1", publish=lambda _payload: None
         ),
         realtime_usage=_UsageStub(),
-        realtime_transcript=writer,
+        realtime_transcript=_RealtimeWriterStub(),
         agent_session=agent_session,
     )
 
     async def run() -> None:
-        session.on_user_input_transcribed(
-            SimpleNamespace(is_final=True, transcript="hang up")
+        _control_tool_call(session, "end_call")
+        assert session.end_call_requested is True
+        assert session.close_reason == ""
+        session.on_agent_state_changed(
+            SimpleNamespace(old_state="thinking", new_state="speaking")
         )
-        session.on_conversation_item_added(
-            SimpleNamespace(
-                item=llm.ChatMessage(role="assistant", content=["Goodbye."])
-            )
+        session.on_agent_state_changed(
+            SimpleNamespace(old_state="speaking", new_state="listening")
         )
-        assert session.call_controller.ended is True
-        assert session.close_reason == "user_initiated"
-        assert writer.items == []
-        finals = _of_type(published, "transcript.final")
-        assert [event for event in finals if event["role"] == "assistant"] == []
-        session.call_controller.cancel()
+        await asyncio.sleep(0.05)
+        assert session.close_reason == "agent_ended_call"
+        session.cancel_end_call()
 
     asyncio.run(run())
 
-    assert agent_session.audio_toggles == [False]
-    assert agent_session.interrupted == [True]
+    assert agent_session.audio_toggles == []
+    assert agent_session.interrupted == []
 
 
 def test_realtime_hold_mutes_until_caller_speech_and_drops_held_reply():
@@ -1255,6 +1304,8 @@ def test_realtime_hold_mutes_until_caller_speech_and_drops_held_reply():
         session.on_user_input_transcribed(
             SimpleNamespace(is_final=True, transcript="hold on")
         )
+        assert session.call_controller.held is False
+        _control_tool_call(session, "hold_call")
         assert session.call_controller.held is True
         session.on_conversation_item_added(
             SimpleNamespace(
@@ -1289,7 +1340,7 @@ def test_realtime_hold_mutes_until_caller_speech_and_drops_held_reply():
     ]
 
 
-def test_realtime_late_final_segments_combine_until_the_next_turn():
+def test_realtime_late_final_transcripts_do_not_control_the_call():
     agent_session = _AgentSessionStub()
     session = _realtime_session(
         events=session_runtime.VoiceSessionEvents(
@@ -1301,31 +1352,19 @@ def test_realtime_late_final_segments_combine_until_the_next_turn():
     )
 
     async def run() -> None:
-        session.on_user_input_transcribed(
-            SimpleNamespace(is_final=True, transcript="don't")
-        )
-        session.on_user_input_transcribed(
-            SimpleNamespace(is_final=True, transcript="hang up")
-        )
+        for transcript in ("don't", "hang up", "hold on", "end call"):
+            session.on_user_input_transcribed(
+                SimpleNamespace(is_final=True, transcript=transcript)
+            )
+        assert session.call_controller.held is False
         assert session.call_controller.ended is False
-        session.on_user_state_changed(
-            SimpleNamespace(old_state="listening", new_state="speaking")
-        )
-        session.on_user_input_transcribed(
-            SimpleNamespace(is_final=True, transcript="hang up")
-        )
-        assert session.call_controller.ended is False
-        session.on_user_state_changed(
-            SimpleNamespace(old_state="speaking", new_state="listening")
-        )
-        assert session.call_controller.ended is True
+        assert session.end_call_requested is False
         session.call_controller.cancel()
 
     asyncio.run(run())
 
-    assert session.close_reason == "user_initiated"
-    assert agent_session.audio_toggles == [False]
-    assert agent_session.interrupted == [True]
+    assert agent_session.audio_toggles == []
+    assert agent_session.interrupted == []
 
 
 def test_realtime_interrupted_assistant_item_does_not_clear_no_response(monkeypatch):
@@ -2058,6 +2097,76 @@ def test_scripted_opening_suppression_consumes_only_the_echo():
     assert session._consume_realtime_scripted_item("  Hello.  ") is True
     assert session.realtime_scripted_opening == []
     assert session._consume_realtime_scripted_item("Hello.") is False
+
+
+def test_scripted_opening_suppression_matches_provider_spelling():
+    from voice_agent.session_runtime import VoiceSession
+
+    session = object.__new__(VoiceSession)
+    session.realtime_scripted_opening = [
+        "Hi, this is the booking line for Acme. Are you looking to book?"
+    ]
+
+    assert (
+        session._consume_realtime_scripted_item(
+            "Hi, this is the booking line for A C M E. Are you looking to book?"
+        )
+        is True
+    )
+    assert session.realtime_scripted_opening == []
+
+
+def test_scripted_opening_suppression_accepts_unmatched_transcription_before_caller():
+    from voice_agent.session_runtime import VoiceSession
+
+    session = object.__new__(VoiceSession)
+    session.realtime_scripted_opening = ["Hi from Acme."]
+    session.realtime_turn_id = None
+
+    assert session._consume_realtime_scripted_item("Hi from Ackmee.") is True
+    assert session.realtime_scripted_opening == []
+
+
+def test_scripted_opening_suppression_does_not_swallow_a_reply_after_caller_speaks():
+    from voice_agent.session_runtime import VoiceSession
+
+    session = object.__new__(VoiceSession)
+    session.realtime_scripted_opening = ["Hello."]
+    session.realtime_turn_id = 1
+
+    assert session._consume_realtime_scripted_item("Hi there.") is False
+    assert session.realtime_scripted_opening == ["Hello."]
+
+
+def test_realtime_scripted_opening_echo_is_not_published_or_persisted():
+    events: list[dict] = []
+    writer = _RealtimeWriterStub()
+    session = _realtime_session(
+        events=session_runtime.VoiceSessionEvents(
+            "conversation-1", publish=events.append
+        ),
+        realtime_usage=_UsageStub(),
+        realtime_transcript=writer,
+    )
+    session.realtime_scripted_opening = [
+        "Hi, this is the booking line for Acme. Are you looking to book?"
+    ]
+
+    session.on_conversation_item_added(
+        SimpleNamespace(
+            item=llm.ChatMessage(
+                role="assistant",
+                content=[
+                    "Hi, this is the booking line for A C M E. Are you looking to book?"
+                ],
+            )
+        )
+    )
+
+    assert _of_type(events, "transcript.final") == []
+    assert _of_type(events, "timing") == []
+    assert writer.items == []
+    assert session.realtime_scripted_opening == []
 
 
 def test_realtime_writer_rows_carry_the_allocated_turn_id():

@@ -103,6 +103,9 @@ def _message_metadata(
         if message.usage_metadata:
             metadata["usage_metadata"] = message.usage_metadata
 
+    if isinstance(message, ToolMessage):
+        metadata["status"] = getattr(message, "status", None)
+
     if extra_metadata:
         metadata.update(extra_metadata)
 

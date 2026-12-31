@@ -5,11 +5,13 @@ import {
   CircleNotchIcon,
   SparkleIcon,
   UserIcon,
+  WarningIcon,
   WaveformIcon,
   WrenchIcon,
 } from "@phosphor-icons/react";
 import { memo } from "react";
 
+import { formatToolCallLabel } from "../../lib/tool-labels";
 import type {
   VoiceCaptionTurn,
   VoiceHandoverState,
@@ -64,32 +66,44 @@ const VoiceHandoverDivider = ({ handover }: { handover: VoiceHandoverState }) =>
   );
 };
 
-const VoiceToolChip = ({ tool }: { tool: VoiceToolCall }) => (
-  <span
-    className={cn(
-      CHIP_CLASS,
-      "bg-[color-mix(in_srgb,#0d9488_8%,var(--surface))] font-mono ring-[color-mix(in_srgb,#0d9488_24%,transparent)]",
-    )}
-  >
-    {tool.isRunning ? (
-      <CircleNotchIcon
-        aria-hidden="true"
-        className="size-3 animate-spin text-[color-mix(in_srgb,#0d9488_80%,var(--ink))] motion-reduce:animate-none"
-      />
-    ) : (
-      <WrenchIcon
-        aria-hidden="true"
-        className="size-3 text-[color-mix(in_srgb,#0d9488_80%,var(--ink))]"
-      />
-    )}
-    {tool.name.toUpperCase()}
-    {tool.isRunning ? (
-      <span className="text-muted-foreground">running…</span>
-    ) : tool.durationMs !== undefined ? (
-      <span className="text-muted-foreground">{`${tool.durationMs} ms`}</span>
-    ) : null}
-  </span>
-);
+const VoiceToolChip = ({ tool }: { tool: VoiceToolCall }) => {
+  const failed = typeof tool.status === "string" && /error|fail/i.test(tool.status);
+  const meta = [
+    tool.isRunning ? "running…" : undefined,
+    tool.status,
+    tool.durationMs !== undefined ? `${tool.durationMs} ms` : undefined,
+  ]
+    .filter(Boolean)
+    .join(" · ");
+  return (
+    <span
+      className={cn(
+        CHIP_CLASS,
+        "bg-[color-mix(in_srgb,#0d9488_8%,var(--surface))] font-mono ring-[color-mix(in_srgb,#0d9488_24%,transparent)]",
+        failed && "text-bad ring-bad/30",
+      )}
+    >
+      {tool.isRunning ? (
+        <CircleNotchIcon
+          aria-hidden="true"
+          className="size-3 animate-spin text-[color-mix(in_srgb,#0d9488_80%,var(--ink))] motion-reduce:animate-none"
+        />
+      ) : failed ? (
+        <WarningIcon aria-hidden="true" className="size-3 text-bad" />
+      ) : (
+        <WrenchIcon
+          aria-hidden="true"
+          className="size-3 text-[color-mix(in_srgb,#0d9488_80%,var(--ink))]"
+        />
+      )}
+      {formatToolCallLabel(tool.name, {
+        isRunning: tool.isRunning,
+        status: tool.status,
+      })}
+      {meta ? <span className="text-muted-foreground">{meta}</span> : null}
+    </span>
+  );
+};
 
 const VoiceTurnTime = memo(function VoiceTurnTime({ createdAt }: { createdAt: string }) {
   const date = new Date(createdAt);

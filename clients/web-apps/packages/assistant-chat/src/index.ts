@@ -19,7 +19,8 @@ export { ToolApprovalRequest } from "./components/tool-approval";
 export { ThinkingIndicator } from "./components/thinking-indicator";
 export type { ThinkingIndicatorProps } from "./components/thinking-indicator";
 
-export { humanizeToolLabel } from "./lib/tool-labels";
+export { formatToolCallLabel, humanizeToolLabel } from "./lib/tool-labels";
+export type { ToolCallLabelState } from "./lib/tool-labels";
 export { backgroundReplyEnd } from "./lib/background-replies";
 export { getPendingApprovalParts, isPendingApprovalPart } from "./lib/approval-parts";
 export type { ApprovalPartMeta, ApprovalToolCallPart } from "./lib/approval-parts";
