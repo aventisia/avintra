@@ -1,4 +1,5 @@
 import { Switch } from "@avplatform/ui";
+import { getConnectorDisplayName } from "@avplatform/ui/connector-display-name";
 import { cn } from "@avplatform/ui/lib";
 import { toast } from "@avplatform/ui/sonner";
 import { getMutationErrorMessage } from "@avplatform/ui/utils";
@@ -98,7 +99,7 @@ const PlatformToolCard = ({
           to={getScopedToolDetailsPath(LIBRARY_BASE_PATH, tool.id ?? "", tool.name)}
           className="block truncate text-sm font-medium text-ink hover:underline"
         >
-          {tool.name}
+          {getConnectorDisplayName(tool.name)}
         </NavLink>
         <p className="mt-0.5 line-clamp-2 text-xs text-muted-foreground">
           {tool.description || "Library tool"}
@@ -112,7 +113,7 @@ const PlatformToolCard = ({
         </p>
       </div>
       <Switch
-        aria-label={`Make ${tool.name} available to tenants`}
+        aria-label={`Make ${getConnectorDisplayName(tool.name)} available to tenants`}
         checked={tool.isGlobalActive && !isHardDisabled}
         disabled={isHardDisabled || isPending}
         onCheckedChange={onToggle}

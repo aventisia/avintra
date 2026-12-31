@@ -122,7 +122,7 @@ export const ToolsTable = () => {
                           <div className="flex items-center space-x-4">
                             <div className="flex-shrink-0">
                               <ToolIcon
-                                name={row.getValue("name") as string}
+                                name={row.original.name}
                                 iconUrl={row.original.iconUrl}
                                 className="h-6 w-6 object-contain"
                                 backdropPaddingClassName="dark:p-[3px]"
@@ -132,7 +132,7 @@ export const ToolsTable = () => {
                             <div className="flex flex-col">
                               <div className="flex items-center gap-3">
                                 <div className="text-sm font-medium">
-                                  {getToolDisplayName(row.getValue("name") as string)}
+                                  {getToolDisplayName(row.original.name, row.original.type)}
                                 </div>
                                 <ToolPill>{mapAccessLevelLabel(row.original.accessLevel)}</ToolPill>
                                 {isPlatformTab && row.original.isActive ? (
@@ -147,7 +147,7 @@ export const ToolsTable = () => {
 
                           <ToolRowActions
                             rowId={row.original.id ?? ""}
-                            name={row.original.name}
+                            name={row.getValue("name") as string}
                             accessLevel={row.original.accessLevel}
                             isTenantWideAccess={row.original.isTenantWideAccess}
                             isResourceAccessRestricted={row.original.isResourceAccessRestricted}

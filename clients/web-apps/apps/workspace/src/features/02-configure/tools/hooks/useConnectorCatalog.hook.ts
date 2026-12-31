@@ -1,3 +1,4 @@
+import { getConnectorDisplayName } from "@avplatform/ui/connector-display-name";
 import { toast } from "@avplatform/ui/sonner";
 import { useMutation } from "@tanstack/react-query";
 import { useCallback, useState } from "react";
@@ -111,7 +112,10 @@ export const useConnectorCatalog = (enabled = true, addedOnly = false) => {
   };
 
   const startOAuth = (connector: ConnectorToolDto) =>
-    runOAuthConnect(connector, `${connector.name} connected`);
+    runOAuthConnect(
+      connector,
+      `${getConnectorDisplayName(connector.name, connector.type)} connected`,
+    );
 
   const saveKey = async (connector: ConnectorToolDto, data: Record<string, unknown>) => {
     const result = await connectConnector({ ...getTarget(connector), method: "api_key", data });
@@ -121,7 +125,7 @@ export const useConnectorCatalog = (enabled = true, addedOnly = false) => {
     refresh();
     const issue = connectorConnectionIssue(result.data);
     if (issue) throw new Error(issue);
-    toast.success(`${connector.name} connected`);
+    toast.success(`${getConnectorDisplayName(connector.name, connector.type)} connected`);
   };
 
   const connectWithoutCredential = async (connector: ConnectorToolDto) => {
@@ -132,18 +136,21 @@ export const useConnectorCatalog = (enabled = true, addedOnly = false) => {
     refresh();
     const issue = connectorConnectionIssue(result.data);
     if (issue) throw new Error(issue);
-    toast.success(`${connector.name} connected`);
+    toast.success(`${getConnectorDisplayName(connector.name, connector.type)} connected`);
   };
 
   const reconnect = (connector: ConnectorToolDto) =>
-    runOAuthConnect(connector, `${connector.name} reconnected`);
+    runOAuthConnect(
+      connector,
+      `${getConnectorDisplayName(connector.name, connector.type)} reconnected`,
+    );
 
   const addToCatalog = (
     connector: Pick<ConnectorToolDto, "toolId" | "type" | "name">,
   ): Promise<ConnectorToolDto | null> =>
     withBusy(connector.toolId, async () => {
       const added = await addMutation.mutateAsync(connector);
-      toast.success(`${connector.name} added`);
+      toast.success(`${getConnectorDisplayName(connector.name, connector.type)} added`);
       return added.data ?? null;
     }).then((added) => added ?? null);
 
@@ -151,7 +158,9 @@ export const useConnectorCatalog = (enabled = true, addedOnly = false) => {
     withBusy(connector.toolId, async () => {
       if (!connector.userToolId) return;
       await removeMutation.mutateAsync(connector.userToolId);
-      toast.success(`${connector.name} removed. Its credential is kept.`);
+      toast.success(
+        `${getConnectorDisplayName(connector.name, connector.type)} removed. Its credential is kept.`,
+      );
     }).then(() => undefined);
 
   const reconnectCatalog = (connector: ConnectorToolDto): Promise<void> =>
@@ -161,7 +170,7 @@ export const useConnectorCatalog = (enabled = true, addedOnly = false) => {
     withBusy(connector.toolId, async () => {
       if (!connector.userToolId) return;
       await disconnectConnector(connector.userToolId);
-      toast.success(`${connector.name} disconnected`);
+      toast.success(`${getConnectorDisplayName(connector.name, connector.type)} disconnected`);
     }).then(() => undefined);
 
   const saveActions = async (userToolId: string, actions: ConnectorActionDto[]) => {
