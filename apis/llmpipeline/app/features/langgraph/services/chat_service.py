@@ -2,7 +2,7 @@
 
 import asyncio
 import json
-from collections.abc import AsyncIterator, Iterator
+from collections.abc import AsyncIterator, Iterator, Sequence
 from contextlib import asynccontextmanager
 from contextvars import ContextVar
 from datetime import datetime, timezone
@@ -13,6 +13,7 @@ import time
 from collections import OrderedDict
 
 from langchain_core.messages import AIMessage, BaseMessage, SystemMessage, ToolMessage
+from langchain_core.tools import BaseTool
 from langgraph.types import Command
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -47,7 +48,10 @@ from app.features.langgraph.services.handover_confirmation import (
     new_pending_handover,
     remember_pending,
 )
-from app.features.langgraph.services.request_context import restore_request
+from app.features.langgraph.services.request_context import (
+    TURN_TOOL_REGISTRY_CONFIG_KEY,
+    restore_request,
+)
 from app.features.langgraph.services.web_sources import CitationMarkers, SourceCollector
 from app.features.langgraph.services.tool_approval import (
     APPROVAL_EXPIRED,
@@ -76,7 +80,10 @@ from app.features.langgraph.skills.skill_loader import (
 )
 from app.features.langgraph.skills.skill_registry import SkillRegistry
 from app.features.langgraph.tools.tool_config_utils import expand_tool_config, field
-from app.features.langgraph.tools.tool_loader import load_platform_tools
+from app.features.langgraph.tools.tool_loader import (
+    is_builtin_tool_name,
+    load_platform_tools,
+)
 from app.features.langgraph.tools.tool_registry import ToolRegistry
 from app.features.langgraph.tools.tool_resolver import (
     register_configured_custom_tools,
@@ -192,15 +199,14 @@ class ChatService:
 
         await self._assert_conversation_owner(request, user, db_session)
 
-        if db_session is not None:
-            await self._load_turn_tools(request, user, db_session)
+        turn_tools = await self._load_turn_tools(request, user, db_session)
 
         graph = self._graph(
             request=request,
             user=user,
         )
         conversation_id = request.conversation_id or str(uuid4())
-        config = self._thread_config(conversation_id)
+        config = self._thread_config(conversation_id, turn_tools)
 
         messages, request_messages, persisted_ids, system_prompt = await self._prepare_input(
             request=request,
@@ -269,15 +275,14 @@ class ChatService:
 
         await self._assert_conversation_owner(request, user, db_session)
 
-        if db_session is not None:
-            await self._load_turn_tools(request, user, db_session)
+        turn_tools = await self._load_turn_tools(request, user, db_session)
 
         graph = self._graph(
             request=request,
             user=user,
         )
         conversation_id = request.conversation_id or str(uuid4())
-        config = self._thread_config(conversation_id)
+        config = self._thread_config(conversation_id, turn_tools)
 
         messages, request_messages, persisted_ids, system_prompt = await self._prepare_input(
             request=request,
@@ -433,6 +438,8 @@ class ChatService:
         user: User,
         db_session: AsyncSession | None = None,
         resume_decisions: dict[str, str] | None = None,
+        *,
+        extra_tools: Sequence[BaseTool] | None = None,
     ) -> AsyncIterator[Any]:
         """Stream chat responses, persisting a replayable UI transcript.
 
@@ -452,6 +459,7 @@ class ChatService:
             user=user,
             db_session=db_session,
             resume_decisions=resume_decisions,
+            extra_tools=extra_tools,
         ):
             if voice_metadata and getattr(chunk, "metadata", None) is None:
                 chunk.metadata = voice_metadata
@@ -504,6 +512,8 @@ class ChatService:
         user: User,
         db_session: AsyncSession | None = None,
         resume_decisions: dict[str, str] | None = None,
+        *,
+        extra_tools: Sequence[BaseTool] | None = None,
     ) -> AsyncIterator[Any]:
         """Stream chat responses as a normalized, frontend-friendly protocol.
 
@@ -645,6 +655,10 @@ class ChatService:
                         conversation_id=conversation_id,
                     )
                     return
+            turn_tools = await self._load_turn_tools(
+                request, user, db_session, extra_tools=extra_tools
+            )
+            config = self._thread_config(conversation_id, turn_tools)
             request_messages: list[BaseMessage] = []
             persisted_ids: set[str | None] = set()
             # ``Command(resume={})`` is treated by LangGraph as "no resume" and
@@ -664,8 +678,9 @@ class ChatService:
                 },
             )
         else:
-            if db_session is not None:
-                await self._load_turn_tools(request, user, db_session)
+            turn_tools = await self._load_turn_tools(
+                request, user, db_session, extra_tools=extra_tools
+            )
             mark_turn_stage("tools_loaded")
 
             graph = self._graph(
@@ -673,7 +688,7 @@ class ChatService:
                 user=user,
             )
             mark_turn_stage("graph_ready")
-            config = self._thread_config(conversation_id)
+            config = self._thread_config(conversation_id, turn_tools)
 
             if (
                 request.keep_user_turns is not None
@@ -1380,15 +1395,36 @@ class ChatService:
         except Exception:
             return ""
 
+    def _new_turn_registry(self) -> ToolRegistry:
+        registry = ToolRegistry()
+        registry.register_many(
+            tool
+            for tool in self.tool_registry.get_all()
+            if is_builtin_tool_name(getattr(tool, "name", None))
+        )
+        return registry
+
     async def _load_turn_tools(
         self,
         request: LLMRequest,
         user: User,
-        db_session: AsyncSession,
-    ) -> None:
+        db_session: AsyncSession | None,
+        *,
+        extra_tools: Sequence[BaseTool] | None = None,
+    ) -> ToolRegistry:
+        registry = self._new_turn_registry()
+        if db_session is None:
+            if extra_tools:
+                registry.register_many(extra_tools)
+            return registry
         # IMPORTANT NOTE: platform resolution rewrites request.tool_config and must run
         # before the graph is built for this turn.
-        claimed_roots = await self._load_custom_tools(request, user, db_session)
+        claimed_roots = await self._load_custom_tools(
+            request,
+            user,
+            db_session,
+            registry,
+        )
         await self._load_custom_skills(user, db_session)
         await self._load_platform_tools(
             request,
@@ -1396,6 +1432,9 @@ class ChatService:
             db_session,
             claimed_roots,
         )
+        if extra_tools:
+            registry.register_many(extra_tools)
+        return registry
 
     async def warm_graph(
         self,
@@ -1419,6 +1458,7 @@ class ChatService:
         request: LLMRequest,
         user: User,
         db_session: AsyncSession,
+        registry: ToolRegistry,
     ) -> set[str]:
         """Load the request's configured custom tools and register them.
 
@@ -1433,7 +1473,7 @@ class ChatService:
             request,
             user,
             db_session,
-            self.tool_registry,
+            registry,
         )
 
     async def _load_platform_tools(
@@ -1488,13 +1528,17 @@ class ChatService:
     def _thread_config(
         self,
         conversation_id: str,
+        tool_registry: ToolRegistry | None = None,
     ) -> dict[str, Any]:
         """Build the LangGraph checkpoint config for a conversation."""
 
+        configurable: dict[str, Any] = {
+            "thread_id": conversation_id,
+        }
+        if isinstance(tool_registry, ToolRegistry):
+            configurable[TURN_TOOL_REGISTRY_CONFIG_KEY] = tool_registry
         return {
-            "configurable": {
-                "thread_id": conversation_id,
-            }
+            "configurable": configurable,
         }
 
     async def _assert_conversation_owner(

@@ -5,6 +5,7 @@ import re
 from typing import Any
 
 from langchain_core.language_models.chat_models import BaseChatModel
+from langchain_core.runnables import RunnableConfig
 from langchain_core.tools import BaseTool
 from langgraph.graph import END, START, StateGraph
 from langgraph.prebuilt import tools_condition
@@ -16,7 +17,10 @@ from app.features.langgraph.nodes.model_node import create_model_node
 from app.features.langgraph.nodes.tool_node import create_tool_node
 from app.features.langgraph.schemas.graph_state import ChatState
 from app.features.langgraph.services.model_factory import create_chat_model
-from app.features.langgraph.services.request_context import restore_request
+from app.features.langgraph.services.request_context import (
+    restore_request,
+    turn_tool_registry,
+)
 from app.features.langgraph.services.tool_approval import (
     APPROVAL_DENIED,
     message_approval_marker,
@@ -221,7 +225,11 @@ def _create_agent_selector_node(
                 break
         return names
 
-    async def identify_tools_and_skills(state: ChatState):
+    async def identify_tools_and_skills(
+        state: ChatState,
+        config: RunnableConfig | None = None,
+    ):
+        registry = turn_tool_registry(config, tool_registry)
         metadata = state.get("metadata") or {}
         current_request = restore_request(metadata, request)
         selector_user = metadata.get("user")
@@ -297,7 +305,7 @@ def _create_agent_selector_node(
                 selection = await select_tools_and_skills(
                     request=current_request,
                     user=selector_user,
-                    tool_registry=tool_registry,
+                    tool_registry=registry,
                     skill_registry=skill_registry,
                     tenant_id=tenant_id,
                     allowed_skill_names=[],
@@ -391,7 +399,7 @@ def _create_agent_selector_node(
                     selection = await select_tools_and_skills(
                         request=current_request,
                         user=selector_user,
-                        tool_registry=tool_registry,
+                        tool_registry=registry,
                         skill_registry=skill_registry,
                         tenant_id=tenant_id,
                         allowed_skill_names=auto_candidates,
@@ -457,7 +465,7 @@ def _create_agent_selector_node(
             selection = await select_tools_and_skills(
                 request=current_request,
                 user=selector_user,
-                tool_registry=tool_registry,
+                tool_registry=registry,
                 skill_registry=skill_registry,
                 tenant_id=tenant_id,
                 allowed_skill_names=list(explicit_skill_names or []),
@@ -584,7 +592,11 @@ def _create_dynamic_model_node(
     Create model node with runtime tool binding.
     """
 
-    async def model_node_factory(state: ChatState):
+    async def model_node_factory(
+        state: ChatState,
+        config: RunnableConfig | None = None,
+    ):
+        registry = turn_tool_registry(config, tool_registry)
         metadata = state.get("metadata") or {}
 
         selected_tool_names = metadata.get("selected_tool_names")
@@ -597,7 +609,7 @@ def _create_dynamic_model_node(
 
         # Load only tools selected by agent selector
         tools = await resolve_tools(
-            tool_registry,
+            registry,
             selected_tool_names,
             current_request,
         )
@@ -700,7 +712,11 @@ def _create_dynamic_tool_node(tool_registry: ToolRegistry, request: LLMRequest):
     Execute only the tools selected by agent selector.
     """
 
-    async def tool_node_factory(state: ChatState):
+    async def tool_node_factory(
+        state: ChatState,
+        config: RunnableConfig | None = None,
+    ):
+        registry = turn_tool_registry(config, tool_registry)
         metadata = state.get("metadata") or {}
 
         selected_tool_names = metadata.get("selected_tool_names")
@@ -710,7 +726,7 @@ def _create_dynamic_tool_node(tool_registry: ToolRegistry, request: LLMRequest):
 
         # Resolve selected tool names into executable tools
         tools = await resolve_tools(
-            tool_registry,
+            registry,
             selected_tool_names or [],
             current_request,
         )

@@ -10,13 +10,14 @@ from __future__ import annotations
 
 import asyncio
 import re
-from collections.abc import AsyncIterator, Awaitable, Callable
+from collections.abc import AsyncIterator, Awaitable, Callable, Sequence
 from contextlib import aclosing, asynccontextmanager
 from dataclasses import dataclass, field
 from typing import Any
 
 from livekit.agents import llm
 from langchain_core.messages import AIMessage, BaseMessage, HumanMessage
+from langchain_core.tools import BaseTool
 
 from app.core.config import settings
 from app.core.database import get_db_session_context
@@ -553,12 +554,14 @@ class VoiceChatBridge:
         handover_targets: list[dict] | None = None,
         suppress_reply: Callable[[], bool] | None = None,
         release_suppression: Callable[[], None] | None = None,
+        extra_tools: Sequence[BaseTool] | None = None,
     ) -> None:
         self._claims = claims
         self._agent_settings = agent_settings
         self._handover_targets = list(handover_targets or [])
         self._user = build_user(claims)
         self._service = service or chat_service
+        self._extra_tools = list(extra_tools or [])
         self._retrieve_kb = retrieve_kb or retrieve_kb_context
         self._context_block = context_block
         self._context_block_sent = False
@@ -719,11 +722,14 @@ class VoiceChatBridge:
                 settings.POSTGRESQL_WORKSPACE_DB_NAME,
             ) as session:
                 mark_turn_stage("db_session_open")
+                stream_kwargs: dict[str, Any] = {"db_session": session}
+                if self._extra_tools:
+                    stream_kwargs["extra_tools"] = self._extra_tools
                 async with aclosing(
                     self._service.stream_normalized(
                         request,
                         self._user,
-                        db_session=session,
+                        **stream_kwargs,
                     )
                 ) as chunks:
                     async for chunk in chunks:

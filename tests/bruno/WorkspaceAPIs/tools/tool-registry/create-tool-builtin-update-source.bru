@@ -1,0 +1,69 @@
+meta {
+  name: Create safe source tool for built-in update rejection
+  type: http
+  seq: 16
+}
+
+post {
+  url: {{WORKSPACE_API_BASE_URL}}/tools
+  body: json
+  auth: bearer
+}
+
+auth:bearer {
+  token: {{ACCESS_TOKEN}}
+}
+
+script:pre-request {
+  const headers = {
+    Authorization: `Bearer ${bru.getGlobalEnvVar("ACCESS_TOKEN")}`,
+  };
+  const baseUrl = bru.getEnvVar("WORKSPACE_API_BASE_URL");
+  try {
+    const existing = await bru.sendRequest({
+      url: `${baseUrl}/tools/by-name/outlook_send`,
+      method: "GET",
+      headers,
+    });
+    const existingId = existing?.data?.data?.id;
+    if (existingId) {
+      await bru.sendRequest({
+        url: `${baseUrl}/tools/${existingId}`,
+        method: "DELETE",
+        headers,
+      });
+    }
+  } catch {
+    // No previous tool with this name; create it below.
+  }
+}
+
+body:json {
+  {
+    "id": "{{$guid}}",
+    "name": "outlook_send",
+    "description": "Safe source tool for the update collision check",
+    "type": "Custom",
+    "baseUrl": "https://api.example.com",
+    "openApiSpec": "{\"openapi\":\"3.0.0\",\"info\":{\"title\":\"Outlook Send API\",\"version\":\"1.0.0\"},\"paths\":{\"/lookup\":{\"get\":{\"operationId\":\"lookup\",\"summary\":\"Safe lookup\"}}}}",
+    "authenticationType": "ApiKeyHeader",
+    "credentialName": null,
+    "isTenantWideAccess": false
+  }
+}
+
+script:post-response {
+  const status = res.getStatus();
+  if ((status === 200 || status === 201) && res.getBody()?.data?.id) {
+    bru.setGlobalEnvVar("BUILTIN_UPDATE_TOOL_ID", res.getBody().data.id);
+  }
+
+  test("safe source tool is created", function() {
+    expect([200, 201]).to.include(status);
+    expect(res.getBody()?.data?.id).to.be.a("string");
+  });
+}
+
+tests {
+  // Prepares a tool whose next operation rename would produce `outlook_send_email`.
+}

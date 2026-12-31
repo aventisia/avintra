@@ -8,8 +8,28 @@ round-trips (approval pauses) deserialize it back to a plain dict.
 
 from typing import Any
 
+from langchain_core.runnables import RunnableConfig
+
 from app.core.logger import logger
+from app.features.langgraph.tools.tool_registry import ToolRegistry
 from app.features.llm_providers.llm_providers_schemas import LLMRequest
+
+TURN_TOOL_REGISTRY_CONFIG_KEY = "tool_registry"
+
+
+def turn_tool_registry(
+    config: RunnableConfig | None,
+    fallback: ToolRegistry,
+) -> ToolRegistry:
+    """Return the turn's registry passed through the graph run config."""
+
+    if isinstance(config, dict):
+        configurable = config.get("configurable")
+        if isinstance(configurable, dict):
+            registry = configurable.get(TURN_TOOL_REGISTRY_CONFIG_KEY)
+            if isinstance(registry, ToolRegistry):
+                return registry
+    return fallback
 
 
 def restore_request(

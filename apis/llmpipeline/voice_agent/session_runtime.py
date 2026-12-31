@@ -32,7 +32,6 @@ from livekit.rtc import RemoteParticipant
 
 from app.core.config import settings
 from app.core.logger import logger
-from app.features.langgraph.services.chat_service import chat_service
 from app.features.litellm.core.background_usage import drain_usage_posts
 from app.features.litellm.tts.litellm_tts_provider import LiteLLMTTSProvider, supports_streaming
 from app.features.redaction import RedactionPolicy
@@ -80,7 +79,6 @@ from .consent import (
 from .consent.classifier import classify_deterministic
 from .consent.state import DECLINED, PURPOSE_AUDIO
 from .escalation.coordinator import TransferCoordinator
-from .escalation.models import TRANSFER_TOOL_NAME
 from .escalation.tool import pipeline_transfer_tool, realtime_transfer_tool
 from .escalation.twilio import HUMAN_IDENTITY
 from .events import (
@@ -589,6 +587,11 @@ class VoiceSession:
                 release_suppression=(
                     self.escalation.release_reply_suppression
                     if self.escalation is not None
+                    else None
+                ),
+                extra_tools=(
+                    [pipeline_transfer_tool(self.escalation)]
+                    if getattr(self.escalation, "active", False)
                     else None
                 ),
             )
@@ -2607,14 +2610,14 @@ async def run_pipeline_session(session: VoiceSession) -> None:
         release_suppression=(
             escalation.release_reply_suppression if escalation is not None else None
         ),
+        extra_tools=(
+            [pipeline_transfer_tool(escalation)]
+            if escalation is not None and escalation.active
+            else None
+        ),
     )
     session.pipeline_bridge = bridge
     session.knowledge_prefetcher = bridge.knowledge_prefetcher
-    if escalation is not None and escalation.active:
-        # IMPORTANT NOTE: the engine binds tools by name from this process-wide
-        # registry, and a process handles several jobs, so _finish removes it or a
-        # later caller could invoke this call's coordinator.
-        chat_service.tool_registry.register(pipeline_transfer_tool(escalation))
 
     def _on_bridge(new_bridge: VoiceChatBridge) -> None:
         session.pipeline_bridge = new_bridge
@@ -2997,8 +3000,6 @@ async def _finish(session: VoiceSession) -> None:
                 "[voice-agent] escalation teardown timed out conversation=%s",
                 session.claims.conversation_id,
             )
-        if chat_service.tool_registry.exists(TRANSFER_TOOL_NAME):
-            chat_service.tool_registry.remove(TRANSFER_TOOL_NAME)
     introduction_task = getattr(session, "introduction_task", None)
     if introduction_task is not None:
         await asyncio.gather(introduction_task, return_exceptions=True)

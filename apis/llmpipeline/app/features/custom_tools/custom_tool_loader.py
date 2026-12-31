@@ -10,6 +10,7 @@ from app.features.custom_tools.custom_tool_executor import execute_operation
 from app.features.custom_tools.models import Tool
 from app.features.custom_tools.openapi_parser import parse_openapi_spec
 from app.features.custom_tools.schemas import ToolOperation
+from app.features.langgraph.tools.tool_loader import is_builtin_tool_name
 
 
 async def load_custom_tools(
@@ -102,6 +103,9 @@ async def load_custom_tools(
         )
         for operation in operations:
             if not operation.is_verified and not backfill_is_verified:
+                continue
+
+            if is_builtin_tool_name(f"{tool.name}_{operation.operation_id}"):
                 continue
 
             langchain_tools.append(

@@ -16,7 +16,6 @@ from __future__ import annotations
 import asyncio
 import json
 from types import SimpleNamespace
-from unittest.mock import AsyncMock
 from uuid import UUID, uuid4
 
 import pytest
@@ -464,6 +463,41 @@ class TestFrameMapping:
         assert frames[-1].payload is True
         assert engine.requests[0].input == "hi"
         assert session.commits == 1
+
+    def test_extra_tools_are_forwarded_to_the_chat_service(self, monkeypatch):
+        _patch_session(monkeypatch, _FakeSession())
+
+        @tool
+        def transfer_to_human(reason: str) -> str:
+            """Transfer the caller."""
+            return reason
+
+        seen: list[object] = []
+
+        class _Engine:
+            async def stream_normalized(
+                self,
+                request,
+                user,
+                db_session=None,
+                *,
+                extra_tools=None,
+            ):
+                seen.append(extra_tools)
+                yield _Chunk("done", "")
+
+        bridge = VoiceChatBridge(
+            _claims(),
+            _agent_settings(),
+            service=_Engine(),
+            retrieve_kb=_noop_kb,
+            extra_tools=[transfer_to_human],
+        )
+
+        frames = _collect(bridge.stream_turn("hi"))
+
+        assert frames[-1].kind == "done"
+        assert seen == [[transfer_to_human]]
 
     def test_test_mode_commits_messages(self, monkeypatch):
         session = _FakeSession()
@@ -1103,7 +1137,6 @@ def _patch_models(monkeypatch, planner, conversation) -> None:
 
 def _engine_service(recorder, demo_tool) -> ChatService:
     service = ChatService(ToolRegistry(), SkillRegistry(), recorder, None)
-    service.tool_registry.register(demo_tool)
     service.skill_registry.register(
         SkillConfig(name="demo-skill", description="Demo skill.")
     )
@@ -1113,7 +1146,11 @@ def _engine_service(recorder, demo_tool) -> ChatService:
         str(TENANT_ID),
         SkillConfig(name="demo-skill", description="Demo skill."),
     )
-    service._load_custom_tools = AsyncMock()
+
+    async def _fake_load_custom_tools(request, user, db_session, registry):
+        registry.register(demo_tool)
+
+    service._load_custom_tools = _fake_load_custom_tools
     async def _fake_load_custom_skills(user, db_session):
         service.skill_registry.register_for_tenant(
             str(TENANT_ID),
