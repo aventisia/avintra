@@ -87,7 +87,7 @@ export const ChatRecipientSelect = ({ value, onChange }: ChatRecipientSelectProp
                       </AvatarFallback>
                     </Avatar>
                   ) : (
-                    <span className="flex h-5 w-5 items-center justify-center rounded-full bg-sunken text-[10px] font-bold">
+                    <span className="flex h-5 w-5 shrink-0 items-center justify-center rounded-full bg-sunken text-[10px] font-bold">
                       #
                     </span>
                   )}

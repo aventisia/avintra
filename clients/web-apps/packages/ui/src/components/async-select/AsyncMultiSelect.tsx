@@ -180,7 +180,7 @@ export const AsyncMultiSelect = <TItem, TFilters = undefined>({
                   <Button
                     type="button"
                     variant={"ghost"}
-                    className="size-3.5 p-0 text-muted-foreground hover:bg-transparent hover:text-bad focus-visible:text-bad"
+                    className="size-3.5 shrink-0 p-0 text-muted-foreground hover:bg-transparent hover:text-bad focus-visible:text-bad"
                     onClick={() => removeSelectedItem(itemId)}
                   >
                     <XIcon weight="bold" />

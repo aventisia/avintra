@@ -13,6 +13,6 @@ export const BrandIcon = ({ iconPath, alt = "", className, ...imgProps }: BrandI
     {...imgProps}
     src={getBrandIconUrl(iconPath)}
     alt={alt}
-    className={cn(className, "dark:rounded-[3px] dark:bg-white")}
+    className={cn("shrink-0", className, "dark:rounded-[3px] dark:bg-white")}
   />
 );
