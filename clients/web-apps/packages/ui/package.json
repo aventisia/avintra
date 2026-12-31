@@ -25,6 +25,7 @@
     "./cards": "./src/components/cards/index.ts",
     "./collapsible": "./src/components/collapsible/index.tsx",
     "./command": "./src/components/command/index.ts",
+    "./connector-display-name": "./src/utils/connector-display-name.util.ts",
     "./context-menu": "./src/components/context-menu/index.ts",
     "./count-toggle": "./src/components/count-toggle/index.ts",
     "./credential-picker": "./src/components/credential-picker/index.ts",

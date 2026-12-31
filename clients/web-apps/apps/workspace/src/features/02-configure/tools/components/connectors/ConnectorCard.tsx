@@ -1,3 +1,4 @@
+import { getConnectorDisplayName } from "@avplatform/ui/connector-display-name";
 import { ArrowsClockwiseIcon, WarningCircleIcon } from "@phosphor-icons/react";
 import { NavLink } from "react-router-dom";
 
@@ -30,6 +31,7 @@ export const ConnectorCard = ({
   onConnect,
   onReconnect,
 }: ConnectorCardProps) => {
+  const displayName = getConnectorDisplayName(connector.name, connector.type);
   const isConnected = isConnectorReady(connector);
   const isKeyConnection = isKeyConnector(connector);
   const isKeyAuth = isKeyAuthMethod(connector.authMethod);
@@ -60,7 +62,7 @@ export const ConnectorCard = ({
               )}
               className="truncate text-sm font-medium text-ink hover:underline"
             >
-              {connector.name}
+              {displayName}
             </NavLink>
             {isConnected && (
               <span className="rounded-full border border-ok/30 bg-ok/10 px-2 py-0.5 text-[11px] font-medium text-ok">
@@ -92,7 +94,7 @@ export const ConnectorCard = ({
         {!isConnected && needsAdmin && (
           <p className="flex items-center gap-1.5 text-[12px] font-medium text-warn">
             <WarningCircleIcon className="size-4 shrink-0" />
-            Ask your admin to set up {connector.name}
+            Ask your admin to set up {displayName}
           </p>
         )}
         {!isConnected && !needsAdmin && connector.connectionState !== "Unsupported" && (
@@ -121,8 +123,8 @@ export const ConnectorCard = ({
             disabled={isBusy}
             onClick={() => {
               const confirmMessage = isKeyAuth
-                ? `Remove API key for ${connector.name}? This deletes its personal credential.`
-                : `Disconnect ${connector.name}? This removes its personal connection.`;
+                ? `Remove API key for ${displayName}? This deletes its personal credential.`
+                : `Disconnect ${displayName}? This removes its personal connection.`;
               if (window.confirm(confirmMessage)) {
                 onDisconnect();
               }

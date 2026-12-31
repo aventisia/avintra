@@ -1,4 +1,5 @@
 import { Badge } from "@avplatform/ui/badge";
+import { getConnectorDisplayName } from "@avplatform/ui/connector-display-name";
 import { TableCNColumnHeader } from "@avplatform/ui/table-cn";
 import { formatDate, getEnumValueByKey } from "@avplatform/ui/utils";
 import { type ColumnDef } from "@tanstack/react-table";
@@ -13,7 +14,8 @@ import { ToolAuthenticationTypeEnum } from "@/features/02-configure/tools/enums/
 
 export const toolsTableColumns = (): ColumnDef<ToolDto>[] => [
   {
-    accessorKey: "name",
+    id: "name",
+    accessorFn: (tool) => getConnectorDisplayName(tool.name, tool.type),
     meta: { label: getColumnName("name") },
     header: ({ column }) => <TableCNColumnHeader column={column} label={getColumnName("name")} />,
     cell: ({ row }) => (

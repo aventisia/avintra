@@ -13,7 +13,10 @@ import { useCurrentFlowStore } from "@/stores/current-flow-store";
 import { useNodeSelectorStore } from "../stores/action-selector-store";
 import { canWeRenderNodeOrCategory } from "../utils/action-visibilty";
 import { getCustomTools } from "../utils/custom-tool-actions.util";
-import { filterLibraryAppIntegrations } from "../utils/library-app-integrations.util";
+import {
+  filterLibraryAppIntegrations,
+  withConnectorDisplayNames,
+} from "../utils/library-app-integrations.util";
 import { filterSandboxActions } from "../utils/sandbox-actions.util.ee";
 
 /**
@@ -91,8 +94,10 @@ export function useActionSelectorData() {
     }));
     const filtered = filterSandboxActions(allowed, isSandboxAvailable);
 
-    setUnfilteredActionSelectorData(filtered);
-    setActionSelectorData(filterLibraryAppIntegrations(filtered, enabledLibraryToolNames));
+    setUnfilteredActionSelectorData(withConnectorDisplayNames(filtered));
+    setActionSelectorData(
+      withConnectorDisplayNames(filterLibraryAppIntegrations(filtered, enabledLibraryToolNames)),
+    );
   }, [
     rawData,
     deploymentType,

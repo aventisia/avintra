@@ -1,5 +1,6 @@
 import { LoadingSpinner, Separator } from "@avplatform/ui";
 import { SubmitButton } from "@avplatform/ui/buttons";
+import { getConnectorDisplayName } from "@avplatform/ui/connector-display-name";
 import { CrudDialogActions, useCrudDialogDirty } from "@avplatform/ui/crud-dialog";
 import { Form, InputField, SwitchField } from "@avplatform/ui/form";
 import { recordLabelClass } from "@avplatform/ui/record-sheet";
@@ -275,8 +276,9 @@ const VaultCredentialDynamicForm = ({ rowId, crudAction }: VaultCredentialDynami
             <InfoIcon className="mt-0.5 size-4 shrink-0" />
             {isTenantOAuthApp ? (
               <p>
-                This is the {isType} OAuth app every user in your tenant connects their own account
-                through. Users see only the consent screen, never the client secret.
+                This is the {getConnectorDisplayName(isType)} OAuth app every user in your tenant
+                connects their own account through. Users see only the consent screen, never the
+                client secret.
                 {isType === "Gmail" || isType === "Googledrive" || isType === "Googlecalendar"
                   ? " A Google Cloud app set to Internal only allows accounts in that Google Workspace; an External, unverified app shows Google's warning and is capped at 100 users."
                   : ""}
@@ -284,7 +286,8 @@ const VaultCredentialDynamicForm = ({ rowId, crudAction }: VaultCredentialDynami
             ) : (
               <p>
                 After saving, a browser window opens where you sign in and grant access to your{" "}
-                {isType} account. Complete the consent there before the credential can be used.
+                {getConnectorDisplayName(isType)} account. Complete the consent there before the
+                credential can be used.
                 {hasApplicationAccessAlternative
                   ? " Avintra then acts as you. For access without a sign-in, add a Microsoft 365 (application access) credential instead."
                   : ""}
@@ -293,7 +296,7 @@ const VaultCredentialDynamicForm = ({ rowId, crudAction }: VaultCredentialDynami
           </div>
           <InputWithCopy
             label="OAuth redirect URL"
-            description={`Add this URL to the allowed redirect URIs in your ${isType} app configuration.`}
+            description={`Add this URL to the allowed redirect URIs in your ${getConnectorDisplayName(isType)} app configuration.`}
             value={`${window.location.origin}${import.meta.env.VITE_WORKSPACE_API_PATH}/integration/oauth-callback`}
           />
         </>
@@ -303,8 +306,8 @@ const VaultCredentialDynamicForm = ({ rowId, crudAction }: VaultCredentialDynami
           <InfoIcon className="mt-0.5 size-4 shrink-0" />
           <p>
             No one signs in. Avintra acts as the application, with the permissions granted to it in
-            Microsoft Entra ID. Used by the Microsoft 365 Outlook, Excel and SharePoint steps and by
-            email and message triggers.
+            Microsoft Entra ID. Used by the Microsoft Outlook, Excel and SharePoint (application
+            access) steps and by email and message triggers.
           </p>
         </div>
       )}

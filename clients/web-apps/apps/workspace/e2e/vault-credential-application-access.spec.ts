@@ -100,7 +100,7 @@ test("AC1 and AC2: the application access form needs all three values and opens 
 
 test("AC8: the delegated Outlook form says a person signs in", async ({ page }, testInfo) => {
   test.setTimeout(120_000);
-  const dialog = await openCreateForm(page, "Outlook");
+  const dialog = await openCreateForm(page, "Microsoft Outlook");
 
   await expect(dialog.getByText("OAuth redirect URL")).toBeVisible();
   await expect(dialog.getByText(/Avintra then acts as you/)).toBeVisible();

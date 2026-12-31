@@ -92,7 +92,9 @@ export const ToolDetailsHero = ({
           <p className="font-mono text-label uppercase text-muted-foreground">
             {tool.type === ComponentTypeEnum.Platform ? "Platform tool" : "Custom tool"}
           </p>
-          <h2 className="truncate text-title text-ink">{getToolDisplayName(tool.name)}</h2>
+          <h2 className="truncate text-title text-ink">
+            {getToolDisplayName(tool.name, tool.type)}
+          </h2>
           {tool.description && (
             <p className="mt-0.5 line-clamp-2 max-w-3xl text-[13px] leading-5 text-ink-2">
               {tool.description}
