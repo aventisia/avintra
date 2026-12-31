@@ -24,7 +24,7 @@ import { SearchableSelectField } from "@/react-toolkit/ui/searchable-select/Sear
 import { ComponentTypeEnum } from "../../enums/component-type-enum";
 import { ToolAuthenticationTypeEnum } from "../../enums/tool-authentication-type-enum";
 import { useRegisterPendingFieldFlush } from "../../hooks/useRegisterFormFlush";
-import { useUsableToolOperations, useUsableTools } from "../../hooks/useTools.hook";
+import { useAgentQueues, useUsableToolOperations, useUsableTools } from "../../hooks/useTools.hook";
 import { APPROVAL_OPTIONS } from "../../stores/platform-tools";
 import { normalizeToolOperations } from "../../utils/normalize-tool-operations.util";
 import { ConfigFieldCard, ConfigFieldCount } from "./ConfigFieldCard";
@@ -39,6 +39,11 @@ type ToolsConfigFieldProps = {
   /** Disables every tool control (read-only history). */
   disabled?: boolean;
 };
+
+const BUILTIN_QUEUE_TOOL = "queues";
+const BUILTIN_QUEUES_TOOL_ID = "1b3c9e0a-6f2d-4a7b-9c1e-5d8f0a2b4c6e";
+
+const isBuiltinQueueTool = (toolName?: string) => toolName?.toLowerCase() === BUILTIN_QUEUE_TOOL;
 
 export function ToolsConfigField({
   name,
@@ -75,6 +80,7 @@ export function ToolsConfigField({
       credential_name: `${name}_credential_name`,
       actions: `${name}_actions`,
       approval: `${name}_approval`,
+      queues: `${name}_queues`,
     }),
     [name],
   );
@@ -86,6 +92,7 @@ export function ToolsConfigField({
   });
   const currentActions = useWatch({ control, name: fieldNames.actions }) || [];
   const currentApproval = useWatch({ control, name: fieldNames.approval }) || defaultApproval;
+  const currentQueues = useWatch({ control, name: fieldNames.queues }) || [];
 
   const { data: usableToolsResponse, isLoading: isUsableToolsLoading } = useUsableTools();
   const usableTools = useMemo(() => usableToolsResponse?.data ?? [], [usableToolsResponse]);
@@ -93,6 +100,19 @@ export function ToolsConfigField({
   const selectedUsableTool = useMemo(
     () => usableTools.find((tool) => tool.name === currentTool),
     [usableTools, currentTool],
+  );
+  const isQueuesTool =
+    isBuiltinQueueTool(currentTool) && selectedUsableTool?.id === BUILTIN_QUEUES_TOOL_ID;
+
+  const { data: agentQueuesResponse, isLoading: isAgentQueuesLoading } =
+    useAgentQueues(isQueuesTool);
+  const queueOptions = useMemo(
+    () =>
+      (agentQueuesResponse?.data ?? []).map((queue) => ({
+        label: queue.name,
+        value: queue.name,
+      })),
+    [agentQueuesResponse],
   );
 
   const { data: toolOperationsResponse, isLoading: isToolOperationsLoading } =
@@ -146,6 +166,7 @@ export function ToolsConfigField({
           shouldValidate: true,
         });
         setValue(fieldNames.actions, [], { shouldValidate: true });
+        setValue(fieldNames.queues, [], { shouldValidate: true });
       }
       prevToolRef.current = currentTool;
     }
@@ -177,10 +198,14 @@ export function ToolsConfigField({
   }, [fields, currentTool, currentApproval, editingIndex, defaultApproval]);
 
   const isAddDisabled =
-    !currentTool || (requiresCredential && !currentCredential) || currentActions.length === 0;
+    !currentTool ||
+    (requiresCredential && !currentCredential) ||
+    currentActions.length === 0 ||
+    (isQueuesTool && currentQueues.length === 0);
 
   const isFieldDirty = Boolean(
-    (currentTool || currentCredential || currentActions.length > 0) && editingIndex === null,
+    (currentTool || currentCredential || currentActions.length > 0 || currentQueues.length > 0) &&
+    editingIndex === null,
   );
 
   const handleResetField = () => {
@@ -190,6 +215,7 @@ export function ToolsConfigField({
     setValue(fieldNames.tool, "");
     setValue(fieldNames.credential_name, "");
     setValue(fieldNames.actions, []);
+    setValue(fieldNames.queues, []);
     setValue(fieldNames.approval, defaultApproval);
   };
 
@@ -210,6 +236,7 @@ export function ToolsConfigField({
       tool: currentTool,
       credential_name: currentCredential,
       actions: mappedActions,
+      ...(isQueuesTool ? { queues: currentQueues } : {}),
     };
 
     if (editingIndex !== null) {
@@ -238,6 +265,7 @@ export function ToolsConfigField({
     setValue(fieldNames.tool, item.tool);
     setValue(fieldNames.credential_name, item.credential_name);
     setValue(fieldNames.actions, flatActions);
+    setValue(fieldNames.queues, item.queues ?? []);
     setValue(fieldNames.approval, approval);
 
     setEditingIndex(index);
@@ -348,6 +376,12 @@ export function ToolsConfigField({
                 )}
               </ul>
 
+              {Array.isArray(field.queues) && field.queues.length > 0 && (
+                <p className="truncate text-hint text-muted-foreground">
+                  Queues: {field.queues.join(", ")}
+                </p>
+              )}
+
               <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-hint text-muted-foreground">
                 {credentialName && (
                   <span className="flex min-w-0 items-center gap-1">
@@ -408,7 +442,7 @@ export function ToolsConfigField({
         </span>
         <span className="min-w-0 flex-1 truncate text-body-sm font-semibold text-ink">
           {isEditing
-            ? currentTool || "Tool"
+            ? (currentTool && getConnectorDisplayName(currentTool)) || "Tool"
             : fields.length === 0
               ? "Give the agent its first tool"
               : "Add a tool"}
@@ -452,7 +486,26 @@ export function ToolsConfigField({
           />
         </ComposerStep>
 
-        <ComposerStep step={3} isDone={currentActions.length > 0} isLast>
+        {isQueuesTool && (
+          <ComposerStep step={3} isDone={currentQueues.length > 0}>
+            <MultiSelectField
+              name={fieldNames.queues}
+              label="Queues"
+              options={queueOptions}
+              placeholder="Pick the queues it may use"
+              isRequired
+              fieldSize="sm"
+              disabled={!currentTool || isAgentQueuesLoading}
+            />
+            {!isAgentQueuesLoading && queueOptions.length === 0 && (
+              <p className="mt-1.5 text-hint text-muted-foreground">
+                No queues are available for this agent.
+              </p>
+            )}
+          </ComposerStep>
+        )}
+
+        <ComposerStep step={isQueuesTool ? 4 : 3} isDone={currentActions.length > 0} isLast>
           <MultiSelectField
             name={fieldNames.actions}
             label="Actions"
@@ -542,7 +595,7 @@ export function ToolsConfigField({
       tone="primary"
       label="Can do"
       title="Tools"
-      description="Actions the agent can take in other apps."
+      description="Actions the agent can take in other apps and queues."
       aside={
         <ConfigFieldCount count={fields.length} noun={fields.length === 1 ? "tool" : "tools"} />
       }

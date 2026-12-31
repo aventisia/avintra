@@ -49,7 +49,8 @@ public class QueueWorkItemService : IQueueWorkItemService
             _userId,
             _unitOfWork,
             runClaim,
-            _currentTenantService.CurrentSpaceId);
+            _currentTenantService.CurrentSpaceId,
+            QueueAccessHelpers.GetToolAllowedQueueNames(_httpContextAccessor.HttpContext));
 
     private Task<Queue?> ResolveQueueForWriteAsync(Guid? queueId, string? queueName)
     {
@@ -737,7 +738,8 @@ public class QueueWorkItemService : IQueueWorkItemService
             }
 
             var access = await GetAccessAsync(resolvedQueue, await GetRunClaimAsync());
-            if (!QueueAccessHelpers.IsApiKeyRequest(_httpContextAccessor.HttpContext) && !access.CanAdd)
+            var isToolCall = QueueAccessHelpers.GetToolAllowedQueueNames(_httpContextAccessor.HttpContext) is not null;
+            if ((!QueueAccessHelpers.IsApiKeyRequest(_httpContextAccessor.HttpContext) || isToolCall) && !access.CanAdd)
             {
                 serviceResponse.StatusCode = 403;
                 serviceResponse.Message = "You do not have access to add items to this queue.";

@@ -18,3 +18,5 @@ class User(BaseModel):
     # Used to scope credential/vault resolution so flows resolve resources in the same env
     # as their publication status. Defaults to "dev".
     env_type: str = Field(default="dev", exclude=True, repr=False)
+    # Server-signed queue run claim forwarded from the executing flow job, when present.
+    queue_run_claim: Optional[str] = Field(default=None, exclude=True, repr=False)

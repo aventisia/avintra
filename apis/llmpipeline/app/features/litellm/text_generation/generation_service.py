@@ -329,6 +329,7 @@ def _to_legacy_tool_request(req: LLMGenerationRequest):
         ref_type=req.ref_type,
         ref_id=req.ref_id,
         ref_name=req.ref_name,
+        flow_version_id=req.flow_version_id,
         action=req.action,
         kb_names=req.kb_names,
         top_k=req.top_k,

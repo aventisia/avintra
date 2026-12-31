@@ -1,6 +1,7 @@
 from app.core.config import is_community_deployment, settings
 from app.features.langgraph.tools.translator.translator import translate_text
 from app.features.langgraph.tools.outlook.outlook_tools import outlook_send_email
+from app.features.langgraph.tools.queues import QUEUE_TOOLS
 from app.features.langgraph.tools.sandbox.automation_ee import save_automation
 from app.features.langgraph.tools.sandbox.sandbox_tool_ee import run_python
 from app.features.langgraph.tools.sandbox.skill_script_tool_ee import run_skill_script
@@ -47,6 +48,8 @@ def load_platform_tools(
 
         - outlook_send_email: Outlook mail integration.
 
+        - queues_*: Built-in Queue Management actions on the agent's selected queues.
+
         - workspace_navigate: Shows a button that opens a Workspace page.
 
         - end_call: Ends a voice call after the agent says goodbye (offered to every voice agent).
@@ -75,6 +78,7 @@ def load_platform_tools(
             workspace_navigate,
             end_call,
             delegate_to_manager,
+            *QUEUE_TOOLS,
         ]
     )
 
