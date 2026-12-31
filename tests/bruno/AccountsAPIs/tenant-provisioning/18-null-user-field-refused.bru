@@ -1,0 +1,47 @@
+meta {
+  name: Refuse a null support user field
+  type: http
+  seq: 18
+}
+
+post {
+  url: {{ACCOUNTS_API_BASE_URL}}/tenant
+  body: json
+  auth: bearer
+}
+
+auth:bearer {
+  token: {{TP_SA_TOKEN}}
+}
+
+body:json {
+  {
+    "name": "{{TP_NULL_FIRST_NAME_TENANT_NAME}}",
+    "type": "Organization",
+    "currency": "USD",
+    "domain": "example.com",
+    "isDisabled": false,
+    "supportUser": {
+      "firstName": null,
+      "lastName": "Agent",
+      "email": "{{TP_PARTIAL_EMAIL}}"
+    }
+  }
+}
+
+tests {
+  test("responds with 400 instead of 500", function() {
+    expect(res.getStatus()).to.equal(400);
+  });
+
+  test("names the missing Support user first name field", function() {
+    const body = res.getBody();
+    const message = typeof body === "string" ? body : body.message;
+
+    expect(message.toLowerCase()).to.match(/first ?name/);
+  });
+}
+
+docs {
+  > An explicit null in a user field is rejected as a validation error, not a server error.
+}

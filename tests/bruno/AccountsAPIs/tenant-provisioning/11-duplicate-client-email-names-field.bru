@@ -1,0 +1,59 @@
+meta {
+  name: Create tenant when the client first user email is already used
+  type: http
+  seq: 11
+}
+
+post {
+  url: {{ACCOUNTS_API_BASE_URL}}/tenant
+  body: json
+  auth: bearer
+}
+
+auth:bearer {
+  token: {{TP_SA_TOKEN}}
+}
+
+body:json {
+  {
+    "name": "{{TP_DUP_CLIENT_TENANT_NAME}}",
+    "type": "Organization",
+    "currency": "USD",
+    "domain": "example.com",
+    "isDisabled": false,
+    "supportUser": {
+      "firstName": "Other",
+      "lastName": "Support",
+      "email": "{{TP_OTHER_SUPPORT_EMAIL}}"
+    },
+    "clientFirstUser": {
+      "firstName": "Client",
+      "lastName": "Duplicate",
+      "email": "{{TP_CLIENT_EMAIL}}"
+    }
+  }
+}
+
+tests {
+  test("responds with 200 and keeps the created tenant", function() {
+    const body = res.getBody();
+
+    expect(res.getStatus()).to.equal(200);
+    expect(body.data.id).to.be.a("string");
+  });
+
+  test("reports the failed client first user email by field, address and reason", function() {
+    const body = res.getBody();
+    const clientEmail = bru.getVar("TP_CLIENT_EMAIL");
+
+    expect(body.message).to.contain("Client first user email");
+    expect(body.message).to.contain(clientEmail);
+    expect(body.message).to.contain("already exists");
+    expect(body.message).to.not.contain("Support user");
+  });
+}
+
+docs {
+  > Covers AC3 for the client first user field: the tenant is kept and the failure names the
+  > Client first user email field, address and reason.
+}

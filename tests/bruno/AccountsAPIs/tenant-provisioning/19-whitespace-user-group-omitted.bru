@@ -1,0 +1,44 @@
+meta {
+  name: Treat a whitespace-only user group as omitted
+  type: http
+  seq: 19
+}
+
+post {
+  url: {{ACCOUNTS_API_BASE_URL}}/tenant
+  body: json
+  auth: bearer
+}
+
+auth:bearer {
+  token: {{TP_SA_TOKEN}}
+}
+
+body:json {
+  {
+    "name": "{{TP_WHITESPACE_TENANT_NAME}}",
+    "type": "Organization",
+    "currency": "USD",
+    "domain": "example.com",
+    "isDisabled": false,
+    "supportUser": {
+      "firstName": "   ",
+      "lastName": "   ",
+      "email": "   "
+    }
+  }
+}
+
+tests {
+  test("responds with 200 and creates the tenant as before", function() {
+    const body = res.getBody();
+
+    expect(res.getStatus()).to.equal(200);
+    expect(body.message).to.equal("Tenant created successfully");
+    expect(body.data.id).to.be.a("string");
+  });
+}
+
+docs {
+  > A user group containing only whitespace is treated as omitted, so no user is provisioned.
+}

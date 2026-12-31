@@ -1,0 +1,65 @@
+meta {
+  name: Create tenant when the support email is already used
+  type: http
+  seq: 8
+}
+
+post {
+  url: {{ACCOUNTS_API_BASE_URL}}/tenant
+  body: json
+  auth: bearer
+}
+
+auth:bearer {
+  token: {{TP_SA_TOKEN}}
+}
+
+body:json {
+  {
+    "name": "{{TP_DUP_SUPPORT_TENANT_NAME}}",
+    "type": "Organization",
+    "currency": "USD",
+    "domain": "example.com",
+    "isDisabled": false,
+    "supportUser": {
+      "firstName": "Support",
+      "lastName": "Duplicate",
+      "email": "{{TP_SUPPORT_EMAIL}}"
+    },
+    "clientFirstUser": {
+      "firstName": "Other",
+      "lastName": "Client",
+      "email": "{{TP_OTHER_CLIENT_EMAIL}}"
+    }
+  }
+}
+
+tests {
+  test("responds with 200 and keeps the created tenant", function() {
+    const body = res.getBody();
+
+    expect(res.getStatus()).to.equal(200);
+    expect(body.data.id).to.be.a("string");
+  });
+
+  test("reports the failed support email by field, address and reason", function() {
+    const body = res.getBody();
+    const supportEmail = bru.getVar("TP_SUPPORT_EMAIL");
+
+    expect(body.message).to.contain("Support user email");
+    expect(body.message).to.contain(supportEmail);
+    expect(body.message).to.contain("already exists");
+    expect(body.message).to.not.contain("Client first user");
+  });
+}
+
+script:post-response {
+  if (res.getStatus() == 200) {
+    bru.setVar("TP_DUP_SUPPORT_TENANT_ID", res.getBody().data.id);
+  }
+}
+
+docs {
+  > Covers AC3 (already-used email): the tenant is kept, the client first user is still
+  > provisioned, and the message names the Support user email field, address and reason.
+}

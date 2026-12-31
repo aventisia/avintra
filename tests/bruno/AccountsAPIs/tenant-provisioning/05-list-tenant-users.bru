@@ -1,0 +1,72 @@
+meta {
+  name: List provisioned users with roles and Central membership
+  type: http
+  seq: 5
+}
+
+get {
+  url: {{ACCOUNTS_API_BASE_URL}}/user
+  body: none
+  auth: bearer
+}
+
+auth:bearer {
+  token: {{TP_TENANT_TOKEN}}
+}
+
+tests {
+  test("responds with 200", function() {
+    expect(res.getStatus()).to.equal(200);
+  });
+
+  test("lists both provisioned users in the new tenant", function() {
+    const users = res.getBody().data;
+
+    expect(users).to.be.an("array").with.lengthOf(2);
+
+    const support = users.find((user) => user.email === bru.getVar("TP_SUPPORT_EMAIL"));
+    const client = users.find((user) => user.email === bru.getVar("TP_CLIENT_EMAIL"));
+    const centralSpaceId = bru.getVar("TP_CENTRAL_SPACE_ID");
+
+    expect(support, "support user").to.be.an("object");
+    expect(client, "client first user").to.be.an("object");
+
+    expect(support.firstName).to.equal("Support");
+    expect(support.lastName).to.equal("Agent");
+    expect(support.emailConfirmed).to.equal(false);
+    expect(support.pwdSetOn ?? null).to.equal(null);
+    expect(support.userRoles).to.have.members([
+      "Tenant administrator",
+      "Orchestrator manager",
+      "Developer",
+      "User",
+    ]);
+    expect(support.spaces).to.deep.equal([centralSpaceId]);
+
+    expect(client.firstName).to.equal("Client");
+    expect(client.lastName).to.equal("Admin");
+    expect(client.emailConfirmed).to.equal(false);
+    expect(client.pwdSetOn ?? null).to.equal(null);
+    expect(client.userRoles).to.have.members([
+      "Tenant administrator",
+      "Orchestrator manager",
+      "Developer",
+      "User",
+    ]);
+    expect(client.spaces).to.deep.equal([centralSpaceId]);
+  });
+}
+
+script:post-response {
+  const users = res.getBody()?.data ?? [];
+  const client = users.find((user) => user.email === bru.getVar("TP_CLIENT_EMAIL"));
+
+  if (client) bru.setVar("TP_CLIENT_USER_ID", client.id);
+}
+
+docs {
+  > Covers AC2 (Users list) plus the role sets, passwordless account shape and Central space
+  > membership: the support user holds the tenant-scoped standard workspace set (TA, OM, TD, TU)
+  > without Super administrator, and the client first user holds the same set; both belong to
+  > Central.
+}

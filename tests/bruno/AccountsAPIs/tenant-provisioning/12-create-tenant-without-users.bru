@@ -1,0 +1,48 @@
+meta {
+  name: Create tenant without either user
+  type: http
+  seq: 12
+}
+
+post {
+  url: {{ACCOUNTS_API_BASE_URL}}/tenant
+  body: json
+  auth: bearer
+}
+
+auth:bearer {
+  token: {{TP_SA_TOKEN}}
+}
+
+body:json {
+  {
+    "name": "{{TP_NO_USERS_TENANT_NAME}}",
+    "type": "Organization",
+    "currency": "USD",
+    "domain": "example.com",
+    "isDisabled": false
+  }
+}
+
+tests {
+  test("responds with 200", function() {
+    expect(res.getStatus()).to.equal(200);
+  });
+
+  test("creates the tenant as before when no users are supplied", function() {
+    const body = res.getBody();
+
+    expect(body.message).to.equal("Tenant created successfully");
+    expect(body.data.id).to.be.a("string");
+  });
+}
+
+script:post-response {
+  if (res.getStatus() == 200) {
+    bru.setVar("TP_NO_USERS_TENANT_ID", res.getBody().data.id);
+  }
+}
+
+docs {
+  > Covers AC4: omitting both user groups still creates the tenant as today.
+}
