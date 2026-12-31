@@ -29,7 +29,7 @@ const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const repoRoot = path.resolve(__dirname, "../../../..");
 const frontendCatalogPath = path.join(
   repoRoot,
-  "clients/web-apps/apps/workspace/src/features/02-configure/vault-credentials/vault-credential-config/constants/corsair-integration-catalog.json",
+  "clients/web-apps/packages/ui/src/constants/vault-credential/corsair-integration-catalog.json",
 );
 const backendCatalogPath = path.join(
   repoRoot,
@@ -41,7 +41,7 @@ const formsDir = path.join(
 );
 const frontendEnumPath = path.join(
   repoRoot,
-  "clients/web-apps/apps/workspace/src/features/02-configure/vault-credentials/enums/vault-credential-apps.enum.ts",
+  "clients/web-apps/packages/ui/src/constants/vault-credential/vault-credential-apps.enum.ts",
 );
 const backendEnumPath = path.join(
   repoRoot,

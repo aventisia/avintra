@@ -19,6 +19,8 @@ import {
   type RecordTone,
 } from "@avplatform/ui/record-sheet";
 import { formatDate, formatRelativeTime } from "@avplatform/ui/utils";
+import { VaultCredentialAppsEnum } from "@avplatform/ui/vault-credential-apps";
+import { getVaultCredentialAppIcon } from "@avplatform/ui/vault-credential-icons";
 import {
   AppWindowIcon,
   CalendarBlankIcon,
@@ -38,13 +40,11 @@ import { getNodeConfig } from "@/features/dynamic-config-panel";
 
 import { useVaultCredentialScope } from "../../contexts/vault-credential-scope.context";
 import type { VaultCredentialDto } from "../../dtos/vault-credentials.dto";
-import { VaultCredentialAppsEnum } from "../../enums/vault-credential-apps.enum";
 import { useFetchVaultCredentials } from "../../hooks/useFetchVaultCredentials.hook";
 import {
   AUTH_TYPE_OPTIONS,
   CustomApiToolAuthTypeEnum,
 } from "../../vault-credential-config/constants/custom-api-tool-schema.constant";
-import { getVaultCredentialAppIcon } from "../../vault-credential-config/constants/vault-credential-app-icon-mapper.constant";
 import { vaultCredentialAppsSelectOptions } from "../../vault-credential-config/constants/vault-credential-app-select-options.constant";
 import { isOAuthCredentialType } from "../../vault-credential-config/constants/vault-credential-oauth-types.constant";
 

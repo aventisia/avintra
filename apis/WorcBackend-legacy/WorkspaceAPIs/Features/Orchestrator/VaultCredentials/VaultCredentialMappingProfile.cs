@@ -26,5 +26,11 @@ public class VaultCredentialMappingProfile : IRegister
             .Map(dest => dest.Value, src => src.Name)
             .Map(dest => dest.Label, src => src.Name)
             .Map(dest => dest.Description, src => src.Description);
+
+        config.NewConfig<VaultCredential, VaultCredentialSelectOption>()
+            .Map(dest => dest.Value, src => src.Name)
+            .Map(dest => dest.Label, src => src.Name)
+            .Map(dest => dest.Description, src => src.Description)
+            .Map(dest => dest.Type, src => src.Type.ToString());
     }
 }

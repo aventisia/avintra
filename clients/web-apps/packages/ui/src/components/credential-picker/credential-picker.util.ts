@@ -3,6 +3,8 @@ export type CredentialPickerOption = {
   label: string;
   description?: string;
   disabled?: boolean;
+  /** Vault credential type, for callers that draw a different icon per option. */
+  type?: string;
 };
 
 /** Filters credentials by a case-insensitive match on the name or description. */

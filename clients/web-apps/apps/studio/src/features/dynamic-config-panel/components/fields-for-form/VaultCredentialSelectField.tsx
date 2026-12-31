@@ -1,4 +1,4 @@
-import { CredentialPicker } from "@avplatform/ui/credential-picker";
+import { CredentialPicker, type CredentialPickerOption } from "@avplatform/ui/credential-picker";
 import {
   BaseFieldProps,
   FormControl,
@@ -9,23 +9,19 @@ import {
 } from "@avplatform/ui/form";
 import { cn } from "@avplatform/ui/lib";
 import { type FormFieldSizeType } from "@avplatform/ui/types";
+import { getVaultCredentialAppIcon } from "@avplatform/ui/vault-credential-icons";
 import { KeyIcon } from "@phosphor-icons/react";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { FieldPath, FieldValues, useFormContext } from "react-hook-form";
 
 import { useCurrentFlowStore } from "@/stores/current-flow-store";
-import {
-  BUNDLED_ICON_DARK_BG_CLASS,
-  isBundledAssetSrc,
-  resolveAssetSrc,
-} from "@/utils/resolve-asset-src.util";
+import { BUNDLED_ICON_DARK_BG_CLASS, resolveAssetSrc } from "@/utils/resolve-asset-src.util";
 
 import { getVaultCredentialSelectOptions } from "../../apis/vault-credential-select.apis.ts";
 import { VaultCredentialSelectDto } from "../../dtos/vault-credential-select.dto";
 import { useCreateVaultCredential } from "../../hooks/useCreateVaultCredential.hook";
 import { useDynamicConfigPanelStore } from "../../stores/dcp-store";
 import {
-  getVaultCredentialBrandIcon,
   isApplicationAccessField,
   resolveVaultCredentialType,
 } from "../../utils/vault-credential.util";
@@ -44,9 +40,6 @@ type VaultCredentialSelectFieldProps = BaseFieldProps & {
   size?: FormFieldSizeType;
 
   className?: string;
-
-  /** Overrides the brand icon derived from the credential type, such as a tool's icon. */
-  iconUrl?: string;
 };
 
 /**
@@ -62,7 +55,6 @@ const VaultCredentialSelectField = ({
   placeholder,
   modelProvider,
   className,
-  iconUrl,
 }: VaultCredentialSelectFieldProps) => {
   const { control } = useFormContext<FieldValues>();
   const nodeName = useDynamicConfigPanelStore((state) => state.nodeData?.name);
@@ -111,21 +103,20 @@ const VaultCredentialSelectField = ({
     loadOptions();
   }, [loadOptions]);
 
-  const basePath = import.meta.env.VITE_STUDIO_PATH?.replace(/\/$/, "") ?? "";
-  const rawIcon = iconUrl ?? getVaultCredentialBrandIcon(credentialType);
-  const iconSrc = resolveAssetSrc(rawIcon, basePath);
-  const optionIcon = iconSrc ? (
-    <img
-      src={iconSrc}
-      alt=""
-      className={cn(
-        "size-4 shrink-0 object-contain",
-        isBundledAssetSrc(rawIcon) && BUNDLED_ICON_DARK_BG_CLASS,
-      )}
-    />
-  ) : (
-    <KeyIcon className="size-4 shrink-0 text-muted-foreground" />
-  );
+  // IMPORTANT NOTE: the images are the ones the vault shows, served by the Workspace app.
+  const workspacePath = (import.meta.env.VITE_WORKSPACE_PATH ?? "/workspace/").replace(/\/$/, "");
+  const renderOptionIcon = ({ type }: CredentialPickerOption) => {
+    const iconSrc = resolveAssetSrc(getVaultCredentialAppIcon(type), workspacePath);
+    return iconSrc ? (
+      <img
+        src={iconSrc}
+        alt=""
+        className={cn("size-4 shrink-0 object-contain", BUNDLED_ICON_DARK_BG_CLASS)}
+      />
+    ) : (
+      <KeyIcon className="size-4 shrink-0 text-muted-foreground" />
+    );
+  };
 
   return (
     <FormField
@@ -163,7 +154,7 @@ const VaultCredentialSelectField = ({
                 size={size}
                 className={className}
                 ariaLabel={label ?? "Credential"}
-                optionIcon={optionIcon}
+                optionIcon={renderOptionIcon}
                 triggerRef={field.ref}
               />
             </FormControl>

@@ -217,7 +217,7 @@ export function writeDcpArtifacts(
   const vaultCredentialTypeMapFile = path.join(outputDir, "CorsairVaultCredentialTypeToPluginId.json");
   const frontendCatalogFile = frontendCatalogFileOption ?? path.resolve(
     moduleDir,
-    "../../../../clients/web-apps/apps/workspace/src/features/02-configure/vault-credentials/vault-credential-config/constants/corsair-integration-catalog.json",
+    "../../../../clients/web-apps/packages/ui/src/constants/vault-credential/corsair-integration-catalog.json",
   );
   const vaultCredentialConfigDir = vaultCredentialConfigDirOption ?? (
     process.env.CORSAIR_VAULT_CREDENTIAL_CONFIG_DIR

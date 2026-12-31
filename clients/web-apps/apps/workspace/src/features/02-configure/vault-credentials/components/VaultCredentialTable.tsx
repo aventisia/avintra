@@ -8,6 +8,7 @@ import {
   useTableCN,
 } from "@avplatform/ui/table-cn";
 import { formatDate } from "@avplatform/ui/utils";
+import { getVaultCredentialAppIcon } from "@avplatform/ui/vault-credential-icons";
 import { CheckCircleIcon, ClockIcon, WarningCircleIcon } from "@phosphor-icons/react";
 
 import { BrandIcon } from "@/components/brand-icon/BrandIcon";
@@ -28,7 +29,6 @@ import {
 import { useVaultCredentialScope } from "../contexts/vault-credential-scope.context";
 import { useFetchVaultCredentials } from "../hooks/useFetchVaultCredentials.hook";
 import { useTableTab } from "../hooks/useTableTab";
-import { getVaultCredentialAppIcon } from "../vault-credential-config/constants/vault-credential-app-icon-mapper.constant";
 import { vaultCredentialTableColumns } from "./VaultCredentialTableColumns";
 import { VaultCredentialTableSkeleton } from "./VaultCredentialTableSkeleton";
 import { VaultCredentialBulkActions } from "./vault-credential-row-actions/VaultCredentialBulkActions";

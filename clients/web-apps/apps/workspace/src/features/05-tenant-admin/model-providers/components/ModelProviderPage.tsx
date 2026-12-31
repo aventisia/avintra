@@ -11,6 +11,7 @@ import { CredentialPicker } from "@avplatform/ui/credential-picker";
 import { useDocumentTitle } from "@avplatform/ui/hooks";
 import { IconTile } from "@avplatform/ui/icon-tile";
 import { RecordEmpty, RecordSection } from "@avplatform/ui/record-sheet";
+import { getVaultCredentialAppIcon } from "@avplatform/ui/vault-credential-icons";
 import { CpuIcon, KeyIcon, WarningCircleIcon } from "@phosphor-icons/react";
 import { useId } from "react";
 import { NavLink, Navigate, useNavigate, useParams } from "react-router-dom";
@@ -19,7 +20,6 @@ import { BrandIcon } from "@/components/brand-icon/BrandIcon";
 import { SaveChangesBar } from "@/components/save-changes-bar/SaveChangesBar";
 import { SettingsRow } from "@/components/settings-row/SettingsRow";
 import { useCreateVaultCredential } from "@/features/02-configure/vault-credentials";
-import { getVaultCredentialAppIcon } from "@/features/02-configure/vault-credentials/vault-credential-config/constants/vault-credential-app-icon-mapper.constant";
 import { useUnsavedChangesGuard } from "@/hooks/useUnsavedChangesGuard.hook";
 
 import {
