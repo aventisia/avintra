@@ -58,7 +58,7 @@ const ShortcutsDialog = () => {
               </div>
               <DialogClose
                 aria-label="Close"
-                className="-mr-2 -mt-1 grid size-8 place-items-center rounded-md text-muted-foreground outline-none transition hover:bg-muted hover:text-ink-2 focus-visible:ring-2 focus-visible:ring-focus"
+                className="-mr-2 -mt-1 grid size-8 shrink-0 place-items-center rounded-md text-muted-foreground outline-none transition hover:bg-muted hover:text-ink-2 focus-visible:ring-2 focus-visible:ring-focus"
               >
                 <XIcon className="size-4" />
               </DialogClose>

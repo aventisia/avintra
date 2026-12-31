@@ -107,10 +107,10 @@ const ImageReferencePicker = ({
                 <img
                   src={reference.previewUrl}
                   alt={reference.name}
-                  className="h-12 w-12 rounded object-cover"
+                  className="h-12 w-12 shrink-0 rounded object-cover"
                 />
               ) : (
-                <span className="grid h-12 w-12 place-items-center rounded bg-sunken">
+                <span className="grid h-12 w-12 shrink-0 place-items-center rounded bg-sunken">
                   <LinkSimpleIcon className="text-muted-foreground size-5" />
                 </span>
               )}

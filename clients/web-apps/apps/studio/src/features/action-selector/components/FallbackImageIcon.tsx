@@ -14,7 +14,7 @@ export const FallbackImageIcon = ({ className, src, ...props }: FallbackImageIco
   const basePath = import.meta.env.VITE_STUDIO_PATH.replace(/\/$/, "");
 
   return (
-    <div className="flex h-7 w-7 items-center justify-center overflow-hidden">
+    <div className="flex h-7 w-7 shrink-0 items-center justify-center overflow-hidden">
       <img
         alt="template"
         loading="lazy"
