@@ -26,34 +26,6 @@ public class FlowVersionHistoryController : BaseApiController
         return ResultHelper(await _flowVersionHistoryService.GetByIdAsync(flowVersionHistoryId));
     }
 
-    // Creates a new flow version history record.
-    [HttpPost]
-    public async Task<ActionResult<ServiceResponse<FlowVersionHistoryDto>>> InsertFlowVersionHistory([FromBody] FlowVersionHistoryDto flowVersionHistoryDto)
-    {
-        return ResultHelper(await _flowVersionHistoryService.InsertAsync(flowVersionHistoryDto));
-    }
-
-    // Updates an existing flow version history record.
-    [HttpPut]
-    public async Task<ActionResult<ServiceResponse<FlowVersionHistoryDto>>> UpdateFlowVersionHistory([FromBody] FlowVersionHistoryDto flowVersionHistoryDto)
-    {
-        return ResultHelper(await _flowVersionHistoryService.UpdateAsync(flowVersionHistoryDto));
-    }
-
-    // Deletes a flow version history record by its ID.
-    [HttpDelete("{flowVersionHistoryId}")]
-    public async Task<ActionResult<ServiceResponse<bool>>> DeleteFlowVersionHistory(Guid flowVersionHistoryId)
-    {
-        return ResultHelper(await _flowVersionHistoryService.DeleteByIdAsync(flowVersionHistoryId));
-    }
-
-    // Deletes multiple flow version history records using a list of flowVersionHistoryIds.
-    [HttpPost("delete-multiple")]
-    public async Task<ActionResult<ServiceResponse<bool>>> DeleteMultipleFlowVersionHistory([FromBody] IEnumerable<Guid> flowVersionHistoryIds)
-    {
-        return ResultHelper(await _flowVersionHistoryService.DeleteMultipleAsync(flowVersionHistoryIds));
-    }
-
     // Creates a new flow version history record by cloning a flow.
     [HttpPost("clone-flow")]
     public async Task<ActionResult<ServiceResponse<FlowVersionHistoryDto>>> CloneFlow([FromBody] FlowVersionHistoryDto flowVersionHistoryDto)

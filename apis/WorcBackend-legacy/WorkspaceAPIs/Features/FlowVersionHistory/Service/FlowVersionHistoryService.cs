@@ -2,6 +2,8 @@ namespace WorkspaceAPIs.Services;
 
 public class FlowVersionHistoryService : IFlowVersionHistoryService
 {
+    private const string NoViewAccess = "You do not have access to view this flow.";
+
     private readonly ILogger<FlowVersionHistoryService> _logger;
     private readonly IUnitOfWork _unitOfWork;
     private readonly EnvironmentConfig _environmentConfig;
@@ -48,6 +50,13 @@ public class FlowVersionHistoryService : IFlowVersionHistoryService
                 .OrderByDescending(o => o.LastModifiedOn)
                 .ToListAsync();
 
+            if (records.Count > 0 && !await CanViewAsync(records[0].FlowVersion?.Flow))
+            {
+                serviceResponse.StatusCode = 403;
+                serviceResponse.Message = NoViewAccess;
+                return serviceResponse;
+            }
+
             // Map the entity list to DTOs for returning to the client
             serviceResponse.Data = records.Adapt<IEnumerable<FlowVersionHistoryDto>>();
 
@@ -93,6 +102,13 @@ public class FlowVersionHistoryService : IFlowVersionHistoryService
                 return serviceResponse;
             }
 
+            if (!await CanViewAsync(flowVersionHistory.FlowVersion?.Flow))
+            {
+                serviceResponse.StatusCode = 403;
+                serviceResponse.Message = NoViewAccess;
+                return serviceResponse;
+            }
+
             // Map the entity to a DTO to return
             serviceResponse.Data = flowVersionHistory.Adapt<FlowVersionHistoryDetailDto>();
             serviceResponse.Data.ReactFlowObject = await RedactUnlessEditorAsync(
@@ -107,203 +123,6 @@ public class FlowVersionHistoryService : IFlowVersionHistoryService
         }
 
         // Return the final service response, whether successful or failed
-        return serviceResponse;
-    }
-
-    // Creates a new flow version history record in the system.
-    public async Task<ServiceResponse<FlowVersionHistoryDto>> InsertAsync(FlowVersionHistoryDto flowVersionHistoryDto)
-    {
-        // Initialize the service response with default failure values
-        var serviceResponse = new ServiceResponse<FlowVersionHistoryDto>
-        {
-            StatusCode = 400,
-            Message = "Failed to create flow version history record. Please try again."
-        };
-
-        try
-        {
-            // Trim DTO string properties to remove unnecessary whitespace
-            flowVersionHistoryDto = TrimDtoStringPropsUtil.TrimDtoStringProps(flowVersionHistoryDto);
-
-            // Map the incoming DTO to a FlowVersionHistory entity
-            var flowVersionHistory = flowVersionHistoryDto.Adapt<FlowVersionHistory>();
-
-            // Set audit information
-            flowVersionHistory.CreatedByUserId = _userId;
-            flowVersionHistory.CreatedOn = DateTimeOffset.UtcNow;
-
-            // Insert the new record into the repository
-            await _unitOfWork.FlowVersionHistoryRepo.InsertAsync(flowVersionHistory);
-
-            // Attempt to save changes to the database
-            if (!await _unitOfWork.SaveAsync())
-            {
-                _logger.LogWarning("SaveChanges failed while creating flow version history record.");
-                return serviceResponse;
-            }
-
-            // Map the saved entity back to a DTO and set success status
-            serviceResponse.Data = flowVersionHistory.Adapt<FlowVersionHistoryDto>();
-            serviceResponse.StatusCode = 200;
-            serviceResponse.Message = "Flow version history record created successfully.";
-        }
-        catch (Exception ex)
-        {
-            // Log any exception that occurs during insertion
-            _logger.LogError(ex, "An exception occurred while creating flow version history record.");
-        }
-
-        // Return the service response
-        return serviceResponse;
-    }
-
-    // Updates an existing flow version history record.
-    public async Task<ServiceResponse<FlowVersionHistoryDto>> UpdateAsync(FlowVersionHistoryDto flowVersionHistoryDto)
-    {
-        // Initialize the service response with default failure values
-        var serviceResponse = new ServiceResponse<FlowVersionHistoryDto>
-        {
-            StatusCode = 400,
-            Message = "Failed to update flow version history record. Please try again."
-        };
-
-        try
-        {
-            // Retrieve the existing flow version history record from the repository
-            var flowVersionHistory = await _unitOfWork.FlowVersionHistoryRepo
-                .GetByConditionAsync(w => w.Id == flowVersionHistoryDto.Id)
-                .SingleOrDefaultAsync();
-
-            // If the record does not exist, return an appropriate message
-            if (flowVersionHistory == null)
-            {
-                serviceResponse.Message = "Flow version history record not found.";
-                return serviceResponse;
-            }
-
-            // Trim DTO string properties to remove unnecessary whitespace
-            flowVersionHistoryDto = TrimDtoStringPropsUtil.TrimDtoStringProps(flowVersionHistoryDto);
-
-            // Map updated values from the DTO to the entity
-            flowVersionHistory = flowVersionHistoryDto.Adapt(flowVersionHistory);
-
-            // Update the record in the repository
-            _unitOfWork.FlowVersionHistoryRepo.Update(flowVersionHistory);
-
-            // Attempt to save changes to the database
-            if (!await _unitOfWork.SaveAsync())
-            {
-                _logger.LogWarning("SaveChanges failed while updating flow version history record.");
-                return serviceResponse;
-            }
-
-            // Map the updated entity back to a DTO and set success status
-            serviceResponse.Data = flowVersionHistory.Adapt<FlowVersionHistoryDto>();
-            serviceResponse.StatusCode = 200;
-            serviceResponse.Message = "Flow version history record updated successfully.";
-        }
-        catch (Exception ex)
-        {
-            _logger.LogError(ex, $"An exception occurred while updating flow version history record with Id: {flowVersionHistoryDto.Id}");
-        }
-
-        // Return the service response
-        return serviceResponse;
-    }
-
-    // Deletes a single flow version history record by its unique identifier.
-    public async Task<ServiceResponse<bool>> DeleteByIdAsync(Guid flowVersionHistoryId)
-    {
-        // Initialize the service response with default failure values
-        var serviceResponse = new ServiceResponse<bool>
-        {
-            Data = false,
-            Message = "Failed to delete flow version history record. Please try again."
-        };
-
-        try
-        {
-            // Attempt to retrieve the flow version history record by Id
-            var flowVersionHistory = await _unitOfWork.FlowVersionHistoryRepo
-                .GetByConditionAsync(w => w.Id == flowVersionHistoryId)
-                .SingleOrDefaultAsync();
-
-            // If the record does not exist, return a message
-            if (flowVersionHistory == null)
-            {
-                serviceResponse.Message = "Flow version history record not found.";
-                return serviceResponse;
-            }
-
-            // Delete the retrieved record
-            _unitOfWork.FlowVersionHistoryRepo.Delete(flowVersionHistory);
-
-            // Save changes to the database
-            if (!await _unitOfWork.SaveAsync())
-            {
-                _logger.LogWarning($"SaveChanges failed while deleting flow version history record with Id: {flowVersionHistoryId}");
-                return serviceResponse;
-            }
-
-            // Set successful status and message
-            serviceResponse.Data = true;
-            serviceResponse.StatusCode = 200;
-            serviceResponse.Message = "Flow version history record deleted successfully.";
-        }
-        catch (Exception ex)
-        {
-            _logger.LogError(ex, $"An exception occurred while deleting flow version history record with Id: {flowVersionHistoryId}");
-        }
-
-        // Return the final service response
-        return serviceResponse;
-    }
-
-    // Deletes multiple flow version history records using their unique identifiers.
-    public async Task<ServiceResponse<bool>> DeleteMultipleAsync(IEnumerable<Guid> flowVersionHistoryIds)
-    {
-        // Initialize the service response with default failure values
-        var serviceResponse = new ServiceResponse<bool>
-        {
-            Data = false,
-            Message = "Unable to delete flow version history records. Please try again."
-        };
-
-        try
-        {
-            // Retrieve all records matching the provided identifiers
-            var flowVersionHistories = await _unitOfWork.FlowVersionHistoryRepo
-                .GetByConditionAsync(w => flowVersionHistoryIds.Contains(w.Id))
-                .ToListAsync();
-
-            // If no records found, return a message
-            if (!flowVersionHistories.Any())
-            {
-                serviceResponse.Message = "No matching flow version history records found.";
-                return serviceResponse;
-            }
-
-            // Delete all retrieved records
-            _unitOfWork.FlowVersionHistoryRepo.Delete(flowVersionHistories);
-
-            // Save changes to the database
-            if (!await _unitOfWork.SaveAsync())
-            {
-                _logger.LogWarning("SaveChanges failed while deleting multiple flow version history records.");
-                return serviceResponse;
-            }
-
-            // Set successful status and message
-            serviceResponse.Data = true;
-            serviceResponse.StatusCode = 200;
-            serviceResponse.Message = "Flow version history records deleted successfully.";
-        }
-        catch (Exception ex)
-        {
-            _logger.LogError(ex, "An exception occurred while deleting multiple flow version history records.");
-        }
-
-        // Return the final service response
         return serviceResponse;
     }
 
@@ -477,6 +296,13 @@ public class FlowVersionHistoryService : IFlowVersionHistoryService
                 return serviceResponse;
             }
 
+            if (!await CanViewAsync(flowVersionHistory.FlowVersion?.Flow))
+            {
+                serviceResponse.StatusCode = 403;
+                serviceResponse.Message = NoViewAccess;
+                return serviceResponse;
+            }
+
             // Generate a unique name for the new flow by appending a number (e.g., Flow #1, Flow #2, etc.)
             var baseName = flowVersionHistory.FlowVersion.Flow.Name;
             string flowName = baseName;
@@ -582,6 +408,13 @@ public class FlowVersionHistoryService : IFlowVersionHistoryService
                 return serviceResponse;
             }
 
+            if (!await CanEditAsync(flowVersionHistory.FlowVersion?.Flow))
+            {
+                serviceResponse.StatusCode = 403;
+                serviceResponse.Message = "You do not have permission to edit this flow.";
+                return serviceResponse;
+            }
+
             // Retrieve the flow version data and increment the version number for the cloned version
             var latestVersion = await _unitOfWork.FlowVersionRepo
                 .GetByConditionAsync(w => w.FlowId == flowVersionHistory.FlowVersion.FlowId)
@@ -629,18 +462,30 @@ public class FlowVersionHistoryService : IFlowVersionHistoryService
         return serviceResponse;
     }
 
-    private async Task<string?> RedactUnlessEditorAsync(string? reactFlowObject, Flow flow)
-    {
-        var (canEdit, _) = await _resourceUserAccessService.GetResourceAccessAsync(
+    private async Task<string?> RedactUnlessEditorAsync(string? reactFlowObject, Flow flow) =>
+        await CanEditAsync(flow)
+            ? reactFlowObject
+            : VoiceAgentGraphHelpers.RedactTranscriptWebhookSecret(reactFlowObject);
+
+    private async Task<bool> CanViewAsync(Flow? flow) =>
+        flow != null && (await _resourceUserAccessService.GetResourceAccessAsync(
+            _userId,
+            flow.Id,
+            ResourceTypeEnum.Flow,
+            flow.CreatedByUserId,
+            flow.IsTenantWideAccess,
+            ResourceAccessTypeEnum.Owner,
+            ResourceAccessTypeEnum.Edit,
+            ResourceAccessTypeEnum.View)).HasAccess;
+
+    // IMPORTANT NOTE: tenant-wide access grants View only, and GetResourceAccessAsync returns success for it whatever levels are asked, so it is not passed here.
+    private async Task<bool> CanEditAsync(Flow? flow) =>
+        flow != null && (await _resourceUserAccessService.GetResourceAccessAsync(
             _userId,
             flow.Id,
             ResourceTypeEnum.Flow,
             flow.CreatedByUserId,
             false,
             ResourceAccessTypeEnum.Owner,
-            ResourceAccessTypeEnum.Edit);
-        return canEdit
-            ? reactFlowObject
-            : VoiceAgentGraphHelpers.RedactTranscriptWebhookSecret(reactFlowObject);
-    }
+            ResourceAccessTypeEnum.Edit)).HasAccess;
 }

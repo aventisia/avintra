@@ -474,10 +474,11 @@ public static class VoiceTranscriptWebhookHarness
                 "SaveAsync" => Task.FromResult(true),
                 _ => throw new NotSupportedException(method.Name),
             });
-            var accessService = CreateProxy<IResourceUserAccessService>((method, _) => method.Name switch
+            var level = canEdit ? ResourceAccessTypeEnum.Edit : ResourceAccessTypeEnum.View;
+            var accessService = CreateProxy<IResourceUserAccessService>((method, args) => method.Name switch
             {
                 "GetResourceAccessAsync" => Task.FromResult<(bool HasAccess, ResourceAccessTypeEnum? AccessLevel)>(
-                    (canEdit, canEdit ? ResourceAccessTypeEnum.Edit : ResourceAccessTypeEnum.View)),
+                    (((ResourceAccessTypeEnum[])args![5]!).Contains(level), level)),
                 _ => throw new NotSupportedException(method.Name),
             });
             var service = new FlowVersionHistoryService(
@@ -815,12 +816,12 @@ public static class VoiceTranscriptWebhookHarness
         }
     }
 
-    private static IQueryable<T> QueryInMemory<T>(
+    internal static IQueryable<T> QueryInMemory<T>(
         IReadOnlyList<T> items,
         Expression<Func<T, bool>> predicate) =>
         new TestAsyncEnumerable<T>(items.Where(predicate.Compile()).ToList());
 
-    private static T CreateProxy<T>(Func<MethodInfo, object?[]?, object?> handler) where T : class
+    internal static T CreateProxy<T>(Func<MethodInfo, object?[]?, object?> handler) where T : class
     {
         var proxy = DispatchProxy.Create<T, TestDispatchProxy>();
         ((TestDispatchProxy)(object)proxy).Handler = handler;

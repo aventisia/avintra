@@ -17,34 +17,6 @@ public interface IFlowVersionHistoryService
     Task<ServiceResponse<FlowVersionHistoryDetailDto>> GetByIdAsync(Guid flowVersionHistoryId);
 
     /// <summary>
-    /// Creates a new flow version history record.
-    /// </summary>
-    /// <param name="flowVersionHistoryDto">The flow version history DTO representing the record to create.</param>
-    /// <returns>A <see cref="ServiceResponse{T}"/> containing the newly created flow version history DTO.</returns>
-    Task<ServiceResponse<FlowVersionHistoryDto>> InsertAsync(FlowVersionHistoryDto flowVersionHistoryDto);
-
-    /// <summary>
-    /// Updates an existing flow version history record.
-    /// </summary>
-    /// <param name="flowVersionHistoryDto">The flow version history DTO with updated values.</param>
-    /// <returns>A <see cref="ServiceResponse{T}"/> containing the updated flow version history DTO.</returns>
-    Task<ServiceResponse<FlowVersionHistoryDto>> UpdateAsync(FlowVersionHistoryDto flowVersionHistoryDto);
-
-    /// <summary>
-    /// Deletes a flow version history record by its unique identifier.
-    /// </summary>
-    /// <param name="flowVersionHistoryId">The unique identifier of the record to delete.</param>
-    /// <returns>A <see cref="ServiceResponse{T}"/> indicating whether the deletion was successful.</returns>
-    Task<ServiceResponse<bool>> DeleteByIdAsync(Guid flowVersionHistoryId);
-
-    /// <summary>
-    /// Deletes multiple flow version history records by their unique identifiers.
-    /// </summary>
-    /// <param name="flowVersionHistoryIds">A collection of unique identifiers of the records to delete.</param>
-    /// <returns>A <see cref="ServiceResponse{T}"/> indicating whether the deletions were successful.</returns>
-    Task<ServiceResponse<bool>> DeleteMultipleAsync(IEnumerable<Guid> flowVersionHistoryIds);
-
-    /// <summary>
     /// Creates a flow version history record when the React Flow JSON changed, reusing the latest
     /// record in place for as long as it has never been executed.
     /// </summary>

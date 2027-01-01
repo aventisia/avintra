@@ -93,14 +93,5 @@ public class FlowVersionHistoryMappingProfile : IRegister
                 src => src.LastModifiedByUser != null
                     ? GetUserInitialsUtil.GetUserInitials(src.LastModifiedByUser.FirstName, src.LastModifiedByUser.LastName)
                     : null);
-
-        // Mapping from FlowVersionHistoryDto back to entity for insert/update operations
-        config.NewConfig<FlowVersionHistoryDto, FlowVersionHistory>()
-            .Ignore(dest => dest.Id)
-            .Ignore(dest => dest.CreatedByUserId)
-            .Ignore(dest => dest.LastModifiedByUserId)
-            .Ignore(dest => dest.CreatedOn)
-            .Ignore(dest => dest.LastModifiedOn)
-            .IgnoreNullValues(true);
     }
 }
