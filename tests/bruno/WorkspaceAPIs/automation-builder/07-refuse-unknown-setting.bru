@@ -1,0 +1,37 @@
+meta {
+  name: Refuse an unknown setting
+  type: http
+  seq: 7
+}
+
+post {
+  url: {{WORKSPACE_API_BASE_URL}}/automation-builder
+  body: json
+  auth: bearer
+}
+
+auth:bearer {
+  token: {{ACCESS_TOKEN}}
+}
+
+body:json {
+  {
+    "name": "Builder refused {{$timestamp}}",
+    "steps": [
+      {
+        "type": "wait",
+        "name": "Pause",
+        "settings": {
+          "Minutes": "1"
+        }
+      }
+    ]
+  }
+}
+
+script:post-response {
+  test("is refused with 400 and names the problem", function() {
+    expect(res.getStatus()).to.equal(400);
+    expect(JSON.stringify(res.getBody())).to.contain("there is no setting");
+  });
+}

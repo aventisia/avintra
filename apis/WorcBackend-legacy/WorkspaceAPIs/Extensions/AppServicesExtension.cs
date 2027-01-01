@@ -132,6 +132,10 @@ public static class AppServicesExtension
         services.AddScoped<IFlowVersionService, FlowVersionService>();
         services.AddScoped<ISearchByQueryService, SearchByQueryService>();
         services.AddScoped<IFlowVersionHistoryService, FlowVersionHistoryService>();
+        services.AddScoped<IAutomationBuilderService, AutomationBuilderService>();
+        services.AddSingleton<AutomationConnectorCatalog>(provider => new AutomationConnectorCatalog(
+            provider.GetRequiredService<IWebHostEnvironment>(),
+            provider.GetRequiredService<CorsairConfigRepository>()));
         services.AddScoped<IAgentRiskRegistryService, AgentRiskRegistryService>();
         services.AddScoped<IMachinesTableService, MachinesTableService>();
         services.AddScoped<IMachineFlowService, MachineFlowService>();

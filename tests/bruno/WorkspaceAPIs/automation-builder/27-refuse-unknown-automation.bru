@@ -1,0 +1,29 @@
+meta {
+  name: Unknown automation
+  type: http
+  seq: 27
+}
+
+post {
+  url: {{WORKSPACE_API_BASE_URL}}/automation-builder/00000000-0000-0000-0000-000000000001/edit
+  body: json
+  auth: bearer
+}
+
+auth:bearer {
+  token: {{ACCESS_TOKEN}}
+}
+
+body:json {
+  {
+    "revision": "x",
+    "operations": []
+  }
+}
+
+script:post-response {
+  test("is refused with 404 and names the problem", function() {
+    expect(res.getStatus()).to.equal(404);
+    expect(JSON.stringify(res.getBody())).to.contain("not found");
+  });
+}

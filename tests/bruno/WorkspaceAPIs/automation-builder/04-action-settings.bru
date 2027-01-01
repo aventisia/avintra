@@ -1,0 +1,26 @@
+meta {
+  name: Read one action's settings
+  type: http
+  seq: 4
+}
+
+get {
+  url: {{WORKSPACE_API_BASE_URL}}/automation-builder/action?name={{BUILDER_OUTLOOK_ACTION}}
+  body: none
+  auth: bearer
+}
+
+auth:bearer {
+  token: {{ACCESS_TOKEN}}
+}
+
+script:post-response {
+  test("succeeds", function() {
+    expect(res.getStatus()).to.equal(200);
+  });
+
+  test("returns its settings and results", function() {
+    expect(res.getBody().data.settings.length).to.be.greaterThan(0);
+    expect(res.getBody().data.results.length).to.be.greaterThan(0);
+  });
+}

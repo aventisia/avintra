@@ -1,6 +1,6 @@
 namespace WorkspaceAPIs.Services;
 
-public class FlowVersionHistoryService : IFlowVersionHistoryService
+public partial class FlowVersionHistoryService : IFlowVersionHistoryService
 {
     private const string NoViewAccess = "You do not have access to view this flow.";
 
@@ -187,7 +187,8 @@ public class FlowVersionHistoryService : IFlowVersionHistoryService
                     var createsHistoryPerSave =
                         flowVersion.Flow?.Type is FlowTypesEnum.ChatAgent or FlowTypesEnum.VoiceAgent;
 
-                    if (latestHistory == null || latestHistoryIsExecuted || createsHistoryPerSave)
+                    if (latestHistory == null || latestHistory.IsRestorePoint || latestHistoryIsExecuted
+                        || createsHistoryPerSave)
                     {
                         var flowVersionHistory = new FlowVersionHistory
                         {
@@ -222,26 +223,7 @@ public class FlowVersionHistoryService : IFlowVersionHistoryService
                         throw new InvalidOperationException("SaveChanges failed while writing the flow version history record.");
                     }
 
-                    // Fetch all history records for this FlowVersion, ordered by newest first
-                    var flowVersionHistories = await _unitOfWork.FlowVersionHistoryRepo
-                        .GetByConditionAsync(x => x.FlowVersionId == flowVersion.Id)
-                        .OrderByDescending(x => x.CreatedOn)
-                        .AsNoTracking()
-                        .ToListAsync();
-
-                    // Keep only the latest 100 history records to avoid excessive data growth
-                    if (flowVersionHistories.Count > 100)
-                    {
-                        var historiesToDelete = flowVersionHistories.Skip(100).ToList();
-
-                        _unitOfWork.FlowVersionHistoryRepo.Delete(historiesToDelete);
-                        touchedHistories.AddRange(historiesToDelete);
-
-                        if (!await _unitOfWork.SaveAsync())
-                        {
-                            throw new InvalidOperationException("SaveChanges failed while deleting old flow version history records.");
-                        }
-                    }
+                    await PruneHistoryAsync(flowVersion.Id, touchedHistories);
                 });
             }
             catch
@@ -267,6 +249,27 @@ public class FlowVersionHistoryService : IFlowVersionHistoryService
             _logger.LogError(ex, $"Error occurred while creating history for FlowVersionId: {flowVersion.Id}");
             return serviceResponse;
         }
+    }
+
+    // Keeps the latest 100 history records of a version.
+    private async Task PruneHistoryAsync(Guid flowVersionId, List<FlowVersionHistory> touchedHistories)
+    {
+        var flowVersionHistories = await _unitOfWork.FlowVersionHistoryRepo
+            .GetByConditionAsync(x => x.FlowVersionId == flowVersionId)
+            .OrderByDescending(x => x.CreatedOn)
+            .AsNoTracking()
+            .ToListAsync();
+
+        if (flowVersionHistories.Count <= 100)
+            return;
+
+        var historiesToDelete = flowVersionHistories.Skip(100).ToList();
+
+        _unitOfWork.FlowVersionHistoryRepo.Delete(historiesToDelete);
+        touchedHistories.AddRange(historiesToDelete);
+
+        if (!await _unitOfWork.SaveAsync())
+            throw new InvalidOperationException("SaveChanges failed while deleting old flow version history records.");
     }
 
     // Clones an entire flow and creates a new flow version history record.

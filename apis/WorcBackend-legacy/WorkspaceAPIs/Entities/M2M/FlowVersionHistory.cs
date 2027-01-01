@@ -33,6 +33,12 @@ public class FlowVersionHistory : BaseEntity, IMustHaveTenant
     public Guid FlowVersionId { get; set; }
 
     /// <summary>
+    /// Gets or sets whether this holds the content from before a change made from chat, which a later
+    /// save must not overwrite.
+    /// </summary>
+    public bool IsRestorePoint { get; set; }
+
+    /// <summary>
     /// Navigation property referencing the related flow version.
     /// </summary>
     [ForeignKey("FlowVersionId")]

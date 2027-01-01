@@ -1,6 +1,6 @@
 namespace WorkspaceAPIs.Services;
 
-public interface IFlowVersionHistoryService
+public partial interface IFlowVersionHistoryService
 {
     /// <summary>
     /// Retrieves all flow version history records for a specific flow version.

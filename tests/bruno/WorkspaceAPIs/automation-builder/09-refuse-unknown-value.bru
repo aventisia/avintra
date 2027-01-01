@@ -1,0 +1,41 @@
+meta {
+  name: Refuse a value no earlier step produces
+  type: http
+  seq: 9
+}
+
+post {
+  url: {{WORKSPACE_API_BASE_URL}}/automation-builder
+  body: json
+  auth: bearer
+}
+
+auth:bearer {
+  token: {{ACCESS_TOKEN}}
+}
+
+body:json {
+  {
+    "name": "Builder refused {{$timestamp}}",
+    "steps": [
+      {
+        "type": "wait",
+        "name": "Pause",
+        "settings": {
+          "Seconds": "{{R_NOTHING}}"
+        }
+      }
+    ]
+  }
+}
+
+script:pre-request {
+  bru.setVar("R_NOTHING", "{{Nothing}}");
+}
+
+script:post-response {
+  test("is refused with 400 and names the problem", function() {
+    expect(res.getStatus()).to.equal(400);
+    expect(JSON.stringify(res.getBody())).to.contain("nothing before this step produces");
+  });
+}

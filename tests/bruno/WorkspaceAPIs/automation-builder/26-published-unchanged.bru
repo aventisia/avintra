@@ -1,0 +1,26 @@
+meta {
+  name: The published version is unchanged
+  type: http
+  seq: 26
+}
+
+get {
+  url: {{WORKSPACE_API_BASE_URL}}/flow/load/{{BUILDER_ID}}?versionId={{BUILDER_VERSION_ID}}
+  body: none
+  auth: bearer
+}
+
+auth:bearer {
+  token: {{ACCESS_TOKEN}}
+}
+
+script:post-response {
+  test("succeeds", function() {
+    expect(res.getStatus()).to.equal(200);
+  });
+
+  test("the published canvas does not carry the change", function() {
+    const text = JSON.stringify(res.getBody());
+    expect(text).to.not.contain("Draft only");
+  });
+}

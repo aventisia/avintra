@@ -48,6 +48,7 @@ public static class DynamicJsonTestHarness
         failures += ProcessLLMRequestNodeHarness.Run();
         failures += SandboxPythonStepHarness.Run();
         failures += Flows.FlowVersionHistoryAccessHarness.Run();
+        failures += Flows.AutomationBuilderHarness.Run();
 
         failures += ChatAgent.ChatAgentHomeHarness.Run();
         failures += ChatAgent.ChatAgentTitleSelectionHarness.Run();
