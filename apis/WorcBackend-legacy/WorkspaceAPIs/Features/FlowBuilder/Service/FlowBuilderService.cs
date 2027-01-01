@@ -476,7 +476,7 @@ public class FlowBuilderService : IFlowBuilderService
                     {
                         await RunPublishPhaseAsync(flowVersion.Id, "collect", null, cancellationToken, async () =>
                         {
-                            references = await CollectResourceReferencesAsync(flowVersion.ReactFlowObject);
+                            references = await CollectResourceReferencesAsync(flowVersion.ReactFlowObject, flowVersion.FlowId);
                         });
 
                         await EnsurePublishResourcesAsync(
@@ -762,15 +762,41 @@ public class FlowBuilderService : IFlowBuilderService
     /// resource type. All supported resource types are always present; unreferenced types hold
     /// an empty array. Legacy credential GUID values are normalized to names here.
     /// </summary>
-    private async Task<Dictionary<string, List<string>>> CollectResourceReferencesAsync(string? reactFlowObject)
+    private async Task<Dictionary<string, List<string>>> CollectResourceReferencesAsync(string? reactFlowObject, Guid flowId)
     {
-        var references = ResourceFlowAccessHelpers.CollectReferencedResourceNames(ReactFlowHelper.Parse(reactFlowObject));
+        var flow = ReactFlowHelper.Parse(reactFlowObject);
+        var references = ResourceFlowAccessHelpers.CollectReferencedResourceNames(flow);
+
+        if (ResourceFlowAccessHelpers.UsesQueuesTool(flow))
+        {
+            await AddAssignedQueueReferencesAsync(references["queues"], flowId);
+        }
 
         // Validate credential references: resolve any legacy GUID values to their actual
         // credential names and drop references that no longer resolve in the current env.
         await ValidateCredentialReferencesAsync(references["credentials"]);
 
         return references;
+    }
+
+    private async Task AddAssignedQueueReferencesAsync(List<string> queueNames, Guid flowId)
+    {
+        var tenantId = _currentTenantService.CurrentTenantId;
+        var envType = _currentTenantService.CurrentEnvType;
+        var assignedIds = _unitOfWork.ResourceFlowAccessRepo
+            .GetByConditionAsync(w =>
+                w.TenantId == tenantId &&
+                w.ResourceType == ResourceTypeEnum.Queue &&
+                w.FlowId == flowId)
+            .Select(w => w.ResourceId);
+
+        var assignedNames = await _unitOfWork.QueueRepo
+            .GetByConditionAsync(w => w.TenantId == tenantId && w.EnvType == envType && assignedIds.Contains(w.Id))
+            .IgnoreQueryFilters()
+            .Select(w => w.Name)
+            .ToListAsync();
+
+        queueNames.AddRange(assignedNames.Except(queueNames, StringComparer.OrdinalIgnoreCase).ToList());
     }
 
     /// <summary>

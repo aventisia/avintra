@@ -54,7 +54,6 @@ public static class VoiceHistoryConfigMapper
                     Action = action?.Action,
                     Approval = action?.Approval ?? "auto",
                 }).ToList(),
-                Queues = tool?.Queues?.ToList() ?? [],
             }).ToList(),
             KnowledgeBase = new VoiceHistoryKnowledgeBaseDto
             {

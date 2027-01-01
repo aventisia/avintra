@@ -51,7 +51,7 @@ public class QueueTableService : IQueueTableService
             _unitOfWork,
             runClaim,
             _currentTenantService.CurrentSpaceId,
-            QueueAccessHelpers.GetToolAllowedQueueNames(_httpContextAccessor.HttpContext));
+            QueueAccessHelpers.GetToolAllowedQueueIds(_httpContextAccessor.HttpContext));
 
     private Task<Queue?> ResolveQueueAsync(Guid queueId)
         => QueueAccessHelpers.ResolveQueueByIdAsync(

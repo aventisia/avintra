@@ -20,6 +20,15 @@ public class WorkspaceDbContext : DbContext
         CurrentSpaceId = _currentTenantService.CurrentSpaceId;
     }
 
+    /// <summary>
+    /// Moves the rest of the request, including the space query filters, to one space.
+    /// </summary>
+    public void UseSpace(Guid spaceId)
+    {
+        _currentTenantService.CurrentSpaceId = spaceId;
+        CurrentSpaceId = spaceId;
+    }
+
     protected override void OnModelCreating(ModelBuilder modelBuilder)
     {
         base.OnModelCreating(modelBuilder);

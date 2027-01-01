@@ -5,7 +5,7 @@ namespace WorkspaceAPIs.Features.Tools.Helpers;
 /// </summary>
 public static class QueuesToolHelpers
 {
-    public const string ToolName = "queues";
+    public const string ToolName = "avintra_queues";
     public const string GetQueueAction = "get_queue";
     public const string CreateWorkItemAction = "create_work_item";
     public const string GetWorkItemsAction = "get_work_items";

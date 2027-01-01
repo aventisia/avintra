@@ -5,11 +5,13 @@ from __future__ import annotations
 import asyncio
 import base64
 import json
+from types import SimpleNamespace
 from uuid import UUID
 
 import pytest
 
 from app.features.auth.authenticated_user import User
+from app.features.langgraph.services.chat_service import ChatService
 from app.features.langgraph.tools.queues import QUEUE_TOOLS, queues_client
 from app.features.langgraph.tools.queues.queues_client import (
     QueueToolError,
@@ -17,7 +19,7 @@ from app.features.langgraph.tools.queues.queues_client import (
     _parse_filter,
     _work_item_data_text,
     execute_queue_tool_call,
-    resolve_queue_tool_queues,
+    require_queue_tool_action,
 )
 from app.features.langgraph.tools.tool_config_utils import (
     configured_tool_roots,
@@ -25,6 +27,7 @@ from app.features.langgraph.tools.tool_config_utils import (
     platform_candidate_entries,
 )
 from app.features.langgraph.tools.tool_executor import ToolExecutor
+from app.features.langgraph.tools.tool_loader import load_platform_tools
 from app.features.langgraph.tools.tool_registry import ToolRegistry
 from app.features.langgraph.tools.tool_resolver import resolve_configured_tools
 from app.features.llm_providers.llm_providers_schemas import (
@@ -36,6 +39,7 @@ from langchain_core.tools import tool as langchain_tool
 from voice_agent.chat_bridge import _tool_config
 
 WORK_ITEM_ID = "0f8fad5b-d9cb-469f-a165-70867728950e"
+AGENT_ID = str(UUID(int=7))
 
 
 class _FakeResponse:
@@ -112,9 +116,8 @@ def _decode_header(value: str):
 
 def _queue_config(
     *,
-    tool: str = "queues",
+    tool: str = "avintra_queues",
     actions: list[str] | None = None,
-    queues: list[str] | None = None,
     approvals: dict[str, str] | None = None,
 ) -> ToolConfig:
     approvals = approvals or {}
@@ -124,38 +127,24 @@ def _queue_config(
             ToolAction(action=action, approval=approvals.get(action, "auto"))
             for action in (actions or ["get_queue"])
         ],
-        queues=queues if queues is not None else ["Sales"],
     )
 
 
-def test_resolve_queue_tool_queues_returns_deduplicated_selected_queues():
-    config = _queue_config(
-        actions=["get_queue", "get_work_items"],
-        queues=["Sales", " sales ", "", "Support"],
-    )
+def test_require_queue_tool_action_accepts_only_configured_actions():
+    config = _queue_config(actions=["get_queue"])
 
-    assert resolve_queue_tool_queues([config], "get_queue") == ["Sales", "Support"]
-    assert resolve_queue_tool_queues([config], "get_work_items") == ["Sales", "Support"]
-
-
-def test_resolve_queue_tool_queues_requires_configured_action_and_queues():
-    config = _queue_config(actions=["get_queue"], queues=["Sales"])
-
-    with pytest.raises(QueueToolError, match="not configured"):
-        resolve_queue_tool_queues([config], "delete_work_item")
-
-    with pytest.raises(QueueToolError, match="No queues are selected"):
-        resolve_queue_tool_queues(
-            [_queue_config(actions=["get_queue"], queues=[])], "get_queue"
-        )
+    require_queue_tool_action([config], "get_queue")
+    for tool_config in ([config], []):
+        with pytest.raises(QueueToolError, match="not configured"):
+            require_queue_tool_action(tool_config, "delete_work_item")
 
 
 def test_builtin_queues_skips_custom_and_platform_resolution():
-    config = _queue_config(actions=["get_queue", "update_work_item"], queues=["Sales"])
+    config = _queue_config(actions=["get_queue", "update_work_item"])
 
     assert platform_candidate_entries([config]) == []
     assert configured_tool_roots([config]) == []
-    assert expand_tool_config([config]) == ["queues_get_queue", "queues_update_work_item"]
+    assert expand_tool_config([config]) == ["avintra_queues_get_queue", "avintra_queues_update_work_item"]
 
     registry = ToolRegistry()
     for tool in QUEUE_TOOLS:
@@ -172,14 +161,13 @@ def test_builtin_queues_skips_custom_and_platform_resolution():
     )
     resolved = asyncio.run(resolve_configured_tools(request, _user(), registry))
 
-    assert [tool.name for tool in resolved] == ["queues_get_queue", "queues_update_work_item"]
+    assert [tool.name for tool in resolved] == ["avintra_queues_get_queue", "avintra_queues_update_work_item"]
 
 
-def test_legacy_custom_queues_tool_stays_custom():
+def test_custom_tool_named_queues_stays_custom():
     config = ToolConfig(
         tool="queues",
         actions=[ToolAction(action="get_ticket", approval="auto")],
-        queues=None,
     )
 
     assert platform_candidate_entries([config]) == [config]
@@ -227,7 +215,7 @@ def test_non_object_work_item_data_is_rejected():
                 _work_item_data_text(value, required=required)
 
 
-def test_create_work_item_sends_scope_headers_and_selected_queue(monkeypatch):
+def test_create_work_item_sends_scope_headers(monkeypatch):
     calls = _patch_client(
         monkeypatch,
         _FakeResponse(200, {"data": {"id": WORK_ITEM_ID}, "message": "created"}),
@@ -242,7 +230,7 @@ def test_create_work_item_sends_scope_headers_and_selected_queue(monkeypatch):
                 "description": "From chat",
             },
             _user(),
-            ["Sales"],
+            AGENT_ID,
         )
     )
 
@@ -261,21 +249,16 @@ def test_create_work_item_sends_scope_headers_and_selected_queue(monkeypatch):
     assert headers["X-Env-Type"] == "prod"
     assert headers["X-Space-Id"] == "space-1"
     assert headers["X-Queue-Run-Claim"] == "run-claim"
-    assert _decode_header(headers["X-Queue-Tool-Queues"]) == ["Sales"]
+    assert headers["X-Queue-Tool-Agent"] == AGENT_ID
     assert _decode_header(headers["X-Queue-Tool-Actions"]) == ["create_work_item"]
 
 
-def test_unselected_queue_and_invalid_guid_fail_before_http(monkeypatch):
+def test_missing_queue_name_and_invalid_guid_fail_before_http(monkeypatch):
     calls = _patch_client(monkeypatch)
 
-    with pytest.raises(QueueToolError, match="not one of the queues selected"):
+    with pytest.raises(QueueToolError, match="queue name is required"):
         asyncio.run(
-            execute_queue_tool_call(
-                "get_work_items",
-                {"queue_name": "Support"},
-                _user(),
-                ["Sales"],
-            )
+            execute_queue_tool_call("get_work_items", {}, _user(), AGENT_ID)
         )
 
     with pytest.raises(QueueToolError, match="not a valid work item ID"):
@@ -284,7 +267,7 @@ def test_unselected_queue_and_invalid_guid_fail_before_http(monkeypatch):
                 "route_work_item",
                 {"work_item_id": "not-a-guid", "queue_name": "Sales"},
                 _user(),
-                ["Sales"],
+                AGENT_ID,
             )
         )
 
@@ -313,13 +296,14 @@ def test_update_work_item_resends_existing_details_and_only_supplied_fields(monk
             "update_work_item",
             {"work_item_id": WORK_ITEM_ID, "status": "Completed"},
             _user(),
-            ["Sales"],
+            AGENT_ID,
         )
     )
 
     assert [call["method"] for call in calls] == ["GET", "PUT"]
     get_call, put_call = calls
     assert get_call["path"] == f"/workitem/{WORK_ITEM_ID}"
+    assert get_call["headers"]["X-Queue-Tool-Agent"] == AGENT_ID
     assert _decode_header(get_call["headers"]["X-Queue-Tool-Actions"]) == [
         "update_work_item",
         "get_work_item_by_id",
@@ -358,7 +342,7 @@ def test_update_work_item_sends_supplied_description_and_data(monkeypatch):
                 "work_item_data": {"title": "Renamed"},
             },
             _user(),
-            ["Sales"],
+            AGENT_ID,
         )
     )
 
@@ -371,25 +355,9 @@ def test_update_work_item_sends_supplied_description_and_data(monkeypatch):
     }
 
 
-def test_route_work_item_rejects_unselected_destination(monkeypatch):
-    calls = _patch_client(monkeypatch)
-
-    with pytest.raises(QueueToolError, match="not one of the queues selected"):
-        asyncio.run(
-            execute_queue_tool_call(
-                "route_work_item",
-                {"work_item_id": WORK_ITEM_ID, "queue_name": "Support"},
-                _user(),
-                ["Sales"],
-            )
-        )
-
-    assert calls == []
-
-
 def test_build_request_maps_get_queue_path_and_escapes_name(monkeypatch):
     method, path, payload = asyncio.run(
-        _build_request("get_queue", {"queue_name": "Sales / West"}, _user(), ["Sales / West"])
+        _build_request("get_queue", {"queue_name": "Sales / West"}, _user(), AGENT_ID)
     )
 
     assert method == "GET"
@@ -398,10 +366,10 @@ def test_build_request_maps_get_queue_path_and_escapes_name(monkeypatch):
 
 
 def test_executor_runs_configured_queue_action_only(monkeypatch):
-    captured: list[tuple[str, list[str], dict]] = []
+    captured: list[tuple[str, str, dict]] = []
 
-    async def fake_execute(action, args, user, queues):
-        captured.append((action, queues, args))
+    async def fake_execute(action, args, user, agent_id):
+        captured.append((action, agent_id, args))
         return "queue-result"
 
     monkeypatch.setattr(
@@ -416,27 +384,25 @@ def test_executor_runs_configured_queue_action_only(monkeypatch):
         ref_id=str(UUID(int=1)),
         ref_name="Support",
         action="AgentExecution",
-        tool_config=[
-            _queue_config(actions=["get_queue"], queues=["Sales"])
-        ],
+        tool_config=[_queue_config(actions=["get_queue"])],
     )
-    get_queue = next(tool for tool in QUEUE_TOOLS if tool.name == "queues_get_queue")
-    delete_item = next(tool for tool in QUEUE_TOOLS if tool.name == "queues_delete_work_item")
+    get_queue = next(tool for tool in QUEUE_TOOLS if tool.name == "avintra_queues_get_queue")
+    delete_item = next(tool for tool in QUEUE_TOOLS if tool.name == "avintra_queues_delete_work_item")
 
     allowed = asyncio.run(
         ToolExecutor([get_queue], request, _user()).execute(
-            "queues_get_queue",
+            "avintra_queues_get_queue",
             {"queue_name": "Sales"},
             tool_call_id="call-1",
         )
     )
     assert allowed.status == "success"
     assert allowed.content == "queue-result"
-    assert captured == [("get_queue", ["Sales"], {"queue_name": "Sales"})]
+    assert captured == [("get_queue", str(UUID(int=1)), {"queue_name": "Sales"})]
 
     rejected = asyncio.run(
         ToolExecutor([get_queue, delete_item], request, _user()).execute(
-            "queues_delete_work_item",
+            "avintra_queues_delete_work_item",
             {"work_item_id": WORK_ITEM_ID},
             tool_call_id="call-2",
         )
@@ -452,7 +418,7 @@ def test_custom_queues_action_is_not_routed_to_builtin_queues():
         """Custom queues-named action."""
         return {"ok": True}
 
-    custom_queue_action.name = "queues_get_queue"
+    custom_queue_action.name = "avintra_queues_get_queue"
     request = LLMRequest(
         provider="openai",
         model="gpt-4o-mini",
@@ -465,7 +431,6 @@ def test_custom_queues_action_is_not_routed_to_builtin_queues():
             ToolConfig(
                 tool="queues",
                 actions=[ToolAction(action="get_queue", approval="auto")],
-                queues=None,
             )
         ],
     )
@@ -473,35 +438,33 @@ def test_custom_queues_action_is_not_routed_to_builtin_queues():
     executor = ToolExecutor([custom_queue_action], request, _user())
     assert (
         asyncio.run(
-            executor.try_connector("queues_get_queue", {}, tool_call_id="call-3")
+            executor.try_connector("avintra_queues_get_queue", {}, tool_call_id="call-3")
         )
         is None
     )
 
 
-def test_voice_tool_config_forwards_selected_queues_and_auto_actions():
+def test_voice_tool_config_keeps_auto_queue_actions():
     configs = _tool_config(
         [
             {
-                "tool": "queues",
+                "tool": "avintra_queues",
                 "actions": [
                     {"action": "get_queue", "approval": "auto"},
                     {"action": "delete_work_item", "approval": "human"},
                 ],
-                "queues": ["Sales", " ", "Support"],
             }
         ]
     )
 
     assert configs is not None
     assert len(configs) == 1
-    assert configs[0].tool == "queues"
+    assert configs[0].tool == "avintra_queues"
     assert configs[0].credential_name is None
-    assert configs[0].queues == ["Sales", "Support"]
     assert [action.action for action in configs[0].actions] == ["get_queue"]
 
 
-def test_generation_service_forwards_flow_version_and_queue_selection():
+def test_generation_service_forwards_flow_version():
     from app.features.litellm.core.schemas import LLMGenerationRequest
     from app.features.litellm.text_generation.generation_service import (
         _to_legacy_tool_request,
@@ -514,9 +477,8 @@ def test_generation_service_forwards_flow_version_and_queue_selection():
         flow_version_id="flow-version-1",
         tool_config=[
             {
-                "tool": "queues",
+                "tool": "avintra_queues",
                 "actions": [{"action": "get_queue", "approval": "auto"}],
-                "queues": ["Sales"],
             }
         ],
     )
@@ -525,5 +487,13 @@ def test_generation_service_forwards_flow_version_and_queue_selection():
 
     assert legacy.flow_version_id == "flow-version-1"
     assert legacy.tool_config is not None
-    assert legacy.tool_config[0].tool == "queues"
-    assert legacy.tool_config[0].queues == ["Sales"]
+    assert legacy.tool_config[0].tool == "avintra_queues"
+
+
+def test_chat_turns_carry_the_queue_tools():
+    platform = ToolRegistry()
+    load_platform_tools(platform)
+
+    turn = ChatService._new_turn_registry(SimpleNamespace(tool_registry=platform))
+
+    assert {tool.name for tool in QUEUE_TOOLS} <= {tool.name for tool in turn.get_all()}

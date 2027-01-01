@@ -14,14 +14,55 @@ public sealed class QueueAccessInfo
 
 public static class QueueAccessHelpers
 {
-    public const string ToolQueuesHeaderName = "X-Queue-Tool-Queues";
+    public const string ToolAgentHeaderName = "X-Queue-Tool-Agent";
     public const string ToolActionsHeaderName = "X-Queue-Tool-Actions";
+    private const string ToolQueueIdsItem = "QueueToolQueueIds";
+    private const string ToolGrantItem = "QueueToolGrant";
 
     public static bool IsApiKeyRequest(HttpContext? httpContext)
         => httpContext?.Items.ContainsKey(ApiKeyAuthorizeAttribute.ApiKeyContextItem) == true;
 
-    public static IReadOnlySet<string>? GetToolAllowedQueueNames(HttpContext? httpContext)
-        => ReadHeaderSet(httpContext, ToolQueuesHeaderName);
+    public static IReadOnlySet<Guid>? GetToolAllowedQueueIds(HttpContext? httpContext)
+        => httpContext?.Items.TryGetValue(ToolQueueIdsItem, out var ids) == true ? ids as IReadOnlySet<Guid> : null;
+
+    /// <summary>
+    /// Limits an agent queue tool request to the queues under the granted agents' Agent access, and applies that access.
+    /// </summary>
+    public static async Task<IReadOnlySet<Guid>> ApplyAgentGrantAsync(
+        HttpContext httpContext,
+        IUnitOfWork unitOfWork,
+        QueueRunClaim grant,
+        ConfigureEnvironmentType envType)
+    {
+        // IMPORTANT NOTE: widget and phone calls carry no space, so the request takes the agent's.
+        var spaceId = await unitOfWork.FlowRepo
+            .GetByConditionAsync(w => w.Id == grant.FlowId && w.TenantId == grant.TenantId)
+            .IgnoreQueryFilters()
+            .Select(w => w.SpaceId)
+            .FirstOrDefaultAsync() ?? Guid.Empty;
+        unitOfWork.UseSpace(spaceId);
+
+        var assignedIds = unitOfWork.ResourceFlowAccessRepo
+            .GetByConditionAsync(w =>
+                w.TenantId == grant.TenantId &&
+                w.ResourceType == ResourceTypeEnum.Queue &&
+                grant.FlowIds.Contains(w.FlowId))
+            .Select(w => w.ResourceId);
+
+        var queueIds = (await unitOfWork.QueueRepo
+            .GetByConditionAsync(w =>
+                w.TenantId == grant.TenantId &&
+                w.EnvType == envType &&
+                (assignedIds.Contains(w.Id) ||
+                    (!w.IsResourceAccessRestricted && (w.SpaceId ?? Guid.Empty) == spaceId)))
+            .IgnoreQueryFilters()
+            .Select(w => w.Id)
+            .ToListAsync()).ToHashSet();
+
+        httpContext.Items[ToolGrantItem] = grant;
+        httpContext.Items[ToolQueueIdsItem] = queueIds;
+        return queueIds;
+    }
 
     public static IReadOnlySet<string>? GetToolAllowedActions(HttpContext? httpContext)
         => ReadHeaderSet(httpContext, ToolActionsHeaderName);
@@ -59,7 +100,9 @@ public static class QueueAccessHelpers
         EnvironmentConfig environmentConfig,
         IUnitOfWork unitOfWork,
         Guid currentTenantId)
-        => QueueRunClaimHelper.ValidateAsync(httpContext, environmentConfig, unitOfWork, currentTenantId);
+        => httpContext?.Items.TryGetValue(ToolGrantItem, out var grant) == true
+            ? Task.FromResult(grant as QueueRunClaim)
+            : QueueRunClaimHelper.ValidateAsync(httpContext, environmentConfig, unitOfWork, currentTenantId);
 
     public static async Task<QueueAccessInfo> GetAccessAsync(
         Queue queue,
@@ -67,7 +110,7 @@ public static class QueueAccessHelpers
         IUnitOfWork unitOfWork,
         QueueRunClaim? runClaim,
         Guid currentSpaceId,
-        IReadOnlySet<string>? allowedQueueNames = null)
+        IReadOnlySet<Guid>? allowedQueueIds = null)
     {
         var isCreator = userId != Guid.Empty && queue.CreatedByUserId == userId;
 
@@ -138,7 +181,7 @@ public static class QueueAccessHelpers
                 ? ResourceAccessTypeEnum.Edit
                 : ResourceAccessTypeEnum.View;
 
-        if (allowedQueueNames is not null && !allowedQueueNames.Contains(queue.Name))
+        if (allowedQueueIds is not null && !allowedQueueIds.Contains(queue.Id))
         {
             return new QueueAccessInfo();
         }
@@ -172,7 +215,7 @@ public static class QueueAccessHelpers
             unitOfWork,
             runClaim,
             currentSpaceId,
-            GetToolAllowedQueueNames(httpContext));
+            GetToolAllowedQueueIds(httpContext));
     }
 
     public static bool IsInRequestSpace(Queue queue, Guid currentSpaceId)

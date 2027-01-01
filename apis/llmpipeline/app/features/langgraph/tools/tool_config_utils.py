@@ -22,15 +22,13 @@ TOOL_SOURCE_CUSTOM = "custom"
 TOOL_SOURCE_PLATFORM = "platform"
 
 # Built-in platform tool that is not a library catalog row.
-BUILTIN_QUEUE_TOOL = "queues"
+BUILTIN_QUEUE_TOOL = "avintra_queues"
 
 
 def is_builtin_queues_entry(config: Any) -> bool:
-    """Whether a tool config entry targets the built-in Queues tool."""
+    """Whether a tool config entry targets the built-in Avintra Queues tool."""
 
-    if (field(config, "tool", "") or "").strip().lower() != BUILTIN_QUEUE_TOOL:
-        return False
-    return field(config, "queues", None) is not None
+    return (field(config, "tool", "") or "").strip().lower() == BUILTIN_QUEUE_TOOL
 
 
 def field(obj: Any, name: str, default: Any = None) -> Any:

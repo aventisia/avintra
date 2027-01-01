@@ -2,6 +2,7 @@ namespace WorkspaceAPIs.Services;
 
 public interface IUnitOfWork
 {
+    void UseSpace(Guid spaceId);
     IWorkspaceUserRepo WorkspaceUserRepo { get; }
     INotificationRepo NotificationRepo { get; }
     INotificationUserRepo NotificationUserRepo { get; }
