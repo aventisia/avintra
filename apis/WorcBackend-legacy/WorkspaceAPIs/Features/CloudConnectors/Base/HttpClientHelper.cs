@@ -63,6 +63,12 @@ public static class HttpClientHelper
             if (content != null && mediaType == "application/json")
                 request.Content = new StringContent(JsonConvert.SerializeObject(content), Encoding.UTF8, "application/json");
 
+            if (content is byte[] bytes)
+            {
+                request.Content = new ByteArrayContent(bytes);
+                request.Content.Headers.ContentType = new MediaTypeHeaderValue(mediaType);
+            }
+
             // Handle application/x-www-form-urlencoded
             if (content != null && mediaType == "application/x-www-form-urlencoded" && content is Dictionary<string, string> dictContent)
                 request.Content = new FormUrlEncodedContent(dictContent);

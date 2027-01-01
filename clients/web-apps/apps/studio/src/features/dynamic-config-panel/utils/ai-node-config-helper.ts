@@ -14,6 +14,8 @@ export interface ToolsConfigItem {
   tool: string;
   credential_name: string;
   actions: ToolActionConfig[];
+  /** Mailboxes or sites a built-in Microsoft 365 tool may act on. */
+  addresses?: string[];
 }
 
 export interface SuggestionsConfig {

@@ -1,3 +1,4 @@
+using WorkspaceAPIs.Features.CloudConnectors.M365.AgentTool;
 using WorkspaceAPIs.Features.Corsair;
 using WorkspaceAPIs.Features.Tools.Helpers;
 
@@ -85,6 +86,8 @@ public class ToolCatalogService : IToolCatalogService
             {
                 usableTools.Add(CreateQueuesToolDto());
             }
+            usableTools.AddRange(CreateM365AgentToolDtos()
+                .Where(builtIn => !customTools.Any(tool => string.Equals(tool.Name, builtIn.Name, StringComparison.OrdinalIgnoreCase))));
             usableTools = usableTools.OrderBy(o => o.Name).ToList();
 
             foreach (var tool in usableTools)
@@ -124,6 +127,20 @@ public class ToolCatalogService : IToolCatalogService
                     {
                         CredentialType = null,
                         Operations = QueuesToolHelpers.GetOperations(),
+                    });
+            }
+
+            if (toolId == M365AgentToolHelpers.OutlookToolId || toolId == M365AgentToolHelpers.SharePointToolId)
+            {
+                return serviceResponse.Update(
+                    "Usable tool operations retrieved successfully.",
+                    200,
+                    new UsableToolOperationsDto
+                    {
+                        CredentialType = "M365",
+                        Operations = M365AgentToolHelpers.GetOperations(toolId == M365AgentToolHelpers.OutlookToolId
+                            ? M365AgentToolHelpers.OutlookToolName
+                            : M365AgentToolHelpers.SharePointToolName),
                     });
             }
 
@@ -329,6 +346,30 @@ public class ToolCatalogService : IToolCatalogService
         Description = "Work with queues: read queues and work items, and create, update, route or delete work items.",
         Type = ComponentTypeEnum.Platform,
         AuthenticationType = ToolAuthenticationTypeEnum.None,
+        IsActive = true,
+        IsVerified = true,
+        IsDisabled = false,
+    };
+
+    private static UsableToolDto[] CreateM365AgentToolDtos() =>
+    [
+        CreateM365AgentToolDto(
+            M365AgentToolHelpers.OutlookToolId,
+            M365AgentToolHelpers.OutlookToolName,
+            "Work with the mailboxes you choose: send, read and organise email with an application-access credential."),
+        CreateM365AgentToolDto(
+            M365AgentToolHelpers.SharePointToolId,
+            M365AgentToolHelpers.SharePointToolName,
+            "Work with the Documents library of the sites you choose with an application-access credential."),
+    ];
+
+    private static UsableToolDto CreateM365AgentToolDto(Guid id, string name, string description) => new()
+    {
+        Id = id,
+        Name = name,
+        Description = description,
+        Type = ComponentTypeEnum.Platform,
+        AuthenticationType = ToolAuthenticationTypeEnum.Bearer,
         IsActive = true,
         IsVerified = true,
         IsDisabled = false,

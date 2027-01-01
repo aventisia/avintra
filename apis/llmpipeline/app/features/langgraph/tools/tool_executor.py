@@ -17,6 +17,12 @@ from langgraph.runtime import Runtime
 
 from app.core.logger import logger
 from app.features.auth.authenticated_user import User
+from app.features.langgraph.tools.m365 import (
+    M365_TOOLS,
+    M365ToolError,
+    execute_m365_tool_call,
+    split_m365_tool_name,
+)
 from app.features.langgraph.tools.outlook.outlook_client import send_email_via_outlook
 from app.features.langgraph.tools.queues import QUEUE_TOOLS
 from app.features.langgraph.tools.queues.queues_client import (
@@ -125,6 +131,8 @@ class ToolExecutor:
             return await self._outlook(tool_name, args, tool_call_id)
         if is_queue_tool_name(tool_name) and self._request is not None and self._is_builtin_queue_tool(tool_name):
             return await self._queues(tool_name, args, tool_call_id)
+        if split_m365_tool_name(tool_name) and self._request is not None and self._is_builtin_m365_tool(tool_name):
+            return await self._m365(tool_name, args, tool_call_id)
         if tool_name == RUN_PYTHON_TOOL_NAME:
             return await self._run_python(args, tool_call_id)
         if tool_name == RUN_SKILL_SCRIPT_TOOL_NAME:
@@ -320,6 +328,43 @@ class ToolExecutor:
     def _is_builtin_queue_tool(self, tool_name: str) -> bool:
         tool = next((item for item in self._tools if item.name == tool_name), None)
         return tool is not None and any(tool is builtin for builtin in QUEUE_TOOLS)
+
+    def _is_builtin_m365_tool(self, tool_name: str) -> bool:
+        tool = next((item for item in self._tools if item.name == tool_name), None)
+        coroutine = getattr(tool, "coroutine", None)
+        # IMPORTANT NOTE: a bound tool is a copy naming its addresses, so identity is
+        # the built-in coroutine, which a same-named custom tool does not share.
+        return coroutine is not None and any(coroutine is builtin.coroutine for builtin in M365_TOOLS)
+
+    async def _m365(
+        self,
+        tool_name: str,
+        args: dict,
+        tool_call_id: str,
+    ) -> ToolMessage:
+        status = TOOL_STATUS_ERROR
+        if not isinstance(self._user, User):
+            content = "User authentication context missing for the Microsoft 365 tool."
+        else:
+            agent_id = str(
+                getattr(self._request, "flow_version_id", None)
+                or getattr(self._request, "ref_id", "")
+                or ""
+            )
+            try:
+                content = await execute_m365_tool_call(tool_name, args, self._user, agent_id)
+                status = TOOL_STATUS_SUCCESS
+            except M365ToolError as exc:
+                content = str(exc)
+            except Exception:
+                logger.exception("Microsoft 365 tool failed for %s", tool_name)
+                content = "The Microsoft 365 action failed. Tell the user it could not be completed."
+        return tool_message(
+            content,
+            tool_call_id=tool_call_id,
+            name=tool_name,
+            status=status,
+        )
 
     async def _queues(
         self,

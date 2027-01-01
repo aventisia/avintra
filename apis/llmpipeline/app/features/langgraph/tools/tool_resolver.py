@@ -15,6 +15,7 @@ from app.features.langgraph.tools.tool_config_utils import (
     field,
     platform_candidate_entries,
 )
+from app.features.langgraph.tools.m365 import with_allowed_addresses
 from app.features.langgraph.tools.sandbox.automation_ee import (
     SAVE_AUTOMATION_TOOL_NAME,
 )
@@ -279,7 +280,11 @@ async def resolve_tools(
                 continue
         registered = tool_registry.get(name)
         if registered is not None:
-            tools.append(registered)
+            tools.append(
+                with_allowed_addresses(registered, llm_request.tool_config)
+                if llm_request is not None
+                else registered
+            )
         elif is_corsair_tool(name):
             corsair_names.append(name)
 

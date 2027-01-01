@@ -1129,7 +1129,7 @@ public class StreamingChatService : IStreamingChatService
         if (!string.IsNullOrWhiteSpace(request.UserInput))
             messages.Add(new { role = "user", content = request.UserInput });
 
-        // tool_config: array of { tool, credential_name, actions: [{action, approval}] }
+        // tool_config: array of { tool, credential_name, actions: [{action, approval}], addresses }
         var toolConfig = new List<object>();
         if (isVoiceAgent && activeFields is not null)
         {
@@ -1162,6 +1162,9 @@ public class StreamingChatService : IStreamingChatService
                     tool = obj.TryGetPropertyValue("tool", out var tool) ? tool?.ToString() : null,
                     credential_name = CredentialReferenceUtil.Resolve(obj),
                     actions,
+                    addresses = obj["addresses"] is JsonArray addressArray
+                        ? addressArray.Where(x => x is not null).Select(x => x!.ToString()).ToList()
+                        : null,
                 });
             }
         }
@@ -1275,6 +1278,7 @@ public class StreamingChatService : IStreamingChatService
                     action = action.Action,
                     approval = action.Approval,
                 }).ToList(),
+                addresses = tool.Addresses,
             })
             .ToList();
         var pronunciations = settings.Pronunciations

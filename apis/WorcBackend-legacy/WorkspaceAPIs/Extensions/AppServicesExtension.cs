@@ -236,6 +236,7 @@ public static class AppServicesExtension
         services.AddScoped<IAzureConnectorsService, AzureConnectorsService>();
         services.AddScoped<IM365OutlookConnectorsService, M365OutlookConnectorsService>();
         services.AddScoped<IM365SharePointConnectorsService, M365SharePointConnectorsService>();
+        services.AddScoped<WorkspaceAPIs.Features.CloudConnectors.M365.AgentTool.IM365AgentToolService, WorkspaceAPIs.Features.CloudConnectors.M365.AgentTool.M365AgentToolService>();
         services.AddScoped<IVectorConnectorsService, VectorConnectorsService>();
         services.AddScoped<ICustomToolConnectorService, CustomToolConnectorService>();
 

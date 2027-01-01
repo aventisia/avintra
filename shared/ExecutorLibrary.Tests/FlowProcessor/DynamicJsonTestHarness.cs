@@ -1,3 +1,4 @@
+using ExecutorLibrary.Tests.AgentTool;
 using System.Dynamic;
 using System.Text.Json;
 using System.Text.Json.Nodes;
@@ -41,6 +42,7 @@ public static class DynamicJsonTestHarness
         failures += Base64HelperTestHarness.Run();
 
         failures += JobsTableHelpersHarness.Run();
+        failures += M365AgentToolHarness.Run();
 
         failures += CloudConnectorAuthErrorsTestHarness.Run();
 

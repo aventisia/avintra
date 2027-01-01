@@ -174,6 +174,7 @@ function getToolsConfigSchema(field: DCPFieldSchemaType): ZodTypeAny {
     tool: z.string().min(1, "Tool is required"),
     credential_name: z.string(),
     actions: z.array(actionItemSchema).min(1, "At least one action must be selected"),
+    addresses: z.array(z.string()).optional(),
   });
 
   let schema: ZodTypeAny = z.array(toolConfigSchema);

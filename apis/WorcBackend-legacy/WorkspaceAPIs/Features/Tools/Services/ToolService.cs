@@ -1,3 +1,4 @@
+using WorkspaceAPIs.Features.CloudConnectors.M365.AgentTool;
 using WorkspaceAPIs.Features.Tools.Helpers;
 
 namespace WorkspaceAPIs.Services;
@@ -110,7 +111,7 @@ public class ToolService : IToolService
                     new TrueFalseResultDto { Result = false });
             }
 
-            if (QueuesToolHelpers.IsQueuesToolName(normalizedName))
+            if (IsBuiltInToolName(normalizedName))
             {
                 return serviceResponse.Update(
                     $"Tool name '{normalizedName}' is reserved.",
@@ -364,7 +365,7 @@ public class ToolService : IToolService
                 return serviceResponse.Update("Tool name cannot be empty.", 400);
             }
 
-            if (QueuesToolHelpers.IsQueuesToolName(toolDto.Name))
+            if (IsBuiltInToolName(toolDto.Name))
             {
                 return serviceResponse.Update($"Tool '{toolDto.Name}' is reserved.", 409);
             }
@@ -532,7 +533,7 @@ public class ToolService : IToolService
                 return serviceResponse.Update("Tool name cannot be empty.", 400);
             }
 
-            if (QueuesToolHelpers.IsQueuesToolName(toolDto.Name))
+            if (IsBuiltInToolName(toolDto.Name))
             {
                 return serviceResponse.Update($"Tool '{toolDto.Name}' is reserved.", 409);
             }
@@ -693,6 +694,9 @@ public class ToolService : IToolService
             .GetByConditionAsync(w => EF.Functions.ILike(w.Name, namePattern))
             .FirstOrDefaultAsync();
     }
+
+    private static bool IsBuiltInToolName(string? name)
+        => QueuesToolHelpers.IsQueuesToolName(name) || M365AgentToolHelpers.IsAgentToolName(name);
 
     private static (string? Spec, JsonDocument? ParsedSchema, string? Error) SynthesizeManualSchema(
         List<ManualToolOperationDto> manualOperations,

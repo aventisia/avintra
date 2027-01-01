@@ -1,5 +1,6 @@
 from app.core.config import is_community_deployment, settings
 from app.features.langgraph.tools.translator.translator import translate_text
+from app.features.langgraph.tools.m365 import M365_TOOLS
 from app.features.langgraph.tools.outlook.outlook_tools import outlook_send_email
 from app.features.langgraph.tools.queues import QUEUE_TOOLS
 from app.features.langgraph.tools.sandbox.automation_ee import save_automation
@@ -26,6 +27,8 @@ def load_platform_tools(
         - outlook_send_email: Outlook mail integration.
 
         - avintra_queues_*: Built-in Queue Management actions on the agent's queues.
+
+        - avintra_m365_*: Application-access Outlook and SharePoint actions on the agent's mailboxes and sites.
 
         - workspace_navigate: Shows a button that opens a Workspace page.
 
@@ -59,6 +62,7 @@ def load_platform_tools(
             end_call,
             hold_call,
             *QUEUE_TOOLS,
+            *M365_TOOLS,
         ]
     )
 

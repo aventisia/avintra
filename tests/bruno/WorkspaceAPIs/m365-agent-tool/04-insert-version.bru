@@ -1,0 +1,28 @@
+meta {
+  name: Insert the draft version
+  type: http
+  seq: 5
+}
+
+post {
+  url: {{WORKSPACE_API_BASE_URL}}/flow-version/create
+  body: json
+  auth: bearer
+}
+
+auth:bearer {
+  token: {{ACCESS_TOKEN}}
+}
+
+body:json {
+  {
+    "flowId": "{{m365FlowId}}"
+  }
+}
+
+tests {
+  test("is created", function() {
+    expect(res.getStatus()).to.equal(200);
+    bru.setVar("m365VersionId", res.getBody().data.id);
+  });
+}

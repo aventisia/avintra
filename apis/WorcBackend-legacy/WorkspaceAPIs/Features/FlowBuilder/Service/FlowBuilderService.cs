@@ -1,3 +1,4 @@
+using WorkspaceAPIs.Features.CloudConnectors.M365.AgentTool;
 using ExecutorLibrary.Models;
 using ExecutorLibrary.Helpers;
 using WorkspaceAPIs.Features.Tools.Helpers;
@@ -477,6 +478,7 @@ public class FlowBuilderService : IFlowBuilderService
                         await RunPublishPhaseAsync(flowVersion.Id, "collect", null, cancellationToken, async () =>
                         {
                             references = await CollectResourceReferencesAsync(flowVersion.ReactFlowObject, flowVersion.FlowId);
+                            await ValidatePublisherToolCredentialAccessAsync(flowVersion.ReactFlowObject);
                         });
 
                         await EnsurePublishResourcesAsync(
@@ -777,6 +779,44 @@ public class FlowBuilderService : IFlowBuilderService
         await ValidateCredentialReferencesAsync(references["credentials"]);
 
         return references;
+    }
+
+    // IMPORTANT NOTE: a published agent lends these credentials to everyone who can use it, so the
+    // publisher must be able to use each one themselves.
+    private async Task ValidatePublisherToolCredentialAccessAsync(string? reactFlowObject)
+    {
+        var credentialNames = M365AgentToolHelpers.CollectEntries(ReactFlowHelper.Parse(reactFlowObject))
+            .Select(entry => entry.CredentialName)
+            .Distinct(StringComparer.OrdinalIgnoreCase)
+            .ToList();
+        if (credentialNames.Count == 0)
+        {
+            return;
+        }
+
+        var credentials = await ResolveDevVaultCredentialsAsync(credentialNames);
+        foreach (var name in credentialNames)
+        {
+            var canUse = false;
+            if (credentials.TryGetValue(name, out var credential))
+            {
+                (canUse, _) = await _resourceUserAccessService.GetResourceAccessAsync(
+                    _userId,
+                    credential.Id,
+                    ResourceTypeEnum.VaultCredential,
+                    credential.CreatedByUserId,
+                    credential.IsTenantWideAccess,
+                    ResourceAccessTypeEnum.Owner,
+                    ResourceAccessTypeEnum.View,
+                    ResourceAccessTypeEnum.Edit);
+            }
+
+            if (!canUse)
+            {
+                throw new ResourceFlowAccessDeniedException(
+                    $"Cannot publish: you do not have access to the credential '{name}' used by a Microsoft 365 tool.");
+            }
+        }
     }
 
     private async Task AddAssignedQueueReferencesAsync(List<string> queueNames, Guid flowId)
