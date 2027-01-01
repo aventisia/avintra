@@ -6,8 +6,6 @@ import asyncio
 from collections.abc import Callable
 from typing import Any
 
-from livekit.agents import Agent, llm
-
 from app.core.logger import logger
 
 MAX_HOLD_SECONDS = 3600.0
@@ -229,10 +227,18 @@ class CallController:
             self._arm_inactivity()
 
     def on_caller_interim(self) -> None:
-        if self._closed or self._ended or self._is_passive():
+        """Count interim speech as activity without expecting an end-of-speech event."""
+
+        if self._closed or self._ended or self._paused or self._is_passive():
             return
-        if not self._caller_speaking:
-            self.on_user_state_changed("speaking")
+        if self._held:
+            self._resume_hold(announce=False)
+        elif self._caller_speaking or self._agent_speaking:
+            return
+        elif self._awaiting_response:
+            self._arm_no_response()
+        else:
+            self._arm_inactivity()
 
     def _schedule_hold(self, delay: float) -> None:
         self._cancel_task("_hold_task")
@@ -395,24 +401,3 @@ class CallController:
         setattr(self, name, None)
         if task is not None and not task.done():
             task.cancel()
-
-
-class CallControlAgent(Agent):
-    """Agent wrapper that reports each completed caller turn."""
-
-    def __init__(
-        self,
-        *args: Any,
-        on_turn_completed: Callable[[str], None] | None = None,
-        **kwargs: Any,
-    ) -> None:
-        super().__init__(*args, **kwargs)
-        self._on_turn_completed = on_turn_completed
-
-    async def on_user_turn_completed(
-        self, turn_ctx: llm.ChatContext, new_message: llm.ChatMessage
-    ) -> None:
-        if self._on_turn_completed is None:
-            return
-        text = getattr(new_message, "text_content", None) or ""
-        self._on_turn_completed(text)
