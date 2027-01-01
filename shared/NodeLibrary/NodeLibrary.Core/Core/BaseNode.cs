@@ -21,6 +21,11 @@ public abstract class BaseNode
     public Dictionary<string, object?> DynamicOutputs { get; } = new();
 
     /// <summary>
+    /// The most characters of a text output that its run log keeps.
+    /// </summary>
+    public virtual int LogLengthLimit(string outputName) => NodeLogHelper.MaxJsonStringLength;
+
+    /// <summary>
     /// Synchronous execute method. Override this for synchronous nodes.
     /// </summary>
     protected virtual void Execute(INodeContext context) { }

@@ -7,7 +7,7 @@ public static class NodeLogHelper
     /// Long strings are truncated <em>inside</em> the JSON tree so the emitted
     /// value remains valid JSON that the frontend JsonViewer can re-parse.
     /// </summary>
-    private const int MaxJsonStringLength = 255;
+    internal const int MaxJsonStringLength = 255;
 
     private const int MaxLoggedItems = 100;
 
@@ -39,7 +39,7 @@ public static class NodeLogHelper
 
     public static Func<string, object, string, string?>? PlatformSpecificConvertValueForLogging { get; set; }
 
-    public static string ConvertValueForLogging(string key, object? value, string inOrOut)
+    public static string ConvertValueForLogging(string key, object? value, string inOrOut, int maxLength = MaxJsonStringLength)
     {
         if (value is null)
             return "null";
@@ -119,7 +119,10 @@ public static class NodeLogHelper
         // tree instead of a plain string. Plain strings and primitives fall through to
         // the simple truncation below. Text holding a JSON object or array, such as a
         // request payload, is treated as JSON so truncation cannot cut it mid-structure.
-        var structured = value is string text ? ParseJsonContainer(text) : IsJsonOrComplexValue(value) ? value : null;
+        // IMPORTANT NOTE: a caller that raises the limit wants the text itself, which the JSON path would cut per value.
+        var structured = value is string text
+            ? maxLength == MaxJsonStringLength ? ParseJsonContainer(text) : null
+            : IsJsonOrComplexValue(value) ? value : null;
         if (structured is not null)
         {
             var json = SerializeJsonWithTruncation(structured);
@@ -129,7 +132,7 @@ public static class NodeLogHelper
 
         var stringValue = value.ToString() ?? "";
         stringValue = ScrubSecretPatterns(stringValue);
-        return stringValue.Length > MaxJsonStringLength ? stringValue[..MaxJsonStringLength] + TruncationSuffix : stringValue;
+        return stringValue.Length > maxLength ? stringValue[..maxLength] + TruncationSuffix : stringValue;
     }
 
     private static bool IsSecretKey(string key, JsonNode? value)

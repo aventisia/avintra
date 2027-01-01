@@ -86,6 +86,8 @@ class ExecResult:
     audit_entry: dict | None = None
     waited_ms: int = 0
     variables_lost: bool = False
+    result_json: str | None = None
+    script_error: str | None = None
 
 
 class SandboxBackend(Protocol):
@@ -102,5 +104,5 @@ class SandboxBackend(Protocol):
     async def destroy(self, ref: SandboxRef) -> None: ...
 
     async def run_once(
-        self, tenant_id: str, user_id: str, code: str, timeout_s: int, waited_s: float = 0
+        self, tenant_id: str, user_id: str, code: str, timeout_s: int, waited_s: float = 0, inputs_json: str = "{}"
     ) -> ExecResult: ...

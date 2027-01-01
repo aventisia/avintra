@@ -74,7 +74,7 @@ class RemoteDockerBackend:
         return _exec_result(response.json())
 
     async def run_once(
-        self, tenant_id: str, user_id: str, code: str, timeout_s: int, waited_s: float = 0
+        self, tenant_id: str, user_id: str, code: str, timeout_s: int, waited_s: float = 0, inputs_json: str = "{}"
     ) -> ExecResult:
         response = await self._send(
             "POST",
@@ -85,6 +85,7 @@ class RemoteDockerBackend:
                 "code": code,
                 "timeout_s": timeout_s,
                 "waited_s": waited_s,
+                "inputs_json": inputs_json,
             },
             timeout=timeout_s + WALL_GRACE_S + QUEUE_ALLOWANCE_S,
         )
@@ -139,6 +140,8 @@ def _exec_result(data: dict) -> ExecResult:
         audit_entry=data.get("audit_entry"),
         waited_ms=data.get("waited_ms", 0),
         variables_lost=bool(data.get("variables_lost")),
+        result_json=data.get("result_json"),
+        script_error=data.get("script_error"),
     )
 
 

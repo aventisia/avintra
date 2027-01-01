@@ -17,6 +17,8 @@ public class AutomationCodeRunService : IAutomationCodeRunService
     private const string CouldNotRun = "The code sandbox could not run this code.";
     private const string Stopped = "The run is no longer running, so no code was run.";
     private const string ReplyLost = "The reply was lost; the code may have run.";
+    private const int MaxCodeBytes = 200_000;
+    private const int MaxInputsBytes = 1024 * 1024;
 
     // IMPORTANT NOTE: LLM Pipeline waits up to the run's time limit plus 60 s for the sandbox service.
     private static readonly TimeSpan RequestTimeout = TimeSpan.FromMinutes(4);
@@ -42,7 +44,7 @@ public class AutomationCodeRunService : IAutomationCodeRunService
         _logger = logger;
     }
 
-    public async Task<CodeRunResult> RunAsync(Guid jobId, CallerContext caller, string code, int timeoutSeconds)
+    public async Task<CodeRunResult> RunAsync(Guid jobId, CallerContext caller, string code, string inputsJson, int timeoutSeconds)
     {
         try
         {
@@ -68,6 +70,12 @@ public class AutomationCodeRunService : IAutomationCodeRunService
             if (automation.Type != FlowTypesEnum.Agent)
                 return new CodeRunResult("Only automations can run code.");
 
+            if (Encoding.UTF8.GetByteCount(code) > MaxCodeBytes)
+                return new CodeRunResult("The code is over the 200,000 byte limit, so it was not run.");
+
+            if (Encoding.UTF8.GetByteCount(inputsJson) > MaxInputsBytes)
+                return new CodeRunResult("The inputs are over the 1 MB limit, so the code was not run.");
+
             if (_ingestConfig.MaxEntriesPerWorkspace > 0
                 && await unitOfWork.CodeAuditEntryRepo.GetByConditionAsync(e => e.TenantId == caller.TenantId && e.JobId != null).CountAsync() >= _ingestConfig.MaxEntriesPerWorkspace)
                 return new CodeRunResult("The workspace's code audit storage is full, so no code was run.");
@@ -75,6 +83,7 @@ public class AutomationCodeRunService : IAutomationCodeRunService
             using var client = _httpClientFactory.CreateClient(LlmPipelineClientName);
             client.Timeout = RequestTimeout;
             var waiting = Stopwatch.StartNew();
+            var inputNames = CodeAuditHelpers.ReadInputNames(inputsJson);
 
             while (true)
             {
@@ -84,7 +93,7 @@ public class AutomationCodeRunService : IAutomationCodeRunService
                     return new CodeRunResult(Stopped, WaitedMs: (int)waiting.ElapsedMilliseconds);
 
                 var waited = waiting.Elapsed;
-                var reply = await SendAsync(client, accessToken, userId, caller.TenantId, code, timeoutSeconds, waited.TotalSeconds);
+                var reply = await SendAsync(client, accessToken, userId, caller.TenantId, code, inputsJson, timeoutSeconds, waited.TotalSeconds);
                 if (reply is { Retry: true })
                     continue;
 
@@ -98,6 +107,7 @@ public class AutomationCodeRunService : IAutomationCodeRunService
                     entry.UserId = userId;
                     entry.JobId = jobId;
                     entry.AutomationName = automation.Name;
+                    entry.InputNames = inputNames;
                     if (reply is null)
                         entry.CodeSha256 = CodeAuditHelpers.ResolveCodeSha256(code);
                     await RecordAsync(unitOfWork, entry);
@@ -113,7 +123,9 @@ public class AutomationCodeRunService : IAutomationCodeRunService
                     reply?.OutputLimitHit ?? false,
                     reply is { Error: not null, AuditEntry: null }
                         ? (int)waiting.ElapsedMilliseconds
-                        : (int)waited.TotalMilliseconds + (reply?.WaitedMs ?? 0));
+                        : (int)waited.TotalMilliseconds + (reply?.WaitedMs ?? 0),
+                    reply?.ResultJson,
+                    reply?.ScriptError);
             }
         }
         catch (Exception ex)
@@ -127,16 +139,16 @@ public class AutomationCodeRunService : IAutomationCodeRunService
     /// Asks LLM Pipeline to run the code once. Null means the request may have reached it and no usable reply came back.
     /// </summary>
     private async Task<PipelineCodeRun?> SendAsync(
-        HttpClient client, string accessToken, Guid userId, Guid tenantId, string code, int timeoutSeconds, double waitedSeconds)
+        HttpClient client, string accessToken, Guid userId, Guid tenantId, string code, string inputsJson, int timeoutSeconds, double waitedSeconds)
     {
         try
         {
             using var request = new HttpRequestMessage(HttpMethod.Post, "automation-code-runs")
             {
-                Content = JsonContent.Create(new { code, timeout_s = timeoutSeconds, waited_s = waitedSeconds }),
+                Content = JsonContent.Create(new { code, inputs_json = inputsJson, timeout_s = timeoutSeconds, waited_s = waitedSeconds }),
             };
             request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", accessToken);
-            request.Headers.Add(TokenHeaderName, CreateRunToken(userId, tenantId, code));
+            request.Headers.Add(TokenHeaderName, CreateRunToken(userId, tenantId, code, inputsJson));
 
             using var response = await client.SendAsync(request);
             if (response.IsSuccessStatusCode)
@@ -179,7 +191,7 @@ public class AutomationCodeRunService : IAutomationCodeRunService
         _logger.LogWarning("automation_code_audit_entry_lost: {Entry}", System.Text.Json.JsonSerializer.Serialize(entry));
     }
 
-    private string CreateRunToken(Guid userId, Guid tenantId, string code)
+    private string CreateRunToken(Guid userId, Guid tenantId, string code, string inputsJson)
     {
         var issuer = $"https://{_environmentConfig.AppBaseUrl}";
         return new JsonWebTokenHandler().CreateToken(new SecurityTokenDescriptor
@@ -192,6 +204,7 @@ public class AutomationCodeRunService : IAutomationCodeRunService
                 ["uid"] = userId.ToString(),
                 ["tid"] = tenantId.ToString(),
                 ["code_sha256"] = CodeAuditHelpers.ResolveCodeSha256(code),
+                ["inputs_sha256"] = CodeAuditHelpers.ResolveCodeSha256(inputsJson),
             },
             SigningCredentials = new SigningCredentials(
                 new SymmetricSecurityKey(Encoding.UTF8.GetBytes(_environmentConfig.JwtSecretKey)),
@@ -209,5 +222,7 @@ public class AutomationCodeRunService : IAutomationCodeRunService
         bool OutputLimitHit = false,
         int WaitedMs = 0,
         InsertCodeAuditEntryDto? AuditEntry = null,
-        bool Retry = false);
+        bool Retry = false,
+        string? ResultJson = null,
+        string? ScriptError = null);
 }

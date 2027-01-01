@@ -1,5 +1,6 @@
 import asyncio
 import hashlib
+import json
 import time
 from uuid import uuid4
 
@@ -26,11 +27,12 @@ BASE = f"https://{settings.APP_BASE_URL}"
 CODE = "print(1)"
 
 
-def _token(audience: str, code: str | None = None, **claims) -> str:
+def _token(audience: str, code: str | None = None, inputs: str = "{}", **claims) -> str:
     now = int(time.time())
     payload = {"iss": BASE, "aud": audience, "iat": now, "exp": now + 30, "uid": str(USER), "tid": str(TENANT), **claims}
     if code is not None:
         payload["code_sha256"] = hashlib.sha256(code.encode()).hexdigest()
+        payload["inputs_sha256"] = hashlib.sha256(inputs.encode()).hexdigest()
     return pyjwt.encode(payload, settings.JWT_SECRET_KEY, algorithm="HS512")
 
 
@@ -44,12 +46,14 @@ def _headers(run_token: str | None = None) -> dict:
 class Backend:
     def __init__(self, failure=None):
         self.runs = []
+        self.inputs = []
         self.failure = failure
 
-    async def run_once(self, tenant_id, user_id, code, timeout_s, waited_s=0):
+    async def run_once(self, tenant_id, user_id, code, timeout_s, waited_s=0, inputs_json="{}"):
         if self.failure:
             raise self.failure
         self.runs.append((tenant_id, user_id, code, timeout_s))
+        self.inputs.append(inputs_json)
         return ExecResult("1\n", "", 0, False, False, False, False, 5, False, audit_entry={"code": code}, waited_ms=7)
 
 
@@ -96,6 +100,17 @@ def test_a_signed_run_returns_the_output_the_wait_and_the_audit_entry(client, ba
 def test_a_person_cannot_run_code_without_the_workspace_signature(client, backend, run_token):
     assert _post(client, run_token).status_code == 403
     assert not backend.runs
+
+
+def test_inputs_reach_the_sandbox_only_as_the_workspace_signed_them(client, backend):
+    signed = '{"mail": "a"}'
+    token = _token(f"{BASE}/automation-code-runs", CODE, inputs=signed)
+    body = {"code": CODE, "timeout_s": 9, "inputs_json": '{"mail": "b"}'}
+    assert client.post("/automation-code-runs", json=body, headers=_headers(token)).status_code == 403
+    body["inputs_json"] = signed
+    answer = client.post("/automation-code-runs", json=body, headers=_headers(token)).json()
+    assert answer["result_json"] is None and answer["script_error"] is None
+    assert backend.inputs == [signed]
 
 
 def test_nothing_runs_where_the_sandbox_is_off(client, backend, monkeypatch):
@@ -154,3 +169,35 @@ def test_client_tells_queued_lost_and_unreachable_apart(answer, raised):
 def test_the_time_limit_is_kept_in_range(client, backend, asked, used):
     _post(client, _token(f"{BASE}/automation-code-runs", CODE), timeout_s=asked)
     assert backend.runs[0][3] == used
+
+
+def test_client_sends_the_inputs_and_returns_the_scripts_result():
+    sent = {}
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        sent.update(json.loads(request.content))
+        return httpx.Response(
+            200,
+            json={
+                "stdout": "",
+                "stderr": "",
+                "exit_code": 0,
+                "timed_out": False,
+                "oom_killed": False,
+                "stdout_truncated": False,
+                "stderr_truncated": False,
+                "duration_ms": 1,
+                "workspace_reset": False,
+                "files": [],
+                "result_json": '{"total": 3}',
+                "script_error": "Line 2: boom",
+            },
+        )
+
+    client = httpx.AsyncClient(transport=httpx.MockTransport(handler))
+    backend = RemoteDockerBackend("http://sandbox", "token", client=client)
+    result = asyncio.run(backend.run_once("tenant", "user", CODE, 9, inputs_json='{"a": 1}'))
+
+    assert sent["inputs_json"] == '{"a": 1}'
+    assert result.result_json == '{"total": 3}'
+    assert result.script_error == "Line 2: boom"

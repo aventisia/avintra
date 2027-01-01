@@ -56,7 +56,7 @@ public class ExecuteFlowStep2Service : IExecuteFlowStep2Service
             RunClaim = runClaim
         };
         var jobId = job.Id;
-        caller.SetCodeRunner((code, timeoutSeconds) => _codeRunService.RunAsync(jobId, caller, code, timeoutSeconds));
+        caller.SetCodeRunner((code, inputsJson, timeoutSeconds) => _codeRunService.RunAsync(jobId, caller, code, inputsJson, timeoutSeconds));
         return caller;
     }
 

@@ -1738,6 +1738,23 @@
             "badge": "Beta"
           }
         ]
+      },
+      {
+        "label": "Scripting",
+        "description": "Run your own code on data from earlier steps.",
+        "img": "/assets/Scripting.svg",
+        "actions": [
+          {
+            "type": "activityNode",
+            "name": "RunSandboxPythonNode",
+            "label": "Python",
+            "description": "Runs a Python script in a secure cloud sandbox.",
+            "img": "/assets/Scripting.svg",
+            "docsLink": "https://docs.aventisia.com",
+            "supportedPlatforms": ["cloud"],
+            "doNotRenderIf": ["community"]
+          }
+        ]
       }
     ]
   },

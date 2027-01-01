@@ -33,6 +33,7 @@ export const NodeContainer = ({
 }: NodeContainerProps) => {
   const resolvedRunState = useNodeRunState(nodeId, nodeData?.isDisabled);
   const state = runState ?? resolvedRunState;
+  const stepDescription = nodeData?.inputs?.find((input) => input.key === "StepDescription")?.value;
 
   // Collaboration: a node locked by another user is non-interactive and shows an overlay.
   const { lockedByOther } = useNodeLockedByOther(nodeId);
@@ -56,6 +57,7 @@ export const NodeContainer = ({
           glyph={glyph}
           kind={kind ?? getNodeKind(nodeData.type)}
           title={nodeData.label}
+          description={typeof stepDescription === "string" ? stepDescription : undefined}
           runState={state}
           shape={shape}
         />
