@@ -129,6 +129,7 @@ describe("RenderField Text AI tools", () => {
     expect(toolFieldProps.current).toEqual({
       name: "__ToolsConfig__Inferencing",
       lockApprovalToAuto: locked,
+      hideGroup: nodeName === TEXT_AI_NODE_NAME,
     });
   });
 });
