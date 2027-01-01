@@ -47,6 +47,7 @@ class FakeRuntime:
         self.created = 0
         self.offline: list[str] = []
         self.kernels: set[str] = set()
+        self.inputs: list[str] = []
 
     async def create(self, session_key, *, offline=False):
         if self.fail_create:
@@ -75,7 +76,9 @@ class FakeRuntime:
     async def has_variables(self, container_id):
         return container_id in self.kernels
 
-    async def run_python(self, container_id, code, timeout_s, run_number, *, keep=False):
+    async def run_python(self, container_id, code, timeout_s, run_number, *, keep=False, inputs_json=None):
+        if inputs_json is not None:
+            self.inputs.append(inputs_json)
         if keep:
             self.kernels.add(container_id)
         if self.hang:

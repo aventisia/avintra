@@ -35,7 +35,9 @@ public static class NodeToJsonHelper
         { NodeFieldTypeEnum.JsonEditor, "json-editor" },
         { NodeFieldTypeEnum.CodeEditor, "code-editor" },
         { NodeFieldTypeEnum.ConfigPanelModelOutput, "config-panel-model-output" },
-        { NodeFieldTypeEnum.MachineSelect, "machine-select" }
+        { NodeFieldTypeEnum.MachineSelect, "machine-select" },
+        { NodeFieldTypeEnum.CodeDialog, "code-dialog" },
+        { NodeFieldTypeEnum.NameValueList, "name-value-list" }
     };
 
     public static string ConvertNodeToJson(Type nodeType, List<string> supportedPlatforms)

@@ -232,6 +232,17 @@ public class WorkspaceDbContext : DbContext
         modelBuilder.Entity<TenantVoiceSettings>().HasIndex(index => index.TenantId).IsUnique();
         modelBuilder.Entity<TenantVoiceSettings>().HasOne(one => one.CreatedByUser).WithMany().HasForeignKey(f => f.CreatedByUserId).OnDelete(DeleteBehavior.Restrict);
         modelBuilder.Entity<TenantVoiceSettings>().HasOne(one => one.LastModifiedByUser).WithMany().HasForeignKey(f => f.LastModifiedByUserId).OnDelete(DeleteBehavior.Restrict);
+        modelBuilder.Entity<CodeAuditEntry>().Property(e => e.InputNames)
+            .HasColumnType("jsonb")
+            .HasDefaultValueSql("'[]'::jsonb")
+            .HasConversion(
+                v => System.Text.Json.JsonSerializer.Serialize(v, (JsonSerializerOptions?)null),
+                v => System.Text.Json.JsonSerializer.Deserialize<List<string>>(v, (JsonSerializerOptions?)null) ?? new List<string>())
+            .Metadata.SetValueComparer(
+                new Microsoft.EntityFrameworkCore.ChangeTracking.ValueComparer<List<string>>(
+                    (a, b) => (a ?? Enumerable.Empty<string>()).SequenceEqual(b ?? Enumerable.Empty<string>()),
+                    c => (c ?? Enumerable.Empty<string>()).Aggregate(0, (acc, s) => HashCode.Combine(acc, s.GetHashCode())),
+                    c => (c ?? new List<string>()).ToList()));
         modelBuilder.Entity<TenantModelProvider>().Property(e => e.EnabledModelIds)
             .HasColumnType("jsonb")
             .HasConversion(

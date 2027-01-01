@@ -4,6 +4,7 @@ using System.Diagnostics;
 using System.Reflection;
 using System.Security;
 using ExecutorLibrary.Helpers;
+using NodeLibrary.Attributes;
 using NodeLibrary.Core;
 using NodeLibrary.Helpers;
 
@@ -171,8 +172,7 @@ public class NodeProcessor : INodeProcessor
             if (genericArgType is null)
                 continue;
 
-            // Resolve template variables (e.g., {{RandomNumber}})
-            var resolvedValue = context.ResolveTemplateObject(input.Value);
+            var resolvedValue = ResolveInput(property, input.Value, context);
 
             // Convert to target type
             var convertedValue = NodeArgumentHelper.ConvertToType(resolvedValue, genericArgType);
@@ -189,9 +189,49 @@ public class NodeProcessor : INodeProcessor
 
             // Log the input using DisplayName if available, otherwise property name
             var displayName = property.GetCustomAttribute<DisplayNameAttribute>()?.DisplayName ?? input.Key;
-            inputLogs[displayName] = NodeLogHelper.ConvertValueForLogging(displayName, convertedValue ?? "null", "Input");
+            var loggedValue = property.GetCustomAttribute<ResolveItemValuesAttribute>() is not null
+                && convertedValue is List<Dictionary<string, object?>> itemRows
+                    ? ToNamedValues(itemRows)
+                    : convertedValue;
+            inputLogs[displayName] = NodeLogHelper.ConvertValueForLogging(displayName, loggedValue ?? "null", "Input");
         }
     }
+
+    private static object? ResolveInput(PropertyInfo property, object? value, FlowExecutionContext context)
+    {
+        if (property.GetCustomAttribute<KeepTemplateTextAttribute>() is not null)
+            return value;
+
+        if (property.GetCustomAttribute<ResolveItemValuesAttribute>() is null)
+            return context.ResolveTemplateObject(value);
+
+        return (value is JsonElement { ValueKind: JsonValueKind.Array } rows ? rows.EnumerateArray() : default)
+            .Where(row => row.ValueKind == JsonValueKind.Object)
+            .Select(row => new Dictionary<string, object?>
+            {
+                ["name"] = row.TryGetProperty("name", out var name) ? name.ToString() : string.Empty,
+                ["value"] = row.TryGetProperty("value", out var item) ? ToPlainData(context.ResolveTemplateObject(item)) : null,
+            })
+            .ToList();
+    }
+
+    // IMPORTANT NOTE: log redaction matches key names, so each value is logged under the name the user gave it.
+    private static Dictionary<string, object?> ToNamedValues(List<Dictionary<string, object?>> rows) => rows
+        .GroupBy(row => row.GetValueOrDefault("name")?.ToString() ?? string.Empty)
+        .ToDictionary(group => group.Key, group => group.Last().GetValueOrDefault("value"));
+
+    // IMPORTANT NOTE: a table or table row, such as a Loop's current item, cannot be serialized as it is.
+    private static object? ToPlainData(object? value) => value switch
+    {
+        System.Data.DataTable table => table.Rows.Cast<System.Data.DataRow>().Select(row => ToPlainData(row)).ToList(),
+        System.Data.DataRowCollection rows => rows.Cast<System.Data.DataRow>().Select(row => ToPlainData(row)).ToList(),
+        System.Data.DataRow row => row.Table.Columns.Cast<System.Data.DataColumn>()
+            .ToDictionary(column => column.ColumnName, column => ToPlainData(row[column])),
+        DBNull => null,
+        IDictionary<string, object?> map => map.ToDictionary(pair => pair.Key, pair => ToPlainData(pair.Value)),
+        System.Collections.IList list when value is not byte[] => list.Cast<object?>().Select(ToPlainData).ToList(),
+        _ => value,
+    };
 
     private static void InitializeOutArguments(BaseNode baseNode, Type nodeType)
     {
@@ -265,7 +305,7 @@ public class NodeProcessor : INodeProcessor
             // StatusMessage is logged as "Status" to match the legacy format
             if (string.Equals(property.Name, nameof(BaseNode.StatusMessage), StringComparison.OrdinalIgnoreCase))
             {
-                outputLogs["Status"] = NodeLogHelper.ConvertValueForLogging("Status", value, "Output");
+                outputLogs["Status"] = NodeLogHelper.ConvertValueForLogging("Status", value, "Output", baseNode.LogLengthLimit(property.Name));
                 continue;
             }
 
@@ -277,7 +317,7 @@ public class NodeProcessor : INodeProcessor
             var logKey = outputAliasMap.TryGetValue(property.Name, out var alias) ? alias : property.Name;
 
             // Log the output
-            outputLogs[logKey] = NodeLogHelper.ConvertValueForLogging(logKey, value, "Output");
+            outputLogs[logKey] = NodeLogHelper.ConvertValueForLogging(logKey, value, "Output", baseNode.LogLengthLimit(property.Name));
 
             // Add to flow context using the alias as the variable name
             var contextKey = outputAliasMap.TryGetValue(property.Name, out var ctxAlias) ? ctxAlias : property.Name;

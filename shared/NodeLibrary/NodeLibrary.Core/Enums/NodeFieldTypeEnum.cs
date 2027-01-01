@@ -26,5 +26,7 @@ public enum NodeFieldTypeEnum
     JsonEditor,
     CodeEditor,
     ConfigPanelModelOutput,
-    MachineSelect
+    MachineSelect,
+    CodeDialog,
+    NameValueList
 }

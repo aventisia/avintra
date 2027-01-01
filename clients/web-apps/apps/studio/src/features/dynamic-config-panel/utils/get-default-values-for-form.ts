@@ -17,7 +17,9 @@ export function getDefaultValuesForForm(
 
     if (field.direction === "Input") {
       // Prefer input value from nodeData, fallback to field defaultValue
-      defaultValues[key] = withoutSamplingKeys(inputMap[key] ?? field.defaultValue);
+      const value = withoutSamplingKeys(inputMap[key] ?? field.defaultValue);
+      // IMPORTANT NOTE: a field array keeps the previous node's rows when the form resets to a non-array.
+      defaultValues[key] = field.type === "name-value-list" && !Array.isArray(value) ? [] : value;
     } else if (field.direction === "Output") {
       // Prefer output value from nodeData, fallback to field defaultValue
       defaultValues[key] = outputMap[key] ?? field.defaultValue;

@@ -113,6 +113,12 @@ public class CodeAuditEntryExportDto
     public required string Files { get; set; }
 
     /// <summary>
+    /// Gets or sets the input names, one per line.
+    /// </summary>
+    [Display(Name = "Input names")]
+    public required string InputNames { get; set; }
+
+    /// <summary>
     /// Gets or sets the redacted code that ran.
     /// </summary>
     public required string Code { get; set; }

@@ -79,6 +79,7 @@ class RunBody(BaseModel):
     code: str
     timeout_s: int = 60
     waited_s: float = Field(0, ge=0)
+    inputs_json: str = "{}"
 
 
 class WriteFileBody(BaseModel):
@@ -118,6 +119,17 @@ async def exec_code(session_key: SessionKey, body: ExecBody, request: Request):
     return asdict(report)
 
 
+def _inputs_error(inputs_json: str, settings: Settings) -> JSONResponse | None:
+    if len(inputs_json.encode("utf-8", "replace")) > settings.max_inputs_bytes:
+        return JSONResponse(status_code=413, content={"code": "inputs_too_large", "message": "the inputs are too large"})
+    try:
+        if isinstance(json.loads(inputs_json.encode("utf-8")), dict):
+            return None
+    except (ValueError, RecursionError):
+        pass
+    return JSONResponse(status_code=400, content={"code": "bad_request", "message": "inputs_json is not a JSON object"})
+
+
 def _code_too_large() -> JSONResponse:
     return JSONResponse(status_code=413, content={"code": "code_too_large", "message": "the code is too large"})
 
@@ -131,8 +143,11 @@ async def run_once(body: RunBody, request: Request):
     settings: Settings = request.app.state.settings
     if len(body.code.encode("utf-8")) > settings.max_code_bytes:
         return _code_too_large()
+    inputs_error = _inputs_error(body.inputs_json, settings)
+    if inputs_error:
+        return inputs_error
     report, waited_ms = await manager_of(request).run_once(
-        body.context.model_dump(), body.code, _clamped(body.timeout_s, settings), body.waited_s
+        body.context.model_dump(), body.code, _clamped(body.timeout_s, settings), body.waited_s, body.inputs_json
     )
     return {**asdict(report), "waited_ms": waited_ms}
 

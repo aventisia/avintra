@@ -18,12 +18,14 @@ import { useDynamicConfigPanelStore } from "../stores/dcp-store";
 import { shouldLockToolApprovalToAuto } from "../utils/tool-approval-lock.util";
 import { CardSelectField } from "./fields-for-form/CardSelectField";
 import { CloudExecutionSwitchField } from "./fields-for-form/CloudExecutionSwitchField";
+import { CodeDialogField } from "./fields-for-form/CodeDialogField.ee";
 import { ConfigPanelModelOutputField } from "./fields-for-form/ConfigPanelModelOutputField";
 import { FlowSelectorField } from "./fields-for-form/FlowSelectorField";
 import { KnowledgeBaseConfigField } from "./fields-for-form/KnowledgeBaseConfigField";
 import { MachineSelectorField } from "./fields-for-form/MachineSelectorField";
 import { MemoryConfigField } from "./fields-for-form/MemoryConfigField";
 import { ModelConfigField } from "./fields-for-form/ModelConfigField";
+import { NameValueListField } from "./fields-for-form/NameValueListField.ee";
 import { QueueSelectorField } from "./fields-for-form/QueueSelectorField";
 import { SkillsConfigField } from "./fields-for-form/SkillsConfigField";
 import { StatusSelectorField } from "./fields-for-form/StatusSelectorField";
@@ -192,6 +194,10 @@ export const RenderField = ({ force, ...field }: DCPFieldSchemaType & { force?: 
       return <SuggestionsField {...fieldWithDisabled} size="sm" />;
     case "code-editor":
       return <CodeEditorField {...fieldWithDisabled} className={field.className} />;
+    case "code-dialog":
+      return <CodeDialogField {...fieldWithDisabled} />;
+    case "name-value-list":
+      return <NameValueListField {...fieldWithDisabled} />;
     default:
       return null;
   }

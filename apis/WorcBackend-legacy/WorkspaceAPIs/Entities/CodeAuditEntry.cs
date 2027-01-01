@@ -116,4 +116,9 @@ public class CodeAuditEntry
     /// Gets or sets the names of the files the run produced, never their contents.
     /// </summary>
     public List<string> Files { get; set; } = new();
+
+    /// <summary>
+    /// Gets or sets the names of the inputs an automation gave the code, never their values.
+    /// </summary>
+    public List<string> InputNames { get; set; } = new();
 }

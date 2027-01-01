@@ -27,3 +27,13 @@ describe("generateZodSchema with blank defaults", () => {
     expect(schema.safeParse({ n: "five", store: false }).success).toBe(false);
   });
 });
+
+describe("generateZodSchema with a name and value list", () => {
+  const schema = generateZodSchema([field("name-value-list", "inputs", "")]);
+
+  it("accepts an untouched list and keeps each row's value as saved", () => {
+    expect(schema.parse({ inputs: "" })).toEqual({ inputs: [] });
+    const rows = [{ name: "mail", value: "{{Email}}" }];
+    expect(schema.parse({ inputs: rows })).toEqual({ inputs: rows });
+  });
+});

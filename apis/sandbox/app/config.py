@@ -29,6 +29,8 @@ class Settings:
     max_output_bytes: int = 64 * 1024
     max_file_bytes: int = 10 * 1024 * 1024
     max_code_bytes: int = 200_000
+    max_inputs_bytes: int = 1024 * 1024
+    max_result_bytes: int = 256 * 1024
     max_timeout_s: int = 120
     max_output_files: int = 50
     audit_code_bytes: int = 20_000

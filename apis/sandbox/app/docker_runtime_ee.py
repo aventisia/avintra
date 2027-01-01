@@ -36,6 +36,54 @@ PYTHON_BOOTSTRAP = (
     f"import runpy, sys; sys.path.append('{PACKAGE_DIR}'); runpy.run_path(sys.argv[1], run_name='__main__')"
 )
 
+# IMPORTANT NOTE: the outcome file, not the printed output, carries `result` and the error, so that printing cannot
+# change them and so that going over the output limit does not lose which of them it was.
+AUTOMATION_BOOTSTRAP = f"""
+import json, sys, traceback, types
+sys.path.append('{PACKAGE_DIR}')
+script, inputs_path, outcome_path, max_result = sys.argv[1], sys.argv[2], sys.argv[3], int(sys.argv[4])
+with open(inputs_path, 'rb') as file:
+    inputs = json.load(file)
+main = sys.modules['__main__'] = types.ModuleType('__main__')
+main.__file__, main.inputs, sys.argv = script, inputs, [script]
+
+def report(key, value):
+    with open(outcome_path, 'wb') as file:
+        file.write(b'{{"' + key + b'": ' + value + b'}}')
+
+def fail(message):
+    report(b'error', json.dumps(message[:65536]).encode())
+    sys.exit(1)
+
+def numpy_scalar(value):
+    if type(value).__module__ == 'numpy' and getattr(value, 'ndim', None) == 0:
+        return value.item()
+    raise TypeError(type(value).__name__)
+
+try:
+    with open(script, 'rb') as file:
+        exec(compile(file.read(), script, 'exec'), main.__dict__)
+except SystemExit as stop:
+    if stop.code not in (None, 0):
+        raise
+except BaseException as error:
+    lines = [frame.lineno for frame in traceback.extract_tb(error.__traceback__) if frame.filename == script]
+    if isinstance(error, SyntaxError) and error.filename == script:
+        lines.append(error.lineno)
+    summary = ''.join(traceback.format_exception_only(type(error), error)).strip()
+    trace = ''.join(traceback.format_exception(type(error), error, error.__traceback__.tb_next))
+    fail((f'Line {{lines[-1]}}: ' if lines else '') + summary + chr(10) + chr(10) + trace)
+
+if 'result' in main.__dict__:
+    try:
+        encoded = json.dumps(main.__dict__['result'], ensure_ascii=False, allow_nan=False, default=numpy_scalar).encode()
+    except (TypeError, ValueError, RecursionError) as error:
+        fail(f'result is not plain data ({{error}}). Use text, numbers, yes/no, lists or named fields.')
+    if len(encoded) > max_result:
+        fail(f'The Result is over the {{max_result // 1024}} KB limit.')
+    report(b'result', encoded)
+"""
+
 # IMPORTANT NOTE: the kept interpreter reads its next run from stdin, so the code it runs gets /dev/null as stdin.
 # Each run ends with a marker holding a per-run nonce on both streams, which is how its output is told apart.
 KERNEL_BOOTSTRAP = f"""
@@ -219,6 +267,7 @@ class ExecOutput:
     stderr_truncated: bool
     exit_code: int | None
     output_limit_hit: bool = False
+    outcome: bytes | None = None
 
 
 @dataclass(frozen=True)
@@ -305,7 +354,14 @@ class DockerRuntime:
                 raise
 
     async def run_python(
-        self, container_id: str, code: str, timeout_s: int, run_number: int, *, keep: bool = False
+        self,
+        container_id: str,
+        code: str,
+        timeout_s: int,
+        run_number: int,
+        *,
+        keep: bool = False,
+        inputs_json: str | None = None,
     ) -> ExecOutput:
         script_path = f"{RUN_DIR}/{run_number}.py"
         code_bytes = code.encode("utf-8")
@@ -318,12 +374,34 @@ class DockerRuntime:
             raise SandboxUnavailable("could not place the code in the sandbox")
         if keep:
             return await self._run_in_kernel(container_id, script_path, timeout_s)
-        command = ["timeout", "-s", "KILL", str(timeout_s), "python", "-I", "-u", "-c", PYTHON_BOOTSTRAP, script_path]
+        python = ["timeout", "-s", "KILL", str(timeout_s), "python", "-I", "-u", "-c"]
+        if inputs_json is None:
+            command = [*python, PYTHON_BOOTSTRAP, script_path]
+        else:
+            inputs_path, outcome_path = f"{RUN_DIR}/{run_number}.inputs.json", f"{RUN_DIR}/{run_number}.outcome.json"
+            await self._place_inputs(container_id, inputs_path, inputs_json)
+            max_result = str(self._settings.max_result_bytes)
+            command = [*python, AUTOMATION_BOOTSTRAP, script_path, inputs_path, outcome_path, max_result]
         output = await self._exec(container_id, command, max_output=self._settings.max_output_bytes, stop_at_limit=True)
         if output.output_limit_hit:
             with suppress(SandboxUnavailable):
                 await self.kill_code_processes(container_id)
+        elif inputs_json is not None and output.exit_code not in (TIMEOUT_EXIT_CODE, None):
+            output = replace(output, outcome=await self._read_outcome(container_id, outcome_path))
         return output
+
+    async def _place_inputs(self, container_id: str, path: str, inputs_json: str) -> None:
+        data = inputs_json.encode("utf-8")
+        command = ["sh", "-c", 'head -c "$1" > "$2"', "sh", str(len(data)), path]
+        if (await self._exec(container_id, command, stdin=data)).exit_code != 0:
+            raise SandboxUnavailable("could not place the inputs in the sandbox")
+
+    async def _read_outcome(self, container_id: str, path: str) -> bytes | None:
+        # IMPORTANT NOTE: room for an error message with every character escaped, which outgrows the Result limit.
+        limit = max(self._settings.max_result_bytes, 6 * 65536) + 1024
+        script = 'test -f "$1" && test ! -L "$1" && head -c "$2" -- "$1"'
+        read = await self._exec(container_id, ["sh", "-c", script, "sh", path, str(limit)], max_output=limit)
+        return read.stdout if read.exit_code == 0 else None
 
     async def has_variables(self, container_id: str) -> bool:
         """Whether the sandbox's kept interpreter is still alive."""

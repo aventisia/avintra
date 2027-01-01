@@ -516,6 +516,7 @@ public class CodeAuditService : ICodeAuditService
                        entry.CodeTruncated,
                        entry.WorkspaceReset,
                        entry.Files,
+                       entry.InputNames,
                        entry.Code,
                        entry.Error,
                    };
@@ -542,6 +543,7 @@ public class CodeAuditService : ICodeAuditService
                 CodeTruncated = row.CodeTruncated,
                 WorkspaceReset = row.WorkspaceReset,
                 Files = string.Join("\n", row.Files),
+                InputNames = string.Join("\n", row.InputNames),
                 Code = row.Code,
                 Error = row.Error,
             };
