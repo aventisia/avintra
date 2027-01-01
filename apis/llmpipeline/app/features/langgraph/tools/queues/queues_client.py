@@ -14,8 +14,8 @@ from app.core.config import settings, workspace_api_url
 from app.features.auth.authenticated_user import User
 from app.features.langgraph.tools.tool_config_utils import field
 
-QUEUES_TOOL_ROOT = "queues"
-TOOL_QUEUES_HEADER = "X-Queue-Tool-Queues"
+QUEUES_TOOL_ROOT = "avintra_queues"
+TOOL_AGENT_HEADER = "X-Queue-Tool-Agent"
 TOOL_ACTIONS_HEADER = "X-Queue-Tool-Actions"
 
 GET_QUEUE = "get_queue"
@@ -68,40 +68,24 @@ def is_queue_tool_name(tool_name: str) -> bool:
     return any(tool_name == f"{QUEUES_TOOL_ROOT}_{action}" for action in QUEUE_TOOL_ACTIONS)
 
 
-def resolve_queue_tool_queues(tool_config: list[Any] | None, action: str) -> list[str]:
-    configured = False
-    queues: list[str] = []
-    seen: set[str] = set()
+def require_queue_tool_action(tool_config: list[Any] | None, action: str) -> None:
     for config in tool_config or []:
         root = str(field(config, "tool", "") or "").strip().lower()
         if root != QUEUES_TOOL_ROOT:
             continue
-        actions = field(config, "actions", []) or []
-        if not any(
-            str(field(entry, "action", "") or "").strip() == action
-            for entry in actions
-        ):
-            continue
-        configured = True
-        for queue in field(config, "queues", []) or []:
-            name = str(queue or "").strip()
-            if name and name.casefold() not in seen:
-                seen.add(name.casefold())
-                queues.append(name)
-    if not configured:
-        raise QueueToolError(
-            f"The Queues action '{action}' is not configured for this agent."
-        )
-    if not queues:
-        raise QueueToolError("No queues are selected for the Queues tool.")
-    return queues
+        for entry in field(config, "actions", []) or []:
+            if str(field(entry, "action", "") or "").strip() == action:
+                return
+    raise QueueToolError(
+        f"The Avintra Queues action '{action}' is not configured for this agent."
+    )
 
 
 async def execute_queue_tool_call(
     action: str,
     args: dict[str, Any],
     user: User,
-    queues: list[str],
+    agent_id: str,
 ) -> str:
     if action not in QUEUE_TOOL_ACTIONS:
         raise QueueToolError(f"Unknown Queues action '{action}'.")
@@ -111,7 +95,7 @@ async def execute_queue_tool_call(
     headers = {
         "Authorization": f"Bearer {user.access_token}",
         "X-Env-Type": user.env_type or "dev",
-        TOOL_QUEUES_HEADER: _encode_header(queues),
+        TOOL_AGENT_HEADER: agent_id,
         TOOL_ACTIONS_HEADER: _encode_header([action]),
     }
     if user.space_id:
@@ -119,7 +103,7 @@ async def execute_queue_tool_call(
     if user.queue_run_claim:
         headers["X-Queue-Run-Claim"] = user.queue_run_claim
 
-    method, path, payload = await _build_request(action, args, user, queues)
+    method, path, payload = await _build_request(action, args, user, agent_id)
     base_url = f"{workspace_api_url().rstrip('/')}/queue/tool"
     try:
         async with httpx.AsyncClient(
@@ -145,10 +129,10 @@ async def _build_request(
     action: str,
     args: dict[str, Any],
     user: User,
-    queues: list[str],
+    agent_id: str,
 ) -> tuple[str, str, dict[str, Any] | None]:
     if action == GET_QUEUE:
-        queue_name = _require_selected_queue(args, queues)
+        queue_name = _require_queue_name(args)
         return "GET", f"/by-name/{_quote(queue_name)}", None
 
     if action == GET_WORK_ITEM_BY_ID:
@@ -158,7 +142,7 @@ async def _build_request(
         return "DELETE", f"/workitem/{_parse_guid(args, 'work_item_id')}", None
 
     if action == CREATE_WORK_ITEM:
-        queue_name = _require_selected_queue(args, queues)
+        queue_name = _require_queue_name(args)
         payload: dict[str, Any] = {
             "queueName": queue_name,
             "workItemData": _work_item_data_text(args.get("work_item_data"), required=True),
@@ -171,7 +155,7 @@ async def _build_request(
         return "POST", "/workitem", payload
 
     if action == GET_WORK_ITEMS:
-        queue_name = _require_selected_queue(args, queues)
+        queue_name = _require_queue_name(args)
         payload = {
             "queueName": queue_name,
             "status": _optional_text(args.get("status")),
@@ -183,7 +167,7 @@ async def _build_request(
         return "POST", "/workitem/list", payload
 
     if action == GET_NEXT_WORK_ITEM:
-        queue_name = _require_selected_queue(args, queues)
+        queue_name = _require_queue_name(args)
         payload = {
             "queueName": queue_name,
             "status": _optional_text(args.get("status")),
@@ -194,7 +178,7 @@ async def _build_request(
 
     if action == ROUTE_WORK_ITEM:
         work_item_id = _parse_guid(args, "work_item_id")
-        queue_name = _require_selected_queue(args, queues)
+        queue_name = _require_queue_name(args)
         return "PUT", "/workitem/route", {
             "id": work_item_id,
             "queueName": queue_name,
@@ -202,7 +186,7 @@ async def _build_request(
 
     if action == UPDATE_WORK_ITEM:
         work_item_id = _parse_guid(args, "work_item_id")
-        existing = await _get_existing_work_item(work_item_id, user, queues)
+        existing = await _get_existing_work_item(work_item_id, user, agent_id)
         if existing is None:
             raise QueueToolError("Work item not found.")
         payload: dict[str, Any] = {"id": work_item_id}
@@ -229,13 +213,13 @@ async def _build_request(
 async def _get_existing_work_item(
     work_item_id: str,
     user: User,
-    queues: list[str],
+    agent_id: str,
 ) -> dict[str, Any] | None:
     # The backing update overwrites omitted description and user-modified flags, so read the current item first.
     headers = {
         "Authorization": f"Bearer {user.access_token}",
         "X-Env-Type": user.env_type or "dev",
-        TOOL_QUEUES_HEADER: _encode_header(queues),
+        TOOL_AGENT_HEADER: agent_id,
         TOOL_ACTIONS_HEADER: _encode_header([UPDATE_WORK_ITEM, GET_WORK_ITEM_BY_ID]),
     }
     if user.space_id:
@@ -255,14 +239,10 @@ async def _get_existing_work_item(
     return data if isinstance(data, dict) else None
 
 
-def _require_selected_queue(args: dict[str, Any], queues: list[str]) -> str:
+def _require_queue_name(args: dict[str, Any]) -> str:
     name = str(args.get("queue_name") or "").strip()
     if not name:
         raise QueueToolError("A queue name is required.")
-    if name.casefold() not in {queue.casefold() for queue in queues}:
-        raise QueueToolError(
-            f"Queue '{name}' is not one of the queues selected for this agent."
-        )
     return name
 
 

@@ -20,7 +20,10 @@ public static class ToolOperationHelpers
     // IMPORTANT NOTE: keep these in sync with BUILTIN_TOOL_NAMES in
     // apis/llmpipeline/app/features/langgraph/tools/tool_loader.py; custom
     // actions with one of these names must never be offered.
-    private static readonly HashSet<string> BuiltInActionNames = new(StringComparer.OrdinalIgnoreCase)
+    private static readonly HashSet<string> BuiltInActionNames = new(
+        QueuesToolHelpers.GetOperations()
+            .Select(operation => $"{QueuesToolHelpers.ToolName}_{operation.OperationId}"),
+        StringComparer.OrdinalIgnoreCase)
     {
         "translate_text",
         "outlook_send_email",

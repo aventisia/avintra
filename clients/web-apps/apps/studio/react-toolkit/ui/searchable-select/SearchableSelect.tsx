@@ -23,6 +23,8 @@ import {
 
 export type ISearchableSelectOption = ISelectOption & {
   icon?: string;
+  /** Shown instead of the shared `fallbackIcon` when this option has no `icon`. */
+  fallbackIcon?: React.ReactNode;
 };
 
 type SearchableSelectProps = {
@@ -115,7 +117,7 @@ export const SearchableSelect = ({
                 alt=""
               />
             ) : (
-              selectedOption && fallbackIcon
+              selectedOption && (selectedOption.fallbackIcon ?? fallbackIcon)
             )}
             <span className="line-clamp-1">{selectedOption?.label ?? placeholder}</span>
           </span>
@@ -170,7 +172,7 @@ export const SearchableSelect = ({
                               alt=""
                             />
                           ) : (
-                            fallbackIcon
+                            (option.fallbackIcon ?? fallbackIcon)
                           )}
                           <span>{option.label}</span>
                         </div>

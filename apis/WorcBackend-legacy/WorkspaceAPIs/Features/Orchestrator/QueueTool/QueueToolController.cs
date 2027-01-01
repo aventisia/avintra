@@ -9,13 +9,25 @@ public class QueueToolController : BaseApiController
 {
     private readonly IQueueTableService _queueTableService;
     private readonly IQueueWorkItemService _queueWorkItemService;
+    private readonly IUnitOfWork _unitOfWork;
+    private readonly ICurrentTenantService _currentTenantService;
+    private readonly IResourceUserAccessService _resourceUserAccessService;
+    private readonly EnvironmentConfig _environmentConfig;
 
     public QueueToolController(
         IQueueTableService queueTableService,
-        IQueueWorkItemService queueWorkItemService)
+        IQueueWorkItemService queueWorkItemService,
+        IUnitOfWork unitOfWork,
+        ICurrentTenantService currentTenantService,
+        IResourceUserAccessService resourceUserAccessService,
+        EnvironmentConfig environmentConfig)
     {
         _queueTableService = queueTableService;
         _queueWorkItemService = queueWorkItemService;
+        _unitOfWork = unitOfWork;
+        _currentTenantService = currentTenantService;
+        _resourceUserAccessService = resourceUserAccessService;
+        _environmentConfig = environmentConfig;
     }
 
     /// <summary>
@@ -25,7 +37,7 @@ public class QueueToolController : BaseApiController
     [AllowVoiceWorker]
     public async Task<ActionResult<ServiceResponse<QueuesTableDto>>> GetQueueByName(string queueName)
     {
-        var scopeError = ValidateToolScope(QueuesToolHelpers.GetQueueAction);
+        var scopeError = await ValidateToolScopeAsync(QueuesToolHelpers.GetQueueAction);
         if (scopeError is not null)
         {
             return scopeError;
@@ -41,7 +53,9 @@ public class QueueToolController : BaseApiController
     [AllowVoiceWorker]
     public async Task<ActionResult<ServiceResponse<QueueWorkItemDto>>> GetWorkItemById(Guid workItemId)
     {
-        var scopeError = ValidateToolScope(QueuesToolHelpers.GetWorkItemByIdAction);
+        var scopeError = await ValidateToolScopeAsync(
+            QueuesToolHelpers.GetWorkItemByIdAction,
+            QueuesToolHelpers.UpdateWorkItemAction);
         if (scopeError is not null)
         {
             return scopeError;
@@ -57,7 +71,7 @@ public class QueueToolController : BaseApiController
     [AllowVoiceWorker]
     public async Task<ActionResult<ServiceResponse<QueueWorkItemDto>>> InsertWorkItems([FromBody] QueueWorkItemDto queueWorkItemDto)
     {
-        var scopeError = ValidateToolScope(QueuesToolHelpers.CreateWorkItemAction);
+        var scopeError = await ValidateToolScopeAsync(QueuesToolHelpers.CreateWorkItemAction);
         if (scopeError is not null)
         {
             return scopeError;
@@ -73,7 +87,7 @@ public class QueueToolController : BaseApiController
     [AllowVoiceWorker]
     public async Task<ActionResult<ServiceResponse<IEnumerable<QueueWorkItemDto>>>> GetQueueWorkItems([FromBody] QueueFilterRequestDto queueFilterRequestDto)
     {
-        var scopeError = ValidateToolScope(QueuesToolHelpers.GetWorkItemsAction);
+        var scopeError = await ValidateToolScopeAsync(QueuesToolHelpers.GetWorkItemsAction);
         if (scopeError is not null)
         {
             return scopeError;
@@ -89,7 +103,7 @@ public class QueueToolController : BaseApiController
     [AllowVoiceWorker]
     public async Task<ActionResult<ServiceResponse<QueueWorkItemDto>>> GetNextQueueWorkItem([FromBody] QueueFilterRequestDto queueFilterRequestDto)
     {
-        var scopeError = ValidateToolScope(QueuesToolHelpers.GetNextWorkItemAction);
+        var scopeError = await ValidateToolScopeAsync(QueuesToolHelpers.GetNextWorkItemAction);
         if (scopeError is not null)
         {
             return scopeError;
@@ -105,7 +119,7 @@ public class QueueToolController : BaseApiController
     [AllowVoiceWorker]
     public async Task<ActionResult<ServiceResponse<QueueWorkItemDto>>> UpdateWorkItem([FromBody] QueueWorkItemDto queueWorkItemDto)
     {
-        var scopeError = ValidateToolScope(QueuesToolHelpers.UpdateWorkItemAction);
+        var scopeError = await ValidateToolScopeAsync(QueuesToolHelpers.UpdateWorkItemAction);
         if (scopeError is not null)
         {
             return scopeError;
@@ -121,7 +135,7 @@ public class QueueToolController : BaseApiController
     [AllowVoiceWorker]
     public async Task<ActionResult<ServiceResponse<bool>>> RouteWorkItem([FromBody] RouteQueueWorkItemRequestDto routeQueueWorkItemRequestDto)
     {
-        var scopeError = ValidateToolScope(QueuesToolHelpers.RouteWorkItemAction);
+        var scopeError = await ValidateToolScopeAsync(QueuesToolHelpers.RouteWorkItemAction);
         if (scopeError is not null)
         {
             return scopeError;
@@ -137,7 +151,7 @@ public class QueueToolController : BaseApiController
     [AllowVoiceWorker]
     public async Task<ActionResult<ServiceResponse<bool>>> DeleteWorkItem(Guid workItemId)
     {
-        var scopeError = ValidateToolScope(QueuesToolHelpers.DeleteWorkItemAction);
+        var scopeError = await ValidateToolScopeAsync(QueuesToolHelpers.DeleteWorkItemAction);
         if (scopeError is not null)
         {
             return scopeError;
@@ -146,18 +160,35 @@ public class QueueToolController : BaseApiController
         return ResultHelper(await _queueWorkItemService.RemoveWorkItemAsync(workItemId));
     }
 
-    private ActionResult? ValidateToolScope(string action)
+    private async Task<ActionResult?> ValidateToolScopeAsync(params string[] actions)
     {
         var allowedActions = QueueAccessHelpers.GetToolAllowedActions(HttpContext);
-        if (allowedActions is null || !allowedActions.Contains(action))
+        if (allowedActions is null || !allowedActions.Contains(actions[0]))
         {
             return PlainTextError(403, "This queue action is not enabled for the agent.");
         }
 
-        var allowedQueues = QueueAccessHelpers.GetToolAllowedQueueNames(HttpContext);
-        if (allowedQueues is null || allowedQueues.Count == 0)
+        var grant = await QueueToolGrantHelpers.ResolveAsync(
+            HttpContext,
+            _unitOfWork,
+            _resourceUserAccessService,
+            _environmentConfig,
+            _currentTenantService.CurrentTenantId,
+            _currentTenantService.CurrentEnvType,
+            actions);
+        if (grant is null)
         {
-            return PlainTextError(403, "No queues are selected for the agent.");
+            return PlainTextError(403, "This agent's queue action is not available to you.");
+        }
+
+        var agentQueueIds = await QueueAccessHelpers.ApplyAgentGrantAsync(
+            HttpContext,
+            _unitOfWork,
+            grant,
+            _currentTenantService.CurrentEnvType);
+        if (agentQueueIds.Count == 0)
+        {
+            return PlainTextError(403, "No queues are available to this agent under Agent access.");
         }
 
         return null;

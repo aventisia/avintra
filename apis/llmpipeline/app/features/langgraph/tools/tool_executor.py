@@ -24,7 +24,7 @@ from app.features.langgraph.tools.queues.queues_client import (
     QueueToolError,
     execute_queue_tool_call,
     is_queue_tool_name,
-    resolve_queue_tool_queues,
+    require_queue_tool_action,
 )
 from app.features.langgraph.tools.sandbox.attachment_staging_ee import attachments_in
 from app.features.langgraph.tools.sandbox.automation_ee import (
@@ -341,11 +341,16 @@ class ToolExecutor:
 
         action = tool_name.removeprefix(f"{QUEUES_TOOL_ROOT}_")
         try:
-            queues = resolve_queue_tool_queues(
+            require_queue_tool_action(
                 self._request.tool_config if self._request is not None else None,
                 action,
             )
-            content = await execute_queue_tool_call(action, args, self._user, queues)
+            agent_id = str(
+                getattr(self._request, "flow_version_id", None)
+                or getattr(self._request, "ref_id", "")
+                or ""
+            )
+            content = await execute_queue_tool_call(action, args, self._user, agent_id)
         except QueueToolError as exc:
             return tool_message(
                 str(exc),

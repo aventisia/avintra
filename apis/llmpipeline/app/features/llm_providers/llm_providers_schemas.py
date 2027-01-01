@@ -28,7 +28,6 @@ class ToolConfig(BaseModel):
     user_tool_id: Optional[str] = None    # Home chat user catalog entry (ai_UserTools.Id)
     mentioned: bool = False    # Home chat: the user forced this tool with @ in the message
     actions: List[ToolAction]    # List of permitted actions for this tool
-    queues: Optional[List[str]] = None    # Chosen queue names for the built-in Queues tool
     source: Optional[Literal["custom", "platform"]] = None    # Entity the tool is resolved from; absent tries the custom store first, then enabled platform tools
 
 

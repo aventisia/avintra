@@ -22,6 +22,7 @@ BUILTIN_TOOL_NAMES = frozenset(
         "run_python",
         "run_skill_script",
         "save_automation",
+        *(tool.name for tool in QUEUE_TOOLS),
     }
 )
 _BUILTIN_TOOL_NAMES_CASEFOLD = frozenset(name.casefold() for name in BUILTIN_TOOL_NAMES)
@@ -48,7 +49,7 @@ def load_platform_tools(
 
         - outlook_send_email: Outlook mail integration.
 
-        - queues_*: Built-in Queue Management actions on the agent's selected queues.
+        - avintra_queues_*: Built-in Queue Management actions on the agent's queues.
 
         - workspace_navigate: Shows a button that opens a Workspace page.
 
