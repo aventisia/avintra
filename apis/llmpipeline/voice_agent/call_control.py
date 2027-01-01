@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import asyncio
+import time
 from collections.abc import Callable
 from typing import Any
 
@@ -22,7 +23,7 @@ class CallController:
         *,
         on_end: Callable[[str], None] | None = None,
         set_audio_enabled: Callable[[bool], None] | None = None,
-        interrupt_agent: Callable[[], None] | None = None,
+        interrupt_agent: Callable[[], Any] | None = None,
         speak: Callable[[], None] | None = None,
         is_passive: Callable[[], bool] | None = None,
         hold_allowed: Callable[[], bool] | None = None,
@@ -34,6 +35,7 @@ class CallController:
         self._is_passive = is_passive or (lambda: False)
         self._hold_allowed = hold_allowed or (lambda: True)
         self._held = False
+        self._silenced_since: float | None = None
         self._hold_duration: float | None = None
         self._hold_deadline: float | None = None
         self._hold_remaining: float | None = None
@@ -46,6 +48,12 @@ class CallController:
         self._caller_speaking = False
         self._agent_speaking = False
         self._awaiting_response = False
+
+    @property
+    def silenced_since(self) -> float | None:
+        """Wall-clock time the current hold or hang-up silenced the agent."""
+
+        return self._silenced_since
 
     @property
     def held(self) -> bool:
@@ -153,6 +161,7 @@ class CallController:
         self._held = True
         self._hold_duration = hold_duration
         self._hold_remaining = None
+        self._mark_silenced()
         self._mute_and_interrupt()
         if self._hold_duration is not None:
             self._schedule_hold(self._hold_duration)
@@ -166,6 +175,7 @@ class CallController:
         self._cancel_task("_no_response_task")
         self._cancel_task("_hold_task")
         self._hold_deadline = None
+        self._mark_silenced()
         if reason == "user_initiated":
             self._mute_and_interrupt()
         if self._on_end is not None:
@@ -273,6 +283,7 @@ class CallController:
         if not self._held:
             return False
         self._held = False
+        self._silenced_since = None
         self._hold_duration = None
         self._hold_deadline = None
         self._hold_remaining = None
@@ -295,17 +306,32 @@ class CallController:
                 logger.exception("[voice-agent] hold resume notice failed")
         return True
 
+    def _mark_silenced(self) -> None:
+        if self._silenced_since is None:
+            self._silenced_since = time.time()
+
     def _mute_and_interrupt(self) -> None:
-        if self._set_audio_enabled is not None:
-            try:
-                self._set_audio_enabled(False)
-            except Exception:
-                logger.exception("[voice-agent] muting call audio failed")
+        interrupted: Any = None
         if self._interrupt_agent is not None:
             try:
-                self._interrupt_agent()
+                interrupted = self._interrupt_agent()
             except Exception:
                 logger.exception("[voice-agent] interrupting call speech failed")
+        # IMPORTANT NOTE: muting detaches LiveKit's playback tracking, so mute only
+        # once the cut-off reply is reported, or its transcript (which times the
+        # recording redaction) would include words that never played.
+        if isinstance(interrupted, asyncio.Future) and not interrupted.done():
+            interrupted.add_done_callback(lambda _: self._mute())
+            return
+        self._mute()
+
+    def _mute(self) -> None:
+        if self._set_audio_enabled is None or not (self._held or self._ended):
+            return
+        try:
+            self._set_audio_enabled(False)
+        except Exception:
+            logger.exception("[voice-agent] muting call audio failed")
 
     def _arm_inactivity(self) -> None:
         if (
