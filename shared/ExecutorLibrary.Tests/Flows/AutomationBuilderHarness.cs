@@ -43,6 +43,10 @@ public static class AutomationBuilderHarness
         + Test("Community and people without edit access are refused", OthersAreRefused)
         + Test("a canvas that loops back is refused, not walked", LoopingCanvasIsRefused)
         + Test("collapsed group edges and empty canvases are read correctly", StudioCanvasQuirks)
+        + Test("a changed collapsed group is opened", ChangedGroupIsOpened)
+        + Test("a group that loses its first step is ungrouped", GroupWithoutHeadIsUngrouped)
+        + Test("a group left alone stays collapsed", UntouchedGroupStaysCollapsed)
+        + Test("steps are laid out left to right", LaysOutLeftToRight)
         + Test("braces around a reference can't form a calculation", SplitBracesAreRefused)
         + Test("secrets are caught by the name they are given", NamedSecretsAreRefused)
         + Test("only a person changes password settings", SecretSettingsStay)
@@ -422,6 +426,138 @@ public static class AutomationBuilderHarness
         var empty = new AutomationEditor(new AutomationContent("""{"nodes":[],"edges":[]}""", null, null), Resources());
         AssertClean(empty);
         AssertEqual(0, empty.Describe().Count);
+    }
+
+    private static void ChangedGroupIsOpened()
+    {
+        var (content, root) = WithCollapsedGroup();
+        var (before, head, hidden, after) = (root[0], root[1], root[2], root[3]);
+
+        var inside = Grouped(content, $$$$"""[{"op":"add","after":"{{{{head}}}}","step":{"type":"wait","name":"New","settings":{"Seconds":"1"}}}]""");
+        AssertGroup(inside, expanded: true, inside.Sequence(inside.RootId).GetRange(1, 3));
+
+        var behind = Grouped(content, $$$$"""[{"op":"add","after":"{{{{hidden}}}}","step":{"type":"wait","name":"New","settings":{"Seconds":"1"}}}]""");
+        AssertGroup(behind, expanded: true, [head, hidden]);
+
+        AssertGroup(Grouped(content, $$$$"""[{"op":"remove","stepId":"{{{{hidden}}}}"}]"""), expanded: true, [head]);
+        AssertGroup(Grouped(content, $$$$"""[{"op":"remove","stepId":"{{{{after}}}}"}]"""), expanded: true, [head, hidden]);
+        AssertGroup(Grouped(content, $$$$"""[{"op":"move","stepId":"{{{{hidden}}}}","after":"{{{{after}}}}"}]"""), expanded: true, [head]);
+        AssertGroup(Grouped(content, $$$$"""[{"op":"move","stepId":"{{{{before}}}}","after":"{{{{head}}}}"}]"""),
+            expanded: true, [head, before, hidden]);
+    }
+
+    private static void GroupWithoutHeadIsUngrouped()
+    {
+        var (content, root) = WithCollapsedGroup();
+        var (head, hidden, after) = (root[1], root[2], root[3]);
+
+        AssertGroup(Grouped(content, $$$$"""[{"op":"remove","stepId":"{{{{head}}}}"}]"""), expanded: true, []);
+        var moved = Grouped(content, $$$$"""[{"op":"move","stepId":"{{{{head}}}}","after":"{{{{after}}}}"}]""");
+        AssertGroup(moved, expanded: true, []);
+        AssertTrue(moved.Node(hidden)!["data"]!["groupId"] == null, "ungrouped");
+    }
+
+    private static void UntouchedGroupStaysCollapsed()
+    {
+        var (content, root) = WithCollapsedGroup();
+        var (before, head, hidden) = (root[0], root[1], root[2]);
+
+        AssertGroup(Grouped(content, $$$$"""[{"op":"add","inside":"start","step":{"type":"wait","name":"New","settings":{"Seconds":"1"}}}]"""),
+            expanded: false, [head, hidden]);
+        AssertGroup(Grouped(content, $$$$"""[{"op":"change","stepId":"{{{{hidden}}}}","label":"Rest"}]"""),
+            expanded: false, [head, hidden]);
+        AssertGroup(Grouped(content, $$$$"""[{"op":"remove","stepId":"{{{{before}}}}"}]"""), expanded: false, [head, hidden]);
+    }
+
+    private static void LaysOutLeftToRight()
+    {
+        var canvas = AutomationCanvas.Parse(Build("""
+            [{"type":"wait","name":"A","settings":{"Seconds":"1"}},
+             {"type":"router","name":"Route","branches":[{"label":"Big","conditions":[[{"FirstValue":"1","ComparisonOperator":"GreaterThan","SecondValue":"0"}]],
+               "steps":[{"type":"wait","name":"B","settings":{"Seconds":"1"}}]}]}]
+            """).Content.ReactFlowObject);
+        var root = canvas.Sequence(canvas.RootId);
+        var branches = canvas.SequencesOf(root[1]);
+
+        double X(string id) => canvas.Node(id)!["position"]!["x"]!.GetValue<double>();
+        double Y(string id) => canvas.Node(id)!["position"]!["y"]!.GetValue<double>();
+
+        AssertTrue(X(canvas.RootId) < X(root[0]) && X(root[0]) < X(root[1]), "steps advance to the right");
+        AssertEqual(Y(root[0]), Y(root[1]));
+        AssertEqual(X(branches[0]), X(branches[1]));
+        AssertTrue(Y(branches[0]) < Y(branches[1]), "branches are stacked");
+        AssertTrue(canvas.Nodes.Where(node => node["parentId"] == null)
+            .All(node => node["sourcePosition"]?.ToString() == "right" && node["targetPosition"]?.ToString() == "left"),
+            "handles face along the flow");
+    }
+
+    /// <summary>Four steps with the second and third grouped and collapsed, as Studio saves them.</summary>
+    private static (AutomationContent Content, List<string> Steps) WithCollapsedGroup()
+    {
+        var content = Build("""
+            [{"type":"wait","name":"A","settings":{"Seconds":"1"}},
+             {"type":"wait","name":"B","settings":{"Seconds":"1"}},
+             {"type":"wait","name":"C","settings":{"Seconds":"1"}},
+             {"type":"wait","name":"D","settings":{"Seconds":"1"}}]
+            """).Content;
+        var canvas = AutomationCanvas.Parse(content.ReactFlowObject);
+        var root = canvas.Sequence(canvas.RootId);
+        var flow = JsonNode.Parse(content.ReactFlowObject!)!;
+
+        foreach (var node in flow["nodes"]!.AsArray().Select(node => node!.AsObject()))
+        {
+            var id = AutomationCanvas.Id(node);
+            if (id != root[1] && id != root[2])
+                continue;
+
+            node["data"]!["groupId"] = "group-1";
+            if (id == root[2])
+            {
+                node["hidden"] = true;
+                continue;
+            }
+
+            node["data"]!["isGroupHead"] = true;
+            node["data"]!["isExpanded"] = false;
+            node["data"]!["count"] = 2;
+        }
+
+        flow["edges"]!.AsArray().Add(new JsonObject
+        {
+            ["id"] = $"temp-group-1-{root[3]}",
+            ["source"] = root[1],
+            ["target"] = root[3],
+            ["data"] = new JsonObject { ["isTemporary"] = true, ["groupId"] = "group-1" },
+        });
+
+        return (content with { ReactFlowObject = flow.ToJsonString() }, root);
+    }
+
+    private static AutomationCanvas Grouped(AutomationContent content, string operations)
+    {
+        var editor = Edit(content, operations);
+        AssertClean(editor);
+        return AutomationCanvas.Parse(editor.Content.ReactFlowObject);
+    }
+
+    private static void AssertGroup(AutomationCanvas canvas, bool expanded, List<string> steps)
+    {
+        var members = canvas.Nodes.Where(node => node["data"]?["groupId"] != null).ToList();
+        AssertEqual(
+            string.Join(",", steps.Order()),
+            string.Join(",", members.Where(AutomationCanvas.IsStep).Select(AutomationCanvas.Id).Order()));
+
+        var hidden = canvas.Nodes.Where(node => node["hidden"]?.GetValue<bool>() == true).ToList();
+        var temporary = canvas.Edges.Count(edge => edge["data"]?["isTemporary"] != null);
+        AssertEqual(expanded ? 0 : steps.Count - 1, hidden.Count);
+        AssertEqual(expanded ? 0 : 1, temporary);
+
+        if (steps.Count > 0)
+        {
+            var head = members.Single(node => node["data"]!["isGroupHead"]?.GetValue<bool>() == true);
+            AssertEqual(expanded, head["data"]!["isExpanded"]!.GetValue<bool>());
+            AssertEqual(steps.Count, head["data"]!["count"]!.GetValue<int>());
+        }
     }
 
     private static void SplitBracesAreRefused()

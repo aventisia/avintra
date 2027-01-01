@@ -5,7 +5,7 @@ namespace WorkspaceAPIs.Helpers;
 /// The Studio canvas of one automation. Steps form sequences that start at the Start step, a loop body
 /// or a Router branch; every change splices a sequence the way Studio's own editor does.
 /// </summary>
-public sealed class AutomationCanvas
+public sealed partial class AutomationCanvas
 {
     public const string TriggerType = "triggerNode";
     public const string RouterType = "conditionalNode";
@@ -22,9 +22,9 @@ public sealed class AutomationCanvas
 
     private const int MaxDepth = 32;
 
-    private const double ColumnWidth = 192;
-    private const double ColumnGap = 132;
-    private const double RowGap = 64;
+    private const double LaneHeight = 64;
+    private const double LaneGap = 132;
+    private const double RankGap = 64;
 
     private readonly JsonObject _canvas;
 
@@ -45,7 +45,7 @@ public sealed class AutomationCanvas
             ["description"] = "Start your flow clicking the execute button",
             ["icon"] = "ManualTriggerIcon",
         });
-        trigger["sourcePosition"] = "bottom";
+        trigger["sourcePosition"] = "right";
         trigger["deletable"] = false;
 
         var canvas = new AutomationCanvas(new JsonObject
@@ -442,71 +442,71 @@ public sealed class AutomationCanvas
 
     public static JsonObject NewStep(string type, JsonObject data) => NewNode(type, data);
 
-    /// <summary>Lays the steps out top to bottom, with branches side by side.</summary>
+    /// <summary>Lays the steps out left to right, with branches one below the other.</summary>
     public void Layout()
     {
         var root = Node(RootId)!;
-        Place(root, RowGap / 2, 0);
-        PlaceSequence(Id(root), RowGap / 2, Size(root).Height + RowGap);
+        Place(root, 0, LaneHeight / 2);
+        PlaceSequence(Id(root), Size(root).Width + RankGap, LaneHeight / 2);
     }
 
-    private double PlaceSequence(string startId, double centerX, double y)
+    private double PlaceSequence(string startId, double x, double centerY)
     {
         RuntimeHelpers.EnsureSufficientExecutionStack();
         var last = startId;
         foreach (var stepId in Sequence(startId))
         {
-            y = PlaceStep(stepId, centerX, y) + RowGap;
+            x = PlaceStep(stepId, x, centerY) + RankGap;
             last = ExitOf(stepId);
         }
 
         var tail = ChainEdge(last) is { } edge ? Node(edge["target"]!.GetValue<string>()) : null;
         if (TypeOf(tail) is PlusType or PlusFirstType)
         {
-            Place(tail!, centerX, y);
-            y += Size(tail!).Height + RowGap;
+            Place(tail!, x, centerY);
+            x += Size(tail!).Width + RankGap;
         }
         else if (TypeOf(tail) == FlowEndType)
         {
-            Place(tail!, centerX, y);
+            Place(tail!, x, centerY);
         }
 
-        return y;
+        return x;
     }
 
-    private double PlaceStep(string stepId, double centerX, double y)
+    private double PlaceStep(string stepId, double x, double centerY)
     {
         var node = Node(stepId)!;
-        Place(node, centerX, y);
-        var bottom = y + Size(node).Height;
+        Place(node, x, centerY);
+        var right = x + Size(node).Width;
         var sequences = SequencesOf(stepId);
         if (sequences.Count == 0)
-            return bottom;
+            return right;
 
-        var widths = sequences.Select(Width).ToList();
-        var left = centerX - (widths.Sum() + ColumnGap * (widths.Count - 1)) / 2;
-        var ends = new List<(string Start, double CenterX, double Y)>();
+        var heights = sequences.Select(Height).ToList();
+        var top = centerY - (heights.Sum() + LaneGap * (heights.Count - 1)) / 2;
+        var ends = new List<(string Start, double CenterY, double X)>();
 
         for (var index = 0; index < sequences.Count; index++)
         {
-            var column = left + widths[index] / 2;
+            var lane = top + heights[index] / 2;
             var start = Node(sequences[index])!;
-            Place(start, column, bottom + RowGap);
-            ends.Add((sequences[index], column,
-                PlaceSequence(sequences[index], column, bottom + RowGap * 2 + Size(start).Height)));
-            left += widths[index] + ColumnGap;
+            Place(start, right + RankGap, lane);
+            ends.Add((sequences[index], lane,
+                PlaceSequence(sequences[index], right + RankGap * 2 + Size(start).Width, lane)));
+            top += heights[index] + LaneGap;
         }
 
-        var endY = ends.Max(end => end.Y);
-        foreach (var (start, column, _) in ends)
+        var endX = ends.Max(end => end.X);
+        foreach (var (start, lane, _) in ends)
         {
             if (BranchEndOf(start) is { } end)
-                Place(end, column, endY);
+                Place(end, endX, lane);
         }
 
         var merge = Node(ExitOf(stepId))!;
-        Place(merge, centerX, endY + RowGap);
-        return endY + RowGap + Size(merge).Height;
+        Place(merge, endX + RankGap, centerY);
+        return endX + RankGap + Size(merge).Width;
     }
 
     private JsonObject? BranchEndOf(string startId)
@@ -521,16 +521,16 @@ public sealed class AutomationCanvas
         return TypeOf(next) == BranchEndType ? next : null;
     }
 
-    private double Width(string startId) =>
+    private double Height(string startId) =>
         Sequence(startId)
             .Select(stepId =>
             {
                 var sequences = SequencesOf(stepId);
                 return sequences.Count == 0
-                    ? ColumnWidth
-                    : sequences.Sum(Width) + ColumnGap * (sequences.Count - 1);
+                    ? LaneHeight
+                    : sequences.Sum(Height) + LaneGap * (sequences.Count - 1);
             })
-            .Append(ColumnWidth)
+            .Append(LaneHeight)
             .Max();
 
     private static (double Width, double Height) Size(JsonObject node) => TypeOf(node) switch
@@ -543,11 +543,15 @@ public sealed class AutomationCanvas
         _ => (64, 64),
     };
 
-    private static void Place(JsonObject node, double centerX, double y)
+    private static void Place(JsonObject node, double x, double centerY)
     {
         // IMPORTANT NOTE: a node with a parent is positioned relative to it, so it moves with the parent.
-        if (node["parentId"] == null)
-            node["position"] = Position(centerX - Size(node).Width / 2, y);
+        if (node["parentId"] != null)
+            return;
+
+        node["position"] = Position(x, centerY - Size(node).Height / 2);
+        node["sourcePosition"] = "right";
+        node["targetPosition"] = "left";
     }
 
     private JsonArray List(string name) =>
@@ -582,7 +586,7 @@ public sealed class AutomationCanvas
     {
         var plus = NewSupport(PlusFirstType);
         plus.Remove("className");
-        plus["position"] = Position(0, 150);
+        plus["position"] = Position(150, 0);
         AddNodes(plus);
 
         var edge = CustomEdge(triggerId, Id(plus));

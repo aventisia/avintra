@@ -86,7 +86,10 @@ public sealed partial class AutomationEditor
         }
 
         if (_restructured)
+        {
+            _canvas.Regroup(_groups, _movedSteps);
             _canvas.Layout();
+        }
     }
 
     private (Dictionary<string, HashSet<string>> Visible, HashSet<string> InLoop) Scope()

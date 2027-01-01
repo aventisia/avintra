@@ -66,6 +66,8 @@ public sealed partial class AutomationEditor
     private readonly Dictionary<string, HashSet<string>> _usedBefore;
     private readonly HashSet<string> _written = [];
     private readonly HashSet<string> _moved = [];
+    private readonly HashSet<string> _movedSteps = [];
+    private readonly List<AutomationCanvas.Group> _groups;
     private int _added;
     private bool _restructured;
 
@@ -77,6 +79,7 @@ public sealed partial class AutomationEditor
         _variables = ParseArray(content?.FlowVariablesObject);
         _inputsOutputs = ParseArray(content?.InputOutputObject);
         _resources = resources;
+        _groups = _canvas.Groups();
         if (!_canvas.IsReadable())
         {
             Problems.Add(Unreadable);
