@@ -50,7 +50,7 @@ public class QueueWorkItemService : IQueueWorkItemService
             _unitOfWork,
             runClaim,
             _currentTenantService.CurrentSpaceId,
-            QueueAccessHelpers.GetToolAllowedQueueNames(_httpContextAccessor.HttpContext));
+            QueueAccessHelpers.GetToolAllowedQueueIds(_httpContextAccessor.HttpContext));
 
     private Task<Queue?> ResolveQueueForWriteAsync(Guid? queueId, string? queueName)
     {
@@ -738,7 +738,7 @@ public class QueueWorkItemService : IQueueWorkItemService
             }
 
             var access = await GetAccessAsync(resolvedQueue, await GetRunClaimAsync());
-            var isToolCall = QueueAccessHelpers.GetToolAllowedQueueNames(_httpContextAccessor.HttpContext) is not null;
+            var isToolCall = QueueAccessHelpers.GetToolAllowedQueueIds(_httpContextAccessor.HttpContext) is not null;
             if ((!QueueAccessHelpers.IsApiKeyRequest(_httpContextAccessor.HttpContext) || isToolCall) && !access.CanAdd)
             {
                 serviceResponse.StatusCode = 403;

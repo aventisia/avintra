@@ -8,24 +8,24 @@ from langchain_core.tools import tool
 
 
 @tool
-async def queues_get_queue(queue_name: str) -> dict:
+async def avintra_queues_get_queue(queue_name: str) -> dict:
     """Retrieve a queue's details, schema and statuses by name.
 
     Args:
-        queue_name: Exact name of one of the queues selected for this agent.
+        queue_name: Exact name of a queue this agent may use.
     """
 
     return {"status": "requires_backend_execution"}
 
 
 @tool
-async def queues_create_work_item(
+async def avintra_queues_create_work_item(
     queue_name: str,
     work_item_data: dict[str, Any],
     description: str | None = None,
     file_urls: list[str] | None = None,
 ) -> dict:
-    """Create a work item in a selected queue.
+    """Create a work item in one of the agent's queues.
 
     Args:
         queue_name: Exact name of the target queue.
@@ -38,7 +38,7 @@ async def queues_create_work_item(
 
 
 @tool
-async def queues_get_work_items(
+async def avintra_queues_get_work_items(
     queue_name: str,
     status: str | None = None,
     sort_by: str | None = None,
@@ -46,7 +46,7 @@ async def queues_get_work_items(
     top: int = 10,
     skip: int = 0,
 ) -> dict:
-    """List work items from a selected queue with optional status, sort and filter.
+    """List work items from one of the agent's queues with optional status, sort and filter.
 
     Args:
         queue_name: Exact name of the queue.
@@ -61,7 +61,7 @@ async def queues_get_work_items(
 
 
 @tool
-async def queues_get_next_work_item(
+async def avintra_queues_get_next_work_item(
     queue_name: str,
     status: str | None = None,
     sort_by: str | None = None,
@@ -80,8 +80,8 @@ async def queues_get_next_work_item(
 
 
 @tool
-async def queues_get_work_item_by_id(work_item_id: str) -> dict:
-    """Retrieve one work item by its ID from a selected queue.
+async def avintra_queues_get_work_item_by_id(work_item_id: str) -> dict:
+    """Retrieve one work item by its ID from one of the agent's queues.
 
     Args:
         work_item_id: Work item GUID.
@@ -91,14 +91,14 @@ async def queues_get_work_item_by_id(work_item_id: str) -> dict:
 
 
 @tool
-async def queues_update_work_item(
+async def avintra_queues_update_work_item(
     work_item_id: str,
     status: str | None = None,
     description: str | None = None,
     work_item_data: dict[str, Any] | None = None,
     file_urls: list[str] | None = None,
 ) -> dict:
-    """Update only the supplied details of a work item in a selected queue.
+    """Update only the supplied details of a work item in one of the agent's queues.
 
     Args:
         work_item_id: Work item GUID.
@@ -112,20 +112,20 @@ async def queues_update_work_item(
 
 
 @tool
-async def queues_route_work_item(work_item_id: str, queue_name: str) -> dict:
-    """Route a work item to another selected queue.
+async def avintra_queues_route_work_item(work_item_id: str, queue_name: str) -> dict:
+    """Route a work item to another of the agent's queues.
 
     Args:
-        work_item_id: Work item GUID from a selected queue.
-        queue_name: Exact name of the destination queue, which must also be selected.
+        work_item_id: Work item GUID from one of the agent's queues.
+        queue_name: Exact name of the destination queue, which the agent must also be able to use.
     """
 
     return {"status": "requires_backend_execution"}
 
 
 @tool
-async def queues_delete_work_item(work_item_id: str) -> dict:
-    """Delete a work item permanently from a selected queue.
+async def avintra_queues_delete_work_item(work_item_id: str) -> dict:
+    """Delete a work item permanently from one of the agent's queues.
 
     Args:
         work_item_id: Work item GUID.
@@ -135,12 +135,12 @@ async def queues_delete_work_item(work_item_id: str) -> dict:
 
 
 QUEUE_TOOLS = [
-    queues_get_queue,
-    queues_create_work_item,
-    queues_get_work_items,
-    queues_get_next_work_item,
-    queues_get_work_item_by_id,
-    queues_update_work_item,
-    queues_route_work_item,
-    queues_delete_work_item,
+    avintra_queues_get_queue,
+    avintra_queues_create_work_item,
+    avintra_queues_get_work_items,
+    avintra_queues_get_next_work_item,
+    avintra_queues_get_work_item_by_id,
+    avintra_queues_update_work_item,
+    avintra_queues_route_work_item,
+    avintra_queues_delete_work_item,
 ]

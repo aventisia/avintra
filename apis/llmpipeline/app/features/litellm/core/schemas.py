@@ -72,7 +72,6 @@ class ToolConfig(BaseModel):
     user_tool_id: Optional[str] = None
     mentioned: bool = False
     actions: list[ToolAction]
-    queues: Optional[list[str]] = None
     source: Optional[Literal["custom", "platform"]] = None
 
 

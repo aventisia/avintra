@@ -25,7 +25,7 @@ def load_platform_tools(
 
         - outlook_send_email: Outlook mail integration.
 
-        - queues_*: Built-in Queue Management actions on the agent's selected queues.
+        - avintra_queues_*: Built-in Queue Management actions on the agent's queues.
 
         - workspace_navigate: Shows a button that opens a Workspace page.
 

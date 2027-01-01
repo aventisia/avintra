@@ -170,26 +170,11 @@ function getToolsConfigSchema(field: DCPFieldSchemaType): ZodTypeAny {
     action: z.string().min(1, "Action name is required"),
   });
 
-  const toolConfigSchema = z
-    .object({
-      tool: z.string().min(1, "Tool is required"),
-      credential_name: z.string(),
-      actions: z.array(actionItemSchema).min(1, "At least one action must be selected"),
-      queues: z.array(z.string()).optional(),
-    })
-    .superRefine((value, ctx) => {
-      if (
-        value.tool.trim().toLowerCase() === "queues" &&
-        value.queues !== undefined &&
-        value.queues.length === 0
-      ) {
-        ctx.addIssue({
-          code: z.ZodIssueCode.custom,
-          path: ["queues"],
-          message: "At least one queue must be selected",
-        });
-      }
-    });
+  const toolConfigSchema = z.object({
+    tool: z.string().min(1, "Tool is required"),
+    credential_name: z.string(),
+    actions: z.array(actionItemSchema).min(1, "At least one action must be selected"),
+  });
 
   let schema: ZodTypeAny = z.array(toolConfigSchema);
 

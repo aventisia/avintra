@@ -89,8 +89,7 @@ export const AI_NODE_TABS: Record<string, Record<string, AiNodeTab>> = {
       Icon: WrenchIcon,
       label: "Tools",
       title: "Actions the model can take",
-      description:
-        "Give the model tools to read or change data in other apps while it answers. Actions run automatically. Works with OpenAI, Anthropic, Google Gemini and OpenRouter models.",
+      description: "Give the model tools to read or change data in other apps while it answers.",
       cards: [],
     },
     Schema: {

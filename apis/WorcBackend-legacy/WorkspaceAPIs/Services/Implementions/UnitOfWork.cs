@@ -3,6 +3,8 @@ namespace WorkspaceAPIs.Services;
 public class UnitOfWork : IUnitOfWork
 {
     private readonly WorkspaceDbContext _workspaceDbContext;
+    public void UseSpace(Guid spaceId) => _workspaceDbContext.UseSpace(spaceId);
+
     public UnitOfWork(
         WorkspaceDbContext workspaceDbContext)
     {

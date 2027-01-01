@@ -126,15 +126,8 @@ public static class ResourceFlowAccessHelpers
                         && toolNode.ToString() != RunPythonToolEntry)
                     {
                         var configuredToolName = toolNode.ToString();
-                        if (QueuesToolHelpers.IsQueuesToolName(configuredToolName) &&
-                            toolObj.TryGetPropertyValue("queues", out var queuesNode) &&
-                            queuesNode is JsonArray queuesArray)
+                        if (QueuesToolHelpers.IsQueuesToolName(configuredToolName))
                         {
-                            foreach (var queueName in queuesArray.Where(x => x is not null))
-                            {
-                                AddIfNotPresent(references[QueuesReferenceKey], queueName!.ToString());
-                            }
-
                             continue;
                         }
 
@@ -189,6 +182,44 @@ public static class ResourceFlowAccessHelpers
 
         return references;
     }
+
+    /// <summary>
+    /// Returns the Avintra Queues actions configured on any node's tools config.
+    /// </summary>
+    public static HashSet<string> GetQueuesToolActions(ReactFlowDataModel? flow)
+    {
+        var actions = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        foreach (var node in flow?.Nodes ?? [])
+        {
+            if (node?.Data?.Inputs is null)
+            {
+                continue;
+            }
+
+            foreach (var input in node.Data.Inputs)
+            {
+                if (!IsToolsConfigKey(input.Key) ||
+                    IsEmptyInputValue(input.Value) ||
+                    !TryGetToolsArray(System.Text.Json.JsonSerializer.SerializeToNode(input.Value), out var tools) ||
+                    tools is null)
+                {
+                    continue;
+                }
+
+                actions.UnionWith(tools
+                    .OfType<JsonObject>()
+                    .Where(tool => QueuesToolHelpers.IsQueuesToolName(tool["tool"]?.ToString()))
+                    .SelectMany(tool => (tool["actions"] as JsonArray)?.OfType<JsonObject>() ?? [])
+                    .Select(action => action["action"]?.ToString() ?? string.Empty)
+                    .Where(action => action.Length > 0));
+            }
+        }
+
+        return actions;
+    }
+
+    public static bool UsesQueuesTool(ReactFlowDataModel? flow)
+        => GetQueuesToolActions(flow).Count > 0;
 
     public static bool IsToolsConfigKey(string key)
         => key.Contains("__ToolsConfig__", StringComparison.Ordinal)
