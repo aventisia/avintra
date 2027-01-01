@@ -1,0 +1,26 @@
+meta {
+  name: The automation is exactly as first built
+  type: http
+  seq: 22
+}
+
+get {
+  url: {{WORKSPACE_API_BASE_URL}}/automation-builder/{{BUILDER_ID}}
+  body: none
+  auth: bearer
+}
+
+auth:bearer {
+  token: {{ACCESS_TOKEN}}
+}
+
+script:post-response {
+  test("succeeds", function() {
+    expect(res.getStatus()).to.equal(200);
+  });
+
+  test("matches the steps before the three changes", function() {
+    expect(JSON.stringify(res.getBody().data.steps)).to.equal(bru.getVar("BUILDER_STEPS_BEFORE"));
+  });
+  if (res.getBody()?.data) bru.setVar("BUILDER_REVISION", res.getBody().data.revision);
+}

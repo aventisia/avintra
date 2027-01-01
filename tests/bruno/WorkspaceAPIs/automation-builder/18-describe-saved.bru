@@ -1,0 +1,23 @@
+meta {
+  name: Read again after the Save
+  type: http
+  seq: 18
+}
+
+get {
+  url: {{WORKSPACE_API_BASE_URL}}/automation-builder/{{BUILDER_ID}}
+  body: none
+  auth: bearer
+}
+
+auth:bearer {
+  token: {{ACCESS_TOKEN}}
+}
+
+script:post-response {
+  test("succeeds", function() {
+    expect(res.getStatus()).to.equal(200);
+  });
+
+  if (res.getBody()?.data) bru.setVar("BUILDER_REVISION", res.getBody().data.revision);
+}

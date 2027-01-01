@@ -1,0 +1,27 @@
+meta {
+  name: Search actions: send a slack message
+  type: http
+  seq: 2
+}
+
+get {
+  url: {{WORKSPACE_API_BASE_URL}}/automation-builder/actions?search=send%20a%20slack%20message
+  body: none
+  auth: bearer
+}
+
+auth:bearer {
+  token: {{ACCESS_TOKEN}}
+}
+
+script:post-response {
+  test("succeeds", function() {
+    expect(res.getStatus()).to.equal(200);
+  });
+
+  test("finds a Slack action", function() {
+    const names = res.getBody().data.map(a => a.name);
+    expect(names.some(n => n.includes("Slack"))).to.equal(true);
+  });
+  bru.setVar("BUILDER_SLACK_ACTION", res.getBody().data.find(a => a.name.includes("Slack")).name);
+}

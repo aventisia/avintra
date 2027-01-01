@@ -1,0 +1,30 @@
+meta {
+  name: Undo change 2
+  type: http
+  seq: 20
+}
+
+post {
+  url: {{WORKSPACE_API_BASE_URL}}/automation-builder/{{BUILDER_ID}}/restore
+  body: json
+  auth: bearer
+}
+
+auth:bearer {
+  token: {{ACCESS_TOKEN}}
+}
+
+body:json {
+  {
+    "revision": "{{BUILDER_REVISION}}",
+    "restorePointId": "{{BUILDER_RESTORE_2}}"
+  }
+}
+
+script:post-response {
+  test("succeeds", function() {
+    expect(res.getStatus()).to.equal(200);
+  });
+
+  if (res.getBody()?.data) bru.setVar("BUILDER_REVISION", res.getBody().data.revision);
+}

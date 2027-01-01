@@ -1,0 +1,41 @@
+meta {
+  name: Change a published automation
+  type: http
+  seq: 25
+}
+
+post {
+  url: {{WORKSPACE_API_BASE_URL}}/automation-builder/{{BUILDER_ID}}/edit
+  body: json
+  auth: bearer
+}
+
+auth:bearer {
+  token: {{ACCESS_TOKEN}}
+}
+
+body:json {
+  {
+    "revision": "{{BUILDER_REVISION}}",
+    "operations": [
+      {
+        "op": "change",
+        "stepId": "{{BUILDER_FIRST_STEP}}",
+        "label": "Draft only"
+      }
+    ]
+  }
+}
+
+script:post-response {
+  test("succeeds", function() {
+    expect(res.getStatus()).to.equal(200);
+  });
+
+  const data = res.getBody()?.data;
+  test("creates one draft version", function() {
+    expect(data.createdDraft).to.equal(true);
+    expect(data.versionId).to.not.equal(bru.getVar("BUILDER_VERSION_ID"));
+    expect(data.versionNumber).to.equal(2);
+  });
+}

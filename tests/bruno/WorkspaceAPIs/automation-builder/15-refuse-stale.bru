@@ -1,0 +1,35 @@
+meta {
+  name: Refuse a change from an old copy
+  type: http
+  seq: 15
+}
+
+post {
+  url: {{WORKSPACE_API_BASE_URL}}/automation-builder/{{BUILDER_ID}}/edit
+  body: json
+  auth: bearer
+}
+
+auth:bearer {
+  token: {{ACCESS_TOKEN}}
+}
+
+body:json {
+  {
+    "revision": "{{BUILDER_FIRST_REVISION}}",
+    "operations": [
+      {
+        "op": "change",
+        "stepId": "{{BUILDER_FIRST_STEP}}",
+        "label": "Late"
+      }
+    ]
+  }
+}
+
+script:post-response {
+  test("is refused with 409 and names the problem", function() {
+    expect(res.getStatus()).to.equal(409);
+    expect(JSON.stringify(res.getBody())).to.contain("changed since it was read");
+  });
+}

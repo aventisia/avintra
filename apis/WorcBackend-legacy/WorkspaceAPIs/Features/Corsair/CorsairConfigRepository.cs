@@ -403,7 +403,7 @@ public class CorsairConfigRepository
     /// it falls back to the codebase ConfigFiles folder so every dev uses the
     /// same committed configs.
     /// </summary>
-    private string ResolveConfigRoot()
+    public string ResolveConfigRoot()
     {
         var configured = _configuration["Corsair:ConfigRoot"];
         if (!string.IsNullOrWhiteSpace(configured) && Directory.Exists(configured))
