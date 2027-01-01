@@ -830,7 +830,7 @@ def test_realtime_literal_end_words_do_not_end_without_a_tool(
     asyncio.run(run_session(ctx, _claims(), _realtime_settings(firstSpeaker="human")))
 
     [session] = fake_session.instances
-    assert session.started["agent"].__class__.__name__ == "CallControlAgent"
+    assert session.started["agent"].__class__.__name__ == "Agent"
     assert session.audio_toggles == []
     assert session.interrupted == []
     assert session.said == []

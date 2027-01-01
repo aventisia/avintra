@@ -45,7 +45,6 @@ from app.features.voice_sessions.worker_token import MAX_CALL_DURATION_SECONDS
 from .call_analysis import CallAnalysis
 from .call_control import (
     HOLD_RESUMED_NOTICE,
-    CallControlAgent,
     CallController,
 )
 from .chat_bridge import (
@@ -440,8 +439,7 @@ class VoiceSession:
     transcript_redaction_close: asyncio.Task[None] | None = None
     call_controller: CallController | None = None
     handled_control_calls: set[str] = field(default_factory=set)
-    caller_turn_segments: list[str] = field(default_factory=list)
-    observed_caller_turn_text: str | None = None
+    speech_awaiting_item: bool = False
     room_deleted: bool = False
     teardown_task: asyncio.Task[None] | None = None
 
@@ -515,35 +513,9 @@ class VoiceSession:
             isinstance(duration, bool) or not isinstance(duration, (int, float))
         ):
             return
+        if not controller.held:
+            self.speech_awaiting_item = self.agent_speaking_started_at is not None
         controller.start_hold(duration)
-
-    def _clear_caller_turn(self) -> None:
-        self.caller_turn_segments.clear()
-        self.observed_caller_turn_text = None
-
-    def _append_caller_turn(self, transcript: str) -> None:
-        segment = (transcript or "").strip()
-        if segment:
-            self.caller_turn_segments.append(segment)
-
-    def _flush_caller_turn(self, *, force: bool = False) -> None:
-        controller = self.call_controller
-        if not self.caller_turn_segments:
-            return
-        if not force and controller is not None and controller.caller_speaking:
-            return
-        text = " ".join(self.caller_turn_segments).strip()
-        if text != self.observed_caller_turn_text:
-            self.observed_caller_turn_text = text
-            self._observe_consent(text)
-            self._observe_handover_answer(text)
-
-    def _complete_caller_turn(self, text: str) -> None:
-        segment = (text or "").strip()
-        if segment:
-            self.caller_turn_segments = [segment]
-            self._flush_caller_turn(force=True)
-        self._clear_caller_turn()
 
     def mark_closed(self, reason: str, *, error: bool = False) -> None:
         if error:
@@ -1622,7 +1594,6 @@ class VoiceSession:
             # end_call arrive before that goodbye starts and must not cancel the hang-up.
             if self.end_call_requested and self.end_call_spoke:
                 self.cancel_end_call()
-            self._clear_caller_turn()
             if self.caller_speaking_started_at is None:
                 self.caller_speaking_started_at = time.perf_counter()
             self.caller_spoken_at = None
@@ -1630,8 +1601,6 @@ class VoiceSession:
             self.caller_spoken_at = time.perf_counter()
         if self.call_controller is not None:
             self.call_controller.on_user_state_changed(state)
-        if state == "listening":
-            self._flush_caller_turn()
         if state == "listening" and self.consent_answer_pending_final:
             # IMPORTANT NOTE: the provider's end-of-turn for the consent answer
             # arrives with its delayed final transcript, not as a new caller turn.
@@ -1643,7 +1612,6 @@ class VoiceSession:
     def on_user_input_transcribed(self, event) -> None:
         if event.is_final:
             transcript = event.transcript or ""
-            self._append_caller_turn(transcript)
             if self.consent_pending() and transcript.strip():
                 self.consent_answer_text = transcript
             if self.consent_answer_pending_final:
@@ -1658,7 +1626,7 @@ class VoiceSession:
                 self.discard_realtime_marks()
                 self.events.caller_transcript(transcript)
                 self.events.resume_listening()
-                self._flush_caller_turn()
+                self._observe_consent(transcript)
                 return
             self._cancel_consent_interim()
             if self.knowledge_prefetcher is not None:
@@ -1675,7 +1643,7 @@ class VoiceSession:
                     self.caller_spoken_at = None
                     self._capture_recording_window(start_at, end_at, transcript)
                 self.events.caller_transcript(event.transcript)
-                self._flush_caller_turn()
+                self._observe_consent(transcript)
                 return
             if transcript.strip():
                 if self.consent_exchange and not self.consent_pending():
@@ -1700,13 +1668,13 @@ class VoiceSession:
                 self.caller_spoken_at = None
                 self._capture_recording_window(start_at, end_at, transcript)
             self.events.caller_transcript(event.transcript)
-            self._flush_caller_turn()
+            self._observe_consent(transcript)
+            self._observe_handover_answer(transcript)
         else:
-            if self.call_controller is not None:
-                was_speaking = self.call_controller.caller_speaking
+            # IMPORTANT NOTE: realtime providers send an empty interim after the
+            # caller stops speaking; no end-of-speech event follows it.
+            if self.call_controller is not None and (event.transcript or "").strip():
                 self.call_controller.on_caller_interim()
-                if not was_speaking and self.call_controller.caller_speaking:
-                    self._clear_caller_turn()
             self.events.caller_interim(event.transcript)
             if self.knowledge_prefetcher is not None and not self.consent_pending():
                 self.knowledge_prefetcher.prefetch(event.transcript)
@@ -1781,8 +1749,12 @@ class VoiceSession:
         if item.role == "assistant":
             controller = self.call_controller
             if controller is not None and (controller.held or controller.ended):
-                self.discard_realtime_marks()
-                return
+                # IMPORTANT NOTE: speech the hold cut off is reported only after
+                # the hold starts; the caller heard it, unlike later muted replies.
+                if not self.speech_awaiting_item:
+                    self.discard_realtime_marks()
+                    return
+                self.speech_awaiting_item = False
             if controller is not None and not interrupted:
                 controller.on_agent_transcript()
         if item.role == "assistant" and self._consume_realtime_scripted_item(text):
@@ -2498,7 +2470,6 @@ async def _room_options(session: VoiceSession) -> RoomOptions:
 
 def _wire_agent_session(session: VoiceSession, agent_session: AgentSession) -> None:
     agent_session.call_controller = session.call_controller
-    agent_session.on_caller_turn_completed = session._complete_caller_turn
     agent_session.on("agent_state_changed", session.on_agent_state_changed)
     agent_session.on("user_state_changed", session.on_user_state_changed)
     agent_session.on("user_input_transcribed", session.on_user_input_transcribed)
@@ -2894,10 +2865,7 @@ async def run_pipeline_session(session: VoiceSession) -> None:
         if not await _start_agent_session(
             session,
             session.agent_session.start(
-                agent=CallControlAgent(
-                    instructions="",
-                    on_turn_completed=session._complete_caller_turn,
-                ),
+                agent=Agent(instructions=""),
                 room=session.ctx.room,
                 room_options=room_options,
                 record=False,
@@ -3020,11 +2988,10 @@ async def run_realtime_session(
         if not await _start_agent_session(
             session,
             session.agent_session.start(
-                agent=CallControlAgent(
+                agent=Agent(
                     instructions=instructions,
                     chat_ctx=chat_ctx,
                     tools=tools,
-                    on_turn_completed=session._complete_caller_turn,
                 ),
                 room=session.ctx.room,
                 room_options=room_options,
