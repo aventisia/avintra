@@ -64,6 +64,9 @@ Left out, the run is a fresh process and the interpreter is left alone (a skill'
 - Its slots and daily seconds (`SANDBOX_AUTOMATION_*`) are separate from chat's. A call waits at most 3 s for a slot and
   free memory, then answers `429 still_waiting`; the caller asks again with `waited_s`, the time the run has waited so far,
   which also keeps its place in the queue. Past `SANDBOX_AUTOMATION_QUEUE_WAIT_S` it is `429 limit_reached`.
+- `inputs_json` (a JSON object, 1 MB at most) is written to its own file and the script reads it as `inputs`. The
+  reply carries the script's `result` as `result_json` (256 KB at most), or its failure as `script_error` with the line
+  number first. Both come back apart from stdout and stderr.
 - The caller sends the tenant and user ids of the run. Only LLM Pipeline calls it, after checking that the Workspace API
   signed the request for a running automation.
 
@@ -96,7 +99,8 @@ timeout cannot stop the container.
 
 Stdout is JSON lines. Each exec reply or error, an unexpected failure included, also carries `audit_entry`: conversation,
 sandbox, the code (capped, secret-looking values replaced by `[REDACTED]` by pattern, so not a guarantee), outcome, exit
-code, error, timing and produced file names. It holds no stdout or stderr. The Workspace API adds the tenant, user, receive
+code, error, timing and produced file names (none for an automation run, because a script can name a file after an input
+value). It holds no stdout or stderr. The Workspace API adds the tenant, user, receive
 time and code hash. LLMPipeline posts it under the signed-in user's token plus a short-lived token it signs, so the sandbox
 service writes no audit files and holds no database credential. A summary line of counters is logged
 every minute.

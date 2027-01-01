@@ -100,6 +100,14 @@ public static class CodeAuditHelpers
         };
     }
 
+    public static List<string> ReadInputNames(string inputsJson)
+    {
+        using var inputs = System.Text.Json.JsonDocument.Parse(inputsJson);
+        return inputs.RootElement.EnumerateObject()
+            .Select(input => NormalizeText(input.Name, MaxFileNameChars) ?? input.Name)
+            .ToList();
+    }
+
     public static string ResolveCodeSha256(string code) =>
         Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(code))).ToLowerInvariant();
 }

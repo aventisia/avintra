@@ -1,0 +1,72 @@
+{
+  "name": "RunSandboxPythonNode",
+  "label": "Python",
+  "description": "Runs a Python script in a secure cloud sandbox.",
+  "version": "1.0.0",
+  "author": "@aventisia",
+  "supportedPlatforms": ["cloud"],
+  "errorHandling": "standard",
+  "testScreenType": "standard",
+  "fields": [
+    {
+      "direction": "Input",
+      "type": "text",
+      "name": "StepDescription",
+      "label": "Description",
+      "description": "What this step does, in plain words. It is shown on the step\u0027s card.",
+      "defaultValue": "",
+      "required": false
+    },
+    {
+      "direction": "Input",
+      "type": "name-value-list",
+      "name": "Inputs",
+      "label": "Inputs",
+      "description": "Values the script reads as inputs[\u0022name\u0022]. A value from an earlier step keeps its type.",
+      "defaultValue": "",
+      "required": false
+    },
+    {
+      "direction": "Input",
+      "type": "code-dialog",
+      "name": "Code_python",
+      "label": "Code",
+      "description": "Assign result to return data to later steps. There is no internet and no package installs; use HTTP Request or a connector step for web calls. Libraries: pandas, numpy, scipy, scikit-learn, statsmodels, matplotlib, seaborn, openpyxl, xlsxwriter, python-docx, python-pptx, pypdf, reportlab, Pillow, beautifulsoup4, lxml, defusedxml.",
+      "defaultValue": "",
+      "required": true
+    },
+    {
+      "direction": "Input",
+      "type": "number",
+      "name": "TimeoutSeconds",
+      "label": "Time limit (seconds)",
+      "description": "60 by default, 120 at most.",
+      "defaultValue": 60,
+      "required": false
+    },
+    {
+      "direction": "Output",
+      "type": "config-panel-output",
+      "name": "Result",
+      "label": "Result",
+      "description": "The value the script assigned to result.",
+      "defaultValue": {
+        "value": "Result",
+        "enabled": true
+      },
+      "required": false
+    },
+    {
+      "direction": "Output",
+      "type": "config-panel-output",
+      "name": "PrintedText",
+      "label": "Printed Text",
+      "description": "What the script printed, including warnings.",
+      "defaultValue": {
+        "value": "PrintedText",
+        "enabled": true
+      },
+      "required": false
+    }
+  ]
+}

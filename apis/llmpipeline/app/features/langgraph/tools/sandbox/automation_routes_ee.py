@@ -76,9 +76,14 @@ class CodeRunRequest(BaseModel):
     code: str
     timeout_s: int = 60
     waited_s: float = 0
+    inputs_json: str = "{}"
 
 
-def _signed_by_workspace(token: str, user: User, code: str) -> bool:
+def _sha256(text: str) -> str:
+    return hashlib.sha256(text.encode("utf-8", "replace")).hexdigest()
+
+
+def _signed_by_workspace(token: str, user: User, code: str, inputs_json: str) -> bool:
     """The Workspace API signs each code run of a running automation; a person's own sign-in cannot."""
 
     base = f"https://{settings.APP_BASE_URL}"
@@ -97,7 +102,8 @@ def _signed_by_workspace(token: str, user: User, code: str) -> bool:
     return (
         claims.get("uid") == str(user.user_id)
         and claims.get("tid") == str(user.tenant_id)
-        and claims.get("code_sha256") == hashlib.sha256(code.encode("utf-8", "replace")).hexdigest()
+        and claims.get("code_sha256") == _sha256(code)
+        and claims.get("inputs_sha256") == _sha256(inputs_json)
     )
 
 
@@ -109,11 +115,16 @@ async def run_automation_code_route(
 ):
     if not _available():
         raise HTTPException(status_code=403, detail="The code sandbox is not available on this server.")
-    if not _signed_by_workspace(token, user, body.code):
+    if not _signed_by_workspace(token, user, body.code, body.inputs_json):
         raise HTTPException(status_code=403, detail="Only a running automation can run code here.")
     try:
         result = await get_backend().run_once(
-            str(user.tenant_id), str(user.user_id), body.code, max(1, min(body.timeout_s, MAX_TIMEOUT_S)), body.waited_s
+            str(user.tenant_id),
+            str(user.user_id),
+            body.code,
+            max(1, min(body.timeout_s, MAX_TIMEOUT_S)),
+            body.waited_s,
+            body.inputs_json,
         )
     except SandboxStillWaiting:
         return {"retry": True}
@@ -140,6 +151,8 @@ async def run_automation_code_route(
         "output_limit_hit": result.output_limit_hit,
         "waited_ms": result.waited_ms,
         "audit_entry": result.audit_entry,
+        "result_json": result.result_json,
+        "script_error": result.script_error,
     }
 
 

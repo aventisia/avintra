@@ -70,4 +70,6 @@ export type DCPControlType =
   | "string-array"
   | "suggestions"
   | "code-editor"
+  | "code-dialog"
+  | "name-value-list"
   | "card-select";

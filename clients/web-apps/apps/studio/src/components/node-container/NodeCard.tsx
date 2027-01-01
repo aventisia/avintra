@@ -81,6 +81,7 @@ interface NodeCardContentProps {
   glyph: React.ReactNode;
   kind: React.ReactNode;
   title: string;
+  description?: string;
   runState: NodeRunState;
   shape?: NodeShape;
 }
@@ -89,6 +90,7 @@ export const NodeCardContent = ({
   glyph,
   kind,
   title,
+  description,
   runState,
   shape = "square",
 }: NodeCardContentProps) =>
@@ -115,7 +117,16 @@ export const NodeCardContent = ({
       <span className="grid place-items-center text-ink-2 [&>div]:contents [&_img]:size-7 [&_svg]:size-6 [&_svg]:text-ink-2">
         {glyph}
       </span>
-      <NodeHeading className="left-1/2 -translate-x-1/2">{title}</NodeHeading>
+      {description ? (
+        <div className="absolute left-1/2 top-[4.5rem] w-28 -translate-x-1/2 text-center">
+          <NodeHeading className="static w-full">{title}</NodeHeading>
+          <p className="line-clamp-2 text-2xs text-muted-foreground" title={description}>
+            {description}
+          </p>
+        </div>
+      ) : (
+        <NodeHeading className="left-1/2 -translate-x-1/2">{title}</NodeHeading>
+      )}
       {runState !== "idle" && (
         <NodeStateMark
           state={runState}

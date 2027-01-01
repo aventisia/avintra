@@ -61,18 +61,18 @@ public class CallerContext
     public string? RunClaim { get; set; }
 
     // IMPORTANT NOTE: keep internal; flow templates must not be able to run code.
-    internal Func<string, int, Task<CodeRunResult>>? CodeRunner { get; set; }
+    internal Func<string, string, int, Task<CodeRunResult>>? CodeRunner { get; set; }
 }
 
 /// <summary>
-/// Runs Python in a fresh sandbox for a run, given the code and its time limit in seconds.
+/// Runs Python in a fresh sandbox for a run, given the code, its inputs as a JSON object and its time limit in seconds.
 /// Set only for runs on Avintra servers.
 /// </summary>
 public static class CallerCodeRun
 {
-    public static Func<string, int, Task<CodeRunResult>>? GetCodeRunner(this CallerContext caller) => caller.CodeRunner;
+    public static Func<string, string, int, Task<CodeRunResult>>? GetCodeRunner(this CallerContext caller) => caller.CodeRunner;
 
-    public static void SetCodeRunner(this CallerContext caller, Func<string, int, Task<CodeRunResult>> runner) =>
+    public static void SetCodeRunner(this CallerContext caller, Func<string, string, int, Task<CodeRunResult>> runner) =>
         caller.CodeRunner = runner;
 }
 
@@ -87,4 +87,6 @@ public record CodeRunResult(
     bool TimedOut = false,
     bool OomKilled = false,
     bool OutputLimitHit = false,
-    int WaitedMs = 0);
+    int WaitedMs = 0,
+    string? ResultJson = null,
+    string? ScriptError = null);

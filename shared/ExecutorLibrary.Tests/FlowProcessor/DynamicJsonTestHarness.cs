@@ -46,6 +46,7 @@ public static class DynamicJsonTestHarness
         failures += CloudConnectorAuthErrorsTestHarness.Run();
 
         failures += ProcessLLMRequestNodeHarness.Run();
+        failures += SandboxPythonStepHarness.Run();
 
         failures += ChatAgent.ChatAgentHomeHarness.Run();
         failures += ChatAgent.ChatAgentTitleSelectionHarness.Run();
@@ -65,7 +66,7 @@ public static class DynamicJsonTestHarness
         {
             var ran = false;
             var caller = new CallerContext { UserId = Guid.NewGuid() };
-            caller.SetCodeRunner((_, _) =>
+            caller.SetCodeRunner((_, _, _) =>
             {
                 ran = true;
                 return Task.FromResult(new CodeRunResult(null));
@@ -76,7 +77,7 @@ public static class DynamicJsonTestHarness
             {
                 try
                 {
-                    ctx.ResolveTemplate("run: {{" + expression + "(\"print(1)\", 60).Result.Stdout}}");
+                    ctx.ResolveTemplate("run: {{" + expression + "(\"print(1)\", \"{}\", 60).Result.Stdout}}");
                 }
                 catch (Exception)
                 {

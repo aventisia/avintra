@@ -1,4 +1,5 @@
 import asyncio
+import json
 import logging
 import re
 import secrets
@@ -97,6 +98,23 @@ class ExecReport:
     output_limit_hit: bool = False
     audit_entry: dict | None = None
     variables_lost: bool = False
+    result_json: str | None = None
+    script_error: str | None = None
+
+
+def read_outcome(outcome: bytes, max_result_bytes: int) -> tuple[str | None, str | None]:
+    """The Result and the script error from what the sandbox wrote, which the script itself could have written."""
+    try:
+        written = json.loads(outcome)
+        if "error" in written:
+            return None, str(written["error"]).encode("utf-8", "replace").decode()
+        result = json.dumps(written["result"], ensure_ascii=False, allow_nan=False)
+        size = len(result.encode("utf-8"))
+    except (ValueError, KeyError, TypeError, RecursionError):
+        return None, "The Result could not be read."
+    if size > max_result_bytes:
+        return None, f"The Result is over the {max_result_bytes // 1024} KB limit."
+    return result, None
 
 
 def short(session_key: str) -> str:
@@ -317,7 +335,7 @@ class SandboxManager:
         return replace(report, variables_lost=lost)
 
     async def run_once(
-        self, context: dict, code: str, timeout_s: int, waited_s: float = 0
+        self, context: dict, code: str, timeout_s: int, waited_s: float = 0, inputs_json: str = "{}"
     ) -> tuple[ExecReport, int]:
         """One automation code run in a new offline sandbox, removed when the code ends; also how long this call waited.
 
@@ -344,7 +362,7 @@ class SandboxManager:
             now = self._clock()
             session = Session(session_key, await self._runtime.create(session_key, offline=True), now, now, context)
             try:
-                return await self._audited_run(context, session, code, timeout_s), waited_ms
+                return await self._audited_run(context, session, code, timeout_s, inputs_json=inputs_json), waited_ms
             finally:
                 self._automation_limits.record_seconds(workspace, self._clock() - now)
                 await self._drop(session, "finished", announced=True)
@@ -376,10 +394,16 @@ class SandboxManager:
             raise SandboxLimitReached(BUSY, "max_running") from None
 
     async def _audited_run(
-        self, context: dict, session: Session, code: str, timeout_s: int, keep: bool = False
+        self,
+        context: dict,
+        session: Session,
+        code: str,
+        timeout_s: int,
+        keep: bool = False,
+        inputs_json: str | None = None,
     ) -> ExecReport:
         try:
-            report = await self._run(session, code, timeout_s, keep)
+            report = await self._run(session, code, timeout_s, keep, inputs_json)
         except SandboxError as exc:
             exc.audit_entry = self._failed_run_entry(context, session, code, exc)
             raise
@@ -388,8 +412,12 @@ class SandboxManager:
             error = SandboxUnavailable("the sandbox failed while running the code")
             error.audit_entry = self._failed_run_entry(context, session, code, error)
             raise error from exc
+        result = self._audit_result(report)
+        if inputs_json is not None:
+            # IMPORTANT NOTE: a script can name a file after an input value, which the audit must not hold.
+            result["files"] = []
         entry = self._audit.build_entry(
-            context=context, sandbox_id=session.container_id[:12], code=code, result=self._audit_result(report)
+            context=context, sandbox_id=session.container_id[:12], code=code, result=result
         )
         return replace(report, audit_entry=entry)
 
@@ -501,14 +529,17 @@ class SandboxManager:
         if session.workspace_id != workspace_id:
             raise NoSuchSandbox("the sandbox was cleared for another chat")
 
-    async def _run(self, session: Session, code: str, timeout_s: int, keep: bool) -> ExecReport:
+    async def _run(
+        self, session: Session, code: str, timeout_s: int, keep: bool, inputs_json: str | None
+    ) -> ExecReport:
         session.run_number += 1
         started = self._monotonic()
         output: ExecOutput | None = None
         try:
             async with asyncio.timeout(timeout_s + WALL_GRACE_S):
+                extra = {} if inputs_json is None else {"inputs_json": inputs_json}
                 output = await self._runtime.run_python(
-                    session.container_id, code, timeout_s, session.run_number, keep=keep
+                    session.container_id, code, timeout_s, session.run_number, keep=keep, **extra
                 )
         except TimeoutError:
             logger.warning("sandbox did not answer", extra={"event": "wall_timeout", "session": short(session.session_key)})
@@ -559,6 +590,9 @@ class SandboxManager:
         self._log("exec", session, exit_code=output.exit_code, timed_out=timed_out, oom_killed=oom_killed, duration_ms=duration_ms)
         ended_by_signal = output.exit_code is None or output.exit_code >= 128
         stopped_by_runtime = limit_hit or (reset and ended_by_signal and output.exit_code != TIMEOUT_EXIT_CODE)
+        result_json = script_error = None
+        if output.outcome is not None and not killed:
+            result_json, script_error = read_outcome(output.outcome, self._settings.max_result_bytes)
         return ExecReport(
             stdout=output.stdout.decode("utf-8", "replace"),
             stderr=clean_stderr(output.stderr.decode("utf-8", "replace")),
@@ -571,6 +605,8 @@ class SandboxManager:
             files=files,
             workspace_reset=reset,
             output_limit_hit=limit_hit,
+            result_json=result_json,
+            script_error=script_error,
         )
 
     async def _drop(self, session: Session, reason: str, *, announced: bool = False) -> None:

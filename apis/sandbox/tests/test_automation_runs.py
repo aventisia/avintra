@@ -200,3 +200,10 @@ async def test_an_offline_sandbox_has_no_network_even_where_chat_has_one():
 def test_the_automation_waiting_time_is_bounded():
     with pytest.raises(ConfigError):
         load_settings({"SANDBOX_API_TOKEN": TOKEN, "SANDBOX_AUTOMATION_QUEUE_WAIT_S": "301"})
+
+
+async def test_an_automation_run_records_no_file_names(runtime, audit, clock):
+    manager = make_manager(runtime, audit, clock)
+    runtime.new_outputs = [("acme-ltd.csv", 10)]
+    report, _ = await manager.run_once(automation(), "x", 5)
+    assert report.audit_entry["files"] == []

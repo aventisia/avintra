@@ -1,3 +1,4 @@
+import { useSandboxAvailability } from "@avplatform/ui/hooks";
 import { useUserSessionStore } from "@avplatform/ui/stores";
 import { DeploymentType } from "@avplatform/ui/types";
 import { useQuery } from "@tanstack/react-query";
@@ -16,6 +17,7 @@ import {
   filterLibraryAppIntegrations,
   withConnectorDisplayNames,
 } from "../utils/library-app-integrations.util";
+import { filterSandboxActions } from "../utils/sandbox-actions.util.ee";
 
 /**
  * Fetches and filters action selector data once the session and flow are ready.
@@ -53,6 +55,7 @@ export function useActionSelectorData() {
   });
 
   const { data: catalogResponse } = useUsableToolCatalog({ enabled: !isFlowLoading });
+  const { isAvailable: isSandboxAvailable } = useSandboxAvailability();
 
   useEffect(() => {
     const catalogTools = catalogResponse?.data;
@@ -71,7 +74,7 @@ export function useActionSelectorData() {
       .filter((tool) => tool.type === ComponentTypeEnum.Platform)
       .map((tool) => tool.name);
 
-    const filtered = rawData.map((primary) => ({
+    const allowed = rawData.map((primary) => ({
       ...primary,
 
       actionCategories: primary.actionCategories
@@ -89,6 +92,7 @@ export function useActionSelectorData() {
 
         .filter((ac) => ac.actions?.length),
     }));
+    const filtered = filterSandboxActions(allowed, isSandboxAvailable);
 
     setUnfilteredActionSelectorData(withConnectorDisplayNames(filtered));
     setActionSelectorData(
@@ -98,6 +102,7 @@ export function useActionSelectorData() {
     rawData,
     deploymentType,
     catalogResponse,
+    isSandboxAvailable,
     setActionSelectorData,
     setUnfilteredActionSelectorData,
   ]);

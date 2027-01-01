@@ -53,6 +53,12 @@ export const CodeAuditRunDetail = ({ detail }: { detail: CodeAuditEntryDetailDto
       <dd className="min-w-0 truncate font-mono text-[12px]">{detail.sandboxId || "—"}</dd>
       <dt className="text-muted-foreground">Stored code SHA-256</dt>
       <dd className="min-w-0 break-all font-mono text-[12px]">{detail.codeSha256}</dd>
+      {detail.inputNames.length > 0 && (
+        <>
+          <dt className="text-muted-foreground">Input names</dt>
+          <dd className="min-w-0 break-words">{detail.inputNames.join(", ")}</dd>
+        </>
+      )}
       {detail.files.length > 0 && (
         <>
           <dt className="text-muted-foreground">Files produced</dt>

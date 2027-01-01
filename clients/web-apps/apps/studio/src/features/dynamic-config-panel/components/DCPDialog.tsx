@@ -143,7 +143,7 @@ export const DCPDialog = memo(({ children, closeWhenNodeRemoved = false }: DCPDi
       // tooltips) and the variable selector consume Escape first — closing the
       // panel underneath would strand their state
       const target = e.target as HTMLElement | null;
-      if (target?.closest?.("[data-radix-popper-content-wrapper]")) return;
+      if (target?.closest?.("[data-radix-popper-content-wrapper], [data-code-dialog]")) return;
       if (useVariableSelectorStore.getState().isOpen) return;
 
       void guardNavigation(() => {

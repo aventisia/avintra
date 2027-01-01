@@ -511,6 +511,14 @@ function getQueueConditionalGroupSchema(field: DCPFieldSchemaType): ZodTypeAny {
   return arrSchema;
 }
 
+function getNameValueListSchema(): ZodTypeAny {
+  // IMPORTANT NOTE: an untouched new step holds the generated blank default, not a list.
+  return z.preprocess(
+    (value) => (value === "" ? [] : value),
+    z.array(z.object({ name: z.string(), value: z.unknown() })),
+  );
+}
+
 function getZodType(field: DCPFieldSchemaType): ZodTypeAny {
   switch (field.type) {
     case "number":
@@ -547,6 +555,8 @@ function getZodType(field: DCPFieldSchemaType): ZodTypeAny {
       return getStringArraySchema(field);
     case "suggestions":
       return getSuggestionsSchema(field);
+    case "name-value-list":
+      return getNameValueListSchema();
     case "voice-redaction-categories":
       return getRedactionCategoriesSchema(field);
     default:

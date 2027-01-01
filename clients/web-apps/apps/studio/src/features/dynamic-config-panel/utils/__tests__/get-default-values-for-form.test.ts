@@ -1,3 +1,7 @@
+// @vitest-environment jsdom
+import { act, createElement } from "react";
+import { createRoot } from "react-dom/client";
+import { UseFieldArrayReturn, UseFormReturn, useFieldArray, useForm } from "react-hook-form";
 import { describe, expect, it } from "vitest";
 
 import { DCPFieldSchemaType } from "../../types/dcp-field-schema-type";
@@ -47,5 +51,36 @@ describe("getDefaultValuesForForm", () => {
 
     expect(values["Prompt"]).toEqual({ temperature: 0.3, words: ["a"] });
     expect(values["__ModelConfig__Voice"]).toEqual({ provider: "openai" });
+  });
+
+  it("clears the previous step's rows when a name/value list has no saved rows", () => {
+    const list: DCPFieldSchemaType = {
+      type: "name-value-list",
+      name: "Inputs",
+      direction: "Input",
+      defaultValue: "",
+    };
+    Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true });
+    let form!: UseFormReturn;
+    let rows!: UseFieldArrayReturn;
+    const Probe = () => {
+      form = useForm();
+      rows = useFieldArray({ control: form.control, name: "Inputs" });
+      return null;
+    };
+    const root = createRoot(document.createElement("div"));
+    act(() => root.render(createElement(Probe)));
+
+    act(() =>
+      form.reset(getDefaultValuesForForm([list], [{ key: "Inputs", value: [{ name: "a" }] }], [])),
+    );
+    expect(rows.fields).toHaveLength(1);
+
+    for (const inputs of [[], [{ key: "Inputs", value: "" }]]) {
+      act(() => form.reset(getDefaultValuesForForm([list], inputs, [])));
+      expect(rows.fields).toHaveLength(0);
+    }
+
+    act(() => root.unmount());
   });
 });

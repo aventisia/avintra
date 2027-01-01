@@ -70,6 +70,8 @@ export interface CodeAuditEntryDetailDto {
   workspaceReset: boolean;
   error?: string | null;
   files: string[];
+  /** Names of the inputs an automation step passed in; their values are never recorded. */
+  inputNames: string[];
 }
 
 /** A conversation that has code audit entries, for the conversation filter. */
