@@ -52,6 +52,7 @@ public sealed partial class AutomationEditor
         _canvas.Unlink(id);
         _canvas.Link(place.SequenceStartId, place.AfterStepId, id);
         _moved.UnionWith(subtree);
+        _movedSteps.Add(id);
     }
 
     private void Remove(AutomationOperationDto operation)
