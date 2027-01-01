@@ -19,7 +19,21 @@ public class M365OutlookConnectorsService : IM365OutlookConnectorsService
     /// <summary>
     /// Entry point for invoking M365 Outlook cloud connector actions
     /// </summary>
-    public async Task<ServiceResponse<CloudConnectorResDto>> InvokeCloudConnectorAsync(CloudConnectorReqDto cloudConnectorReqDto)
+    public Task<ServiceResponse<CloudConnectorResDto>> InvokeCloudConnectorAsync(CloudConnectorReqDto cloudConnectorReqDto)
+        => InvokeAsync(
+            cloudConnectorReqDto,
+            () => _m365ConnectorsService.TryGetM365AccessTokenAsync(cloudConnectorReqDto.CredentialName));
+
+    public Task<ServiceResponse<CloudConnectorResDto>> InvokeWithAccessTokenAsync(
+        CloudConnectorReqDto cloudConnectorReqDto,
+        string accessToken)
+        => InvokeAsync(
+            cloudConnectorReqDto,
+            () => Task.FromResult<(string?, string?)>((accessToken, null)));
+
+    private async Task<ServiceResponse<CloudConnectorResDto>> InvokeAsync(
+        CloudConnectorReqDto cloudConnectorReqDto,
+        Func<Task<(string? AccessToken, string? Failure)>> getAccessToken)
     {
         // Initialize ServiceResponse with failed response
         var serviceResponse = new ServiceResponse<CloudConnectorResDto>
@@ -47,8 +61,7 @@ public class M365OutlookConnectorsService : IM365OutlookConnectorsService
             }
 
             // Get Access Token
-            var (accessToken, credentialFailure) = await _m365ConnectorsService
-                    .TryGetM365AccessTokenAsync(cloudConnectorReqDto.CredentialName);
+            var (accessToken, credentialFailure) = await getAccessToken();
 
             if (string.IsNullOrWhiteSpace(accessToken))
             {

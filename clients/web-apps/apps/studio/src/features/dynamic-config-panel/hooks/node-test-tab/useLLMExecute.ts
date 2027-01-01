@@ -140,6 +140,7 @@ export function useLLMExecute(
 
     if (hasToolConfig) {
       payload.tool_config = toolsConfigData!.config as ToolConfigDto[];
+      payload.flow_version_id = currentFlow.versionId;
     }
 
     if (isConversationAgent) {

@@ -73,6 +73,7 @@ class ToolConfig(BaseModel):
     mentioned: bool = False
     actions: list[ToolAction]
     source: Optional[Literal["custom", "platform"]] = None
+    addresses: Optional[list[str]] = None
 
 
 class LLMGenerationRequest(LegacyByokWarningModel):

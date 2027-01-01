@@ -23,12 +23,16 @@ TOOL_SOURCE_PLATFORM = "platform"
 
 # Built-in platform tool that is not a library catalog row.
 BUILTIN_QUEUE_TOOL = "avintra_queues"
+OUTLOOK_TOOL_ROOT = "avintra_m365_outlook"
+SHAREPOINT_TOOL_ROOT = "avintra_m365_sharepoint"
+M365_TOOL_ROOTS = (OUTLOOK_TOOL_ROOT, SHAREPOINT_TOOL_ROOT)
 
 
-def is_builtin_queues_entry(config: Any) -> bool:
-    """Whether a tool config entry targets the built-in Avintra Queues tool."""
+def is_builtin_entry(config: Any) -> bool:
+    """Whether a tool config entry targets a built-in tool that is not a catalog row."""
 
-    return (field(config, "tool", "") or "").strip().lower() == BUILTIN_QUEUE_TOOL
+    root = (field(config, "tool", "") or "").strip().lower()
+    return root == BUILTIN_QUEUE_TOOL or root in M365_TOOL_ROOTS
 
 
 def field(obj: Any, name: str, default: Any = None) -> Any:
@@ -67,7 +71,7 @@ def platform_candidate_entries(tool_config: list[Any] | None) -> list[Any]:
         config
         for config in tool_config or []
         if explicit_tool_source(config) in (None, TOOL_SOURCE_PLATFORM)
-        and not is_builtin_queues_entry(config)
+        and not is_builtin_entry(config)
     ]
 
 
@@ -136,7 +140,7 @@ def configured_tool_roots(
         if exclude_source and tool_source(config) == exclude_source:
             continue
         tool = (field(config, "tool", "") or "").strip()
-        if tool and not is_builtin_queues_entry(config) and tool not in roots:
+        if tool and not is_builtin_entry(config) and tool not in roots:
             roots.append(tool)
     return roots
 

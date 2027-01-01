@@ -1,0 +1,23 @@
+meta {
+  name: Both tools are offered as agent tools
+  type: http
+  seq: 2
+}
+
+get {
+  url: {{WORKSPACE_API_BASE_URL}}/tools/usable
+  body: none
+  auth: bearer
+}
+
+auth:bearer {
+  token: {{ACCESS_TOKEN}}
+}
+
+tests {
+  test("lists both application-access tools", function() {
+    expect(res.getStatus()).to.equal(200);
+    const names = res.getBody().data.map((tool) => tool.name);
+    expect(names).to.include.members(["avintra_m365_outlook", "avintra_m365_sharepoint"]);
+  });
+}

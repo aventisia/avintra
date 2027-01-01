@@ -1,0 +1,35 @@
+meta {
+  name: A custom tool cannot take a built-in name
+  type: http
+  seq: 18
+}
+
+post {
+  url: {{WORKSPACE_API_BASE_URL}}/tools
+  body: json
+  auth: bearer
+}
+
+auth:bearer {
+  token: {{ACCESS_TOKEN}}
+}
+
+body:json {
+  {
+    "id": "{{$guid}}",
+    "name": "avintra_m365_outlook",
+    "description": "Reserved name check",
+    "type": "Custom",
+    "baseUrl": "https://api.example.com",
+    "openApiSpec": "{\"openapi\": \"3.0.0\", \"info\": {\"title\": \"x\", \"version\": \"1\"}, \"paths\": {\"/a\": {\"get\": {\"operationId\": \"a\", \"summary\": \"a\"}}}}",
+    "authenticationType": "None",
+    "isTenantWideAccess": false
+  }
+}
+
+tests {
+  test("is refused", function() {
+    expect(res.getStatus()).to.equal(409);
+    expect(res.getBody()).to.contain("reserved");
+  });
+}

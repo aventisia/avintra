@@ -22,15 +22,30 @@ public class CloudConnectorsVaultCredentialService : ICloudConnectorsVaultCreden
         _resourceUserAccessService = resourceUserAccessService;
     }
 
-    public async Task<CredentialResolution> ResolveVaultCredentialAsync(string credentialName)
+    public Task<CredentialResolution> ResolveVaultCredentialAsync(string credentialName)
+        => ResolveAsync(
+            credentialName,
+            w =>
+                w.Name == credentialName &&
+                w.TenantId == _currentTenantService.CurrentTenantId &&
+                w.EnvType == _currentTenantService.CurrentEnvType,
+            isLentToAgent: false);
+
+    public Task<CredentialResolution> ResolveAgentCredentialAsync(Guid credentialId, bool isLentToAgent)
+        => ResolveAsync(
+            credentialId.ToString(),
+            w => w.Id == credentialId && w.TenantId == _currentTenantService.CurrentTenantId,
+            isLentToAgent);
+
+    private async Task<CredentialResolution> ResolveAsync(
+        string credentialName,
+        Expression<Func<VaultCredential, bool>> predicate,
+        bool isLentToAgent)
     {
         try
         {
-                var vaultCredential = await _unitOfWork.VaultCredentialRepo
-                .GetByConditionAsync(w =>
-                    w.Name == credentialName &&
-                    w.TenantId == _currentTenantService.CurrentTenantId &&
-                    w.EnvType == _currentTenantService.CurrentEnvType)
+            var vaultCredential = await _unitOfWork.VaultCredentialRepo
+                .GetByConditionAsync(predicate)
                 .AsNoTracking()
                 .Include(i => i.EncryptedKeyValues)
                 .IgnoreQueryFilters()
@@ -41,6 +56,8 @@ public class CloudConnectorsVaultCredentialService : ICloudConnectorsVaultCreden
                 return CredentialResolution.Failure(CredentialResolutionReason.NotFound, credentialName);
             }
 
+            credentialName = vaultCredential.Name;
+
             // IMPORTANT NOTE: a disabled credential is reported before any decryption so its secret
             // values are never decrypted on a failure path.
             if (vaultCredential.IsDisabled)
@@ -50,7 +67,7 @@ public class CloudConnectorsVaultCredentialService : ICloudConnectorsVaultCreden
             }
 
             var currentUserId = _currentTenantService.CurrentUserId;
-            if (!await CanUseCredentialAsync(vaultCredential, currentUserId))
+            if (!isLentToAgent && !await CanUseCredentialAsync(vaultCredential, currentUserId))
             {
                 _logger.LogWarning(
                     "Denied vault access to credential {CredentialName} for user {UserId}.",
