@@ -1810,7 +1810,7 @@ def test_a_successful_end_tool_call_closes_the_call(monkeypatch, voice_persisten
     )
 
     [session] = fake_session.instances
-    assert session.started["agent"].__class__.__name__ == "CallControlAgent"
+    assert session.started["agent"].__class__.__name__ == "Agent"
     assert session.audio_toggles == []
     assert session.interrupted == []
     assert session.said == []
@@ -3027,3 +3027,95 @@ def test_spoken_style_guidance_is_added_once_and_forbids_markdown():
     guidance_only = _settings(persona={"systemPrompt": ""})
     request = build_voice_llm_request(_claims(), guidance_only, "hello")
     assert request.voice_system_prompt == SPOKEN_STYLE_GUIDANCE
+
+
+class _WithdrawalConsent:
+    audio_granted = True
+
+    def __init__(self):
+        self.seen = []
+
+    def begin_withdrawal(self, transcript):
+        self.seen.append(transcript)
+        return False
+
+
+def _interim_transcript(session, text: str) -> None:
+    session.on_user_input_transcribed(
+        SimpleNamespace(is_final=False, transcript=text)
+    )
+
+
+def _agent_state(session, old_state: str, new_state: str) -> None:
+    session.on_agent_state_changed(
+        SimpleNamespace(old_state=old_state, new_state=new_state)
+    )
+
+
+@pytest.mark.parametrize(
+    ("engine", "interim"),
+    [
+        (session_runtime.ENGINE_REALTIME, ""),
+        (session_runtime.ENGINE_PIPELINE, "stop recording"),
+    ],
+)
+def test_an_interim_after_end_of_speech_keeps_consent_checks_and_timeouts(
+    monkeypatch, engine, interim
+):
+    monkeypatch.setattr(call_control, "NO_RESPONSE_TIMEOUT_SECONDS", 0.02)
+    session, _published, _toggles, _interrupted = _call_control_session()
+    session.engine = engine
+    session.consent = _WithdrawalConsent()
+
+    async def run() -> None:
+        _user_state(session, "listening", "speaking")
+        _user_state(session, "speaking", "listening")
+        _interim_transcript(session, interim)
+        _final_transcript(session, "stop recording")
+        assert session.consent.seen == ["stop recording"]
+        assert session.call_controller.caller_speaking is False
+        await asyncio.sleep(0.08)
+
+    asyncio.run(run())
+
+    assert session.close_reason == "no_response"
+
+
+def test_speech_cut_off_by_a_realtime_hold_is_still_redacted():
+    session, _published, _toggles, _interrupted = _call_control_session()
+    session.engine = session_runtime.ENGINE_REALTIME
+    windows: list[str] = []
+    session.recording_redaction_batcher = SimpleNamespace(
+        add_window=lambda _start, _end, text: windows.append(text)
+    )
+    session.recording_redaction_active = True
+    session.recording_started_at = 0.0
+
+    def assistant_item(text: str) -> None:
+        session.on_conversation_item_added(
+            SimpleNamespace(
+                item=llm.ChatMessage(
+                    role="assistant", content=[text], interrupted=True
+                )
+            )
+        )
+
+    async def run() -> None:
+        _agent_state(session, "listening", "speaking")
+        session.events.tool_call(
+            {
+                "name": "hold_call",
+                "tool_call_id": "hold-1",
+                "status": "success",
+                "args": {"duration_seconds": 60},
+            }
+        )
+        assert session.call_controller.held is True
+        _agent_state(session, "speaking", "listening")
+        assistant_item("Your card number is 4111 1111 1111 1111.")
+        assistant_item("A reply the caller never heard.")
+        session.call_controller.cancel()
+
+    asyncio.run(run())
+
+    assert windows == ["Your card number is 4111 1111 1111 1111."]
