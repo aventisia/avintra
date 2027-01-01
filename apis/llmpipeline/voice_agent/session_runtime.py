@@ -454,7 +454,6 @@ class VoiceSession:
     transcript_redaction_close: asyncio.Task[None] | None = None
     call_controller: CallController | None = None
     handled_control_calls: set[str] = field(default_factory=set)
-    speech_awaiting_item: bool = False
     room_deleted: bool = False
     teardown_task: asyncio.Task[None] | None = None
 
@@ -528,8 +527,6 @@ class VoiceSession:
             isinstance(duration, bool) or not isinstance(duration, (int, float))
         ):
             return
-        if not controller.held:
-            self.speech_awaiting_item = self.agent_speaking_started_at is not None
         controller.start_hold(duration)
 
     def mark_closed(self, reason: str, *, error: bool = False) -> None:
@@ -1585,16 +1582,16 @@ class VoiceSession:
     def consent_speech_done(self, _handle) -> None:
         self.consent_speaking = False
 
-    def _interrupt_unscripted_speech(self) -> None:
+    def _interrupt_unscripted_speech(self) -> Any:
         if self.agent_session is None:
-            return
+            return None
         interrupt = getattr(self.agent_session, "interrupt", None)
         if not callable(interrupt):
-            return
+            return None
         try:
-            interrupt(force=True)
+            return interrupt(force=True)
         except (RuntimeError, AttributeError):
-            return
+            return None
 
     def on_user_state_changed(self, event) -> None:
         state = str(getattr(event.new_state, "value", event.new_state))
@@ -1758,13 +1755,14 @@ class VoiceSession:
         interrupted = bool(getattr(item, "interrupted", False))
         if item.role == "assistant":
             controller = self.call_controller
-            if controller is not None and (controller.held or controller.ended):
-                # IMPORTANT NOTE: speech the hold cut off is reported only after
-                # the hold starts; the caller heard it, unlike later muted replies.
-                if not self.speech_awaiting_item:
-                    self.discard_realtime_marks()
-                    return
-                self.speech_awaiting_item = False
+            silenced_since = (
+                controller.silenced_since if controller is not None else None
+            )
+            # IMPORTANT NOTE: every message of a reply the hold cut off is reported
+            # after the hold starts; the caller heard those, unlike muted replies.
+            if silenced_since is not None and item.created_at >= silenced_since:
+                self.discard_realtime_marks()
+                return
             if controller is not None and not interrupted:
                 controller.on_agent_transcript()
         if item.role == "assistant" and self._consume_realtime_scripted_item(text):

@@ -14,6 +14,7 @@ Run from ``apis/llmpipeline``:
 from __future__ import annotations
 
 import asyncio
+import time
 import json
 import tempfile
 from datetime import UTC, datetime
@@ -3091,17 +3092,21 @@ def test_speech_cut_off_by_a_realtime_hold_is_still_redacted():
     session.recording_redaction_active = True
     session.recording_started_at = 0.0
 
-    def assistant_item(text: str) -> None:
+    def assistant_item(text: str, created_at: float) -> None:
         session.on_conversation_item_added(
             SimpleNamespace(
                 item=llm.ChatMessage(
-                    role="assistant", content=[text], interrupted=True
+                    role="assistant",
+                    content=[text],
+                    interrupted=True,
+                    created_at=created_at,
                 )
             )
         )
 
     async def run() -> None:
         _agent_state(session, "listening", "speaking")
+        reply_started = time.time()
         session.events.tool_call(
             {
                 "name": "hold_call",
@@ -3112,10 +3117,11 @@ def test_speech_cut_off_by_a_realtime_hold_is_still_redacted():
         )
         assert session.call_controller.held is True
         _agent_state(session, "speaking", "listening")
-        assistant_item("Your card number is 4111 1111 1111 1111.")
-        assistant_item("A reply the caller never heard.")
+        assistant_item("One moment.", reply_started)
+        assistant_item("Your card number is 4111 1111 1111 1111.", reply_started)
+        assistant_item("A reply the caller never heard.", time.time() + 1)
         session.call_controller.cancel()
 
     asyncio.run(run())
 
-    assert windows == ["Your card number is 4111 1111 1111 1111."]
+    assert windows == ["One moment.", "Your card number is 4111 1111 1111 1111."]
