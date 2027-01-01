@@ -312,9 +312,8 @@ public static class ProcessLLMRequestNodeHarness
             {
                 new Dictionary<string, object?>
                 {
-                    ["tool"] = "queues",
+                    ["tool"] = "avintra_queues",
                     ["credential_name"] = "",
-                    ["queues"] = new[] { "Sales", "Support" },
                     ["actions"] = new[]
                     {
                         new Dictionary<string, object?>
@@ -327,12 +326,16 @@ public static class ProcessLLMRequestNodeHarness
             });
             foreach (var key in new[] { "__ToolsConfig__Voice", "ToolsConfig" })
             {
-                var references = ResourceFlowAccessHelpers.CollectReferencedResourceNames(
-                    GraphWithRawInputs((key, encoded)));
+                var graph = GraphWithRawInputs((key, encoded));
+                var references = ResourceFlowAccessHelpers.CollectReferencedResourceNames(graph);
 
                 AssertTrue(
-                    references["queues"].Contains("Sales") && references["queues"].Contains("Support"),
-                    $"flow validation must collect chosen queues from '{key}'");
+                    ResourceFlowAccessHelpers.UsesQueuesTool(graph),
+                    $"publishing must detect the built-in Avintra Queues tool in '{key}'");
+                var actions = ResourceFlowAccessHelpers.GetQueuesToolActions(graph);
+                AssertTrue(
+                    actions.Count == 1 && actions.Contains("get_queue"),
+                    $"only the saved queue actions may be granted from '{key}'");
                 AssertTrue(
                     references["tools"].Count == 0,
                     $"built-in Queues tool must not be collected as a custom tool from '{key}'");
@@ -362,31 +365,24 @@ public static class ProcessLLMRequestNodeHarness
 
             AssertTrue(
                 legacyReferences["tools"].Contains("queues"),
-                "a custom tool named queues without selected queues must stay a custom tool");
+                "a custom tool named queues must stay a custom tool");
             AssertTrue(
                 legacyReferences["credentials"].Contains("legacy_queue_credential"),
                 "a custom tool named queues must keep collecting its credential");
             AssertTrue(
-                legacyReferences["queues"].Count == 0,
-                "a custom tool named queues must not collect queue references");
+                !ResourceFlowAccessHelpers.UsesQueuesTool(GraphWithRawInputs(("ToolsConfig", legacyCustom))),
+                "a custom tool named queues must not be treated as the built-in tool");
         });
 
         failures += Run("QueueToolHeaderAllowlistFailsClosed", () =>
         {
             var context = new DefaultHttpContext();
             AssertTrue(
-                QueueAccessHelpers.GetToolAllowedQueueNames(context) is null,
-                "missing queue header must be reported as absent");
+                QueueAccessHelpers.GetToolAllowedQueueIds(context) is null,
+                "a request outside the tool endpoints must not be limited to agent queues");
             AssertTrue(
                 QueueAccessHelpers.GetToolAllowedActions(context) is null,
                 "missing action header must be reported as absent");
-
-            context.Request.Headers[QueueAccessHelpers.ToolQueuesHeaderName] =
-                Convert.ToBase64String(Encoding.UTF8.GetBytes("""[" Sales ","support",""]"""));
-            var queues = QueueAccessHelpers.GetToolAllowedQueueNames(context);
-            AssertTrue(
-                queues is not null && queues.Count == 2 && queues.Contains("sales") && queues.Contains("Sales"),
-                "queue header must trim entries, drop blanks and compare case-insensitively");
 
             context.Request.Headers[QueueAccessHelpers.ToolActionsHeaderName] =
                 Convert.ToBase64String(Encoding.UTF8.GetBytes("""["update_work_item","get_work_item_by_id"]"""));
@@ -396,12 +392,6 @@ public static class ProcessLLMRequestNodeHarness
                 actions.Contains("UPDATE_WORK_ITEM") &&
                 actions.Contains("get_work_item_by_id"),
                 "action header must compare actions case-insensitively");
-
-            context.Request.Headers[QueueAccessHelpers.ToolQueuesHeaderName] = "not-base64";
-            var malformedQueue = QueueAccessHelpers.GetToolAllowedQueueNames(context);
-            AssertTrue(
-                malformedQueue is not null && malformedQueue.Count == 0,
-                "malformed queue header must fail closed with an empty allowlist");
 
             context.Request.Headers[QueueAccessHelpers.ToolActionsHeaderName] = "not-base64";
             var malformedActions = QueueAccessHelpers.GetToolAllowedActions(context);

@@ -5,7 +5,7 @@ from .queues_client import (
     QueueToolError,
     execute_queue_tool_call,
     is_queue_tool_name,
-    resolve_queue_tool_queues,
+    require_queue_tool_action,
 )
 from .queues_tools import QUEUE_TOOLS
 
@@ -15,5 +15,5 @@ __all__ = [
     "QueueToolError",
     "execute_queue_tool_call",
     "is_queue_tool_name",
-    "resolve_queue_tool_queues",
+    "require_queue_tool_action",
 ]
