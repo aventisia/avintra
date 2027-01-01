@@ -815,12 +815,12 @@ public static class VoiceTranscriptWebhookHarness
         }
     }
 
-    private static IQueryable<T> QueryInMemory<T>(
+    internal static IQueryable<T> QueryInMemory<T>(
         IReadOnlyList<T> items,
         Expression<Func<T, bool>> predicate) =>
         new TestAsyncEnumerable<T>(items.Where(predicate.Compile()).ToList());
 
-    private static T CreateProxy<T>(Func<MethodInfo, object?[]?, object?> handler) where T : class
+    internal static T CreateProxy<T>(Func<MethodInfo, object?[]?, object?> handler) where T : class
     {
         var proxy = DispatchProxy.Create<T, TestDispatchProxy>();
         ((TestDispatchProxy)(object)proxy).Handler = handler;

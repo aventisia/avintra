@@ -1,0 +1,27 @@
+meta {
+  name: Search actions: read outlook mail
+  type: http
+  seq: 3
+}
+
+get {
+  url: {{WORKSPACE_API_BASE_URL}}/automation-builder/actions?search=read%20outlook%20mail
+  body: none
+  auth: bearer
+}
+
+auth:bearer {
+  token: {{ACCESS_TOKEN}}
+}
+
+script:post-response {
+  test("succeeds", function() {
+    expect(res.getStatus()).to.equal(200);
+  });
+
+  test("finds a Outlook action", function() {
+    const names = res.getBody().data.map(a => a.name);
+    expect(names.some(n => n.includes("Outlook"))).to.equal(true);
+  });
+  bru.setVar("BUILDER_OUTLOOK_ACTION", res.getBody().data.find(a => a.name.includes("Outlook")).name);
+}

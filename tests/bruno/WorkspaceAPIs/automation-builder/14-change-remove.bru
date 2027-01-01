@@ -1,0 +1,43 @@
+meta {
+  name: Change 3: remove the loop
+  type: http
+  seq: 14
+}
+
+post {
+  url: {{WORKSPACE_API_BASE_URL}}/automation-builder/{{BUILDER_ID}}/edit
+  body: json
+  auth: bearer
+}
+
+auth:bearer {
+  token: {{ACCESS_TOKEN}}
+}
+
+body:json {
+  {
+    "revision": "{{BUILDER_REVISION}}",
+    "operations": [
+      {
+        "op": "remove",
+        "stepId": "{{BUILDER_LOOP_STEP}}"
+      }
+    ]
+  }
+}
+
+script:post-response {
+  test("succeeds", function() {
+    expect(res.getStatus()).to.equal(200);
+  });
+
+  const data = res.getBody()?.data;
+  test("saves with a restore point", function() {
+    expect(data.restorePointId).to.be.a("string");
+    expect(data.createdDraft).to.equal(false);
+  });
+  if (data) {
+    bru.setVar("BUILDER_RESTORE_3", data.restorePointId);
+    bru.setVar("BUILDER_REVISION", data.revision);
+  }
+}

@@ -1,0 +1,26 @@
+meta {
+  name: Version history still offers the restore points
+  type: http
+  seq: 17
+}
+
+get {
+  url: {{WORKSPACE_API_BASE_URL}}/flow-version-history/{{BUILDER_VERSION_ID}}/list
+  body: none
+  auth: bearer
+}
+
+auth:bearer {
+  token: {{ACCESS_TOKEN}}
+}
+
+script:post-response {
+  test("succeeds", function() {
+    expect(res.getStatus()).to.equal(200);
+  });
+
+  test("keeps every restore point after a Save", function() {
+    const ids = res.getBody().data.map(h => h.id);
+    expect(ids).to.include.members([1, 2, 3].map(n => bru.getVar("BUILDER_RESTORE_" + n)));
+  });
+}

@@ -1,0 +1,39 @@
+meta {
+  name: Create an Outlook action without a credential
+  type: http
+  seq: 10
+}
+
+post {
+  url: {{WORKSPACE_API_BASE_URL}}/automation-builder
+  body: json
+  auth: bearer
+}
+
+auth:bearer {
+  token: {{ACCESS_TOKEN}}
+}
+
+body:json {
+  {
+    "name": "Builder check mail {{$timestamp}}",
+    "steps": [
+      {
+        "type": "{{BUILDER_OUTLOOK_ACTION}}",
+        "name": "Mail"
+      }
+    ]
+  }
+}
+
+script:post-response {
+  test("succeeds", function() {
+    expect(res.getStatus()).to.equal(200);
+  });
+
+  const data = res.getBody()?.data;
+  test("saves and lists the credential as still to set up", function() {
+    expect(data.stillToSetUp.map(i => i.setting).join(",")).to.contain("Credential");
+  });
+  if (data) bru.setVar("BUILDER_MAIL_ID", data.automationId);
+}

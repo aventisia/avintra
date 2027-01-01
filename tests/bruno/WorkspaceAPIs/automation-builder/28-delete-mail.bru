@@ -1,0 +1,21 @@
+meta {
+  name: Delete the Outlook check agent
+  type: http
+  seq: 28
+}
+
+delete {
+  url: {{WORKSPACE_API_BASE_URL}}/flow/{{BUILDER_MAIL_ID}}
+  body: none
+  auth: bearer
+}
+
+auth:bearer {
+  token: {{ACCESS_TOKEN}}
+}
+
+script:post-response {
+  test("succeeds", function() {
+    expect(res.getStatus()).to.equal(200);
+  });
+}

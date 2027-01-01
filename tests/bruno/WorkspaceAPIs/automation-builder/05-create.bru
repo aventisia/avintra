@@ -1,0 +1,120 @@
+meta {
+  name: Create from a plan with a branch and a loop
+  type: http
+  seq: 5
+}
+
+post {
+  url: {{WORKSPACE_API_BASE_URL}}/automation-builder
+  body: json
+  auth: bearer
+}
+
+auth:bearer {
+  token: {{ACCESS_TOKEN}}
+}
+
+body:json {
+  {
+    "name": "Builder check {{$timestamp}}",
+    "description": "Created to verify the automation builder.",
+    "inputs": [
+      {
+        "name": "Amount"
+      }
+    ],
+    "steps": [
+      {
+        "type": "router",
+        "name": "Route",
+        "branches": [
+          {
+            "label": "Big",
+            "conditions": [
+              [
+                {
+                  "FirstValue": "{{R_AMOUNT}}",
+                  "ComparisonOperator": "GreaterThan",
+                  "SecondValue": "100"
+                }
+              ]
+            ],
+            "steps": [
+              {
+                "type": "wait",
+                "name": "Pause",
+                "settings": {
+                  "Seconds": "1"
+                }
+              }
+            ]
+          }
+        ],
+        "defaultSteps": [
+          {
+            "type": "wait",
+            "name": "Short",
+            "settings": {
+              "Seconds": "1"
+            }
+          }
+        ]
+      },
+      {
+        "type": "python",
+        "name": "First",
+        "settings": {
+          "Code_python": "result = [1, 2]"
+        }
+      },
+      {
+        "type": "python",
+        "name": "Second",
+        "settings": {
+          "Code_python": "result = 2"
+        }
+      },
+      {
+        "type": "loop",
+        "name": "Each",
+        "settings": {
+          "LoopType": "ForEachLoop",
+          "ListVariableName": "{{R_FIRST}}"
+        },
+        "steps": [
+          {
+            "type": "wait",
+            "name": "InLoop",
+            "settings": {
+              "Seconds": "1"
+            }
+          }
+        ]
+      }
+    ]
+  }
+}
+
+script:pre-request {
+  bru.setVar("R_AMOUNT", "{{Amount}}");
+  bru.setVar("R_FIRST", "{{First_Result}}");
+}
+
+script:post-response {
+  test("succeeds", function() {
+    expect(res.getStatus()).to.equal(200);
+  });
+
+  const data = res.getBody()?.data;
+  test("returns the new automation", function() {
+    expect(data.automationId).to.be.a("string");
+    expect(data.stillToSetUp).to.have.length(0);
+  });
+  if (data) {
+    bru.setVar("BUILDER_ID", data.automationId);
+    bru.setVar("BUILDER_NAME", data.name);
+    bru.setVar("BUILDER_VERSION_ID", data.versionId);
+    bru.setVar("BUILDER_FIRST_REVISION", data.revision);
+    bru.setVar("BUILDER_REVISION", data.revision);
+  }
+}

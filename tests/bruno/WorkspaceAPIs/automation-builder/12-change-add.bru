@@ -1,0 +1,50 @@
+meta {
+  name: Change 1: add a step
+  type: http
+  seq: 12
+}
+
+post {
+  url: {{WORKSPACE_API_BASE_URL}}/automation-builder/{{BUILDER_ID}}/edit
+  body: json
+  auth: bearer
+}
+
+auth:bearer {
+  token: {{ACCESS_TOKEN}}
+}
+
+body:json {
+  {
+    "revision": "{{BUILDER_REVISION}}",
+    "operations": [
+      {
+        "op": "add",
+        "after": "{{BUILDER_FIRST_STEP}}",
+        "step": {
+          "type": "wait",
+          "name": "Added",
+          "settings": {
+            "Seconds": "1"
+          }
+        }
+      }
+    ]
+  }
+}
+
+script:post-response {
+  test("succeeds", function() {
+    expect(res.getStatus()).to.equal(200);
+  });
+
+  const data = res.getBody()?.data;
+  test("saves with a restore point", function() {
+    expect(data.restorePointId).to.be.a("string");
+    expect(data.createdDraft).to.equal(false);
+  });
+  if (data) {
+    bru.setVar("BUILDER_RESTORE_1", data.restorePointId);
+    bru.setVar("BUILDER_REVISION", data.revision);
+  }
+}

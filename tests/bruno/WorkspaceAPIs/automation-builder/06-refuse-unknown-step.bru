@@ -1,0 +1,34 @@
+meta {
+  name: Refuse an unknown step
+  type: http
+  seq: 6
+}
+
+post {
+  url: {{WORKSPACE_API_BASE_URL}}/automation-builder
+  body: json
+  auth: bearer
+}
+
+auth:bearer {
+  token: {{ACCESS_TOKEN}}
+}
+
+body:json {
+  {
+    "name": "Builder refused {{$timestamp}}",
+    "steps": [
+      {
+        "type": "BrowserClick",
+        "name": "Click"
+      }
+    ]
+  }
+}
+
+script:post-response {
+  test("is refused with 400 and names the problem", function() {
+    expect(res.getStatus()).to.equal(400);
+    expect(JSON.stringify(res.getBody())).to.contain("is not a step chat can use");
+  });
+}

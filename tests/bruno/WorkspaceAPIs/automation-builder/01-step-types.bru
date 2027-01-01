@@ -1,0 +1,28 @@
+meta {
+  name: List the step types
+  type: http
+  seq: 1
+}
+
+get {
+  url: {{WORKSPACE_API_BASE_URL}}/automation-builder/steps
+  body: none
+  auth: bearer
+}
+
+auth:bearer {
+  token: {{ACCESS_TOKEN}}
+}
+
+script:post-response {
+  test("succeeds", function() {
+    expect(res.getStatus()).to.equal(200);
+  });
+
+  test("lists the built-in steps without password settings", function() {
+    const steps = res.getBody().data;
+    expect(steps.map(s => s.type)).to.include.members(["router", "loop", "break", "continue", "wait", "callAgent", "python", "textAi", "httpRequest"]);
+    const names = steps.flatMap(s => s.settings.map(setting => setting.name));
+    expect(names).to.not.include.members(["Password", "BearerToken", "IgnoreSslErrors"]);
+  });
+}
