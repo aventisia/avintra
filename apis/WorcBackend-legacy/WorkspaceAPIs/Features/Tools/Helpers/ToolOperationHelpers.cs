@@ -1,3 +1,4 @@
+using WorkspaceAPIs.Features.CloudConnectors.M365.AgentTool;
 namespace WorkspaceAPIs.Features.Tools.Helpers;
 
 /// <summary>
@@ -22,7 +23,8 @@ public static class ToolOperationHelpers
     // actions with one of these names must never be offered.
     private static readonly HashSet<string> BuiltInActionNames = new(
         QueuesToolHelpers.GetOperations()
-            .Select(operation => $"{QueuesToolHelpers.ToolName}_{operation.OperationId}"),
+            .Select(operation => $"{QueuesToolHelpers.ToolName}_{operation.OperationId}")
+            .Concat(M365AgentToolHelpers.GetFunctionNames()),
         StringComparer.OrdinalIgnoreCase)
     {
         "translate_text",

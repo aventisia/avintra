@@ -4,6 +4,8 @@ const CONNECTOR_DISPLAY_NAMES = new Map([
   ["sharepoint", "Microsoft SharePoint"],
   ["onedrive", "Microsoft OneDrive"],
   ["avintra_queues", "Avintra Queues"],
+  ["avintra_m365_outlook", "Microsoft Outlook (application access)"],
+  ["avintra_m365_sharepoint", "Microsoft SharePoint (application access)"],
 ]);
 
 /**

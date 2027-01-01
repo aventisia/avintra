@@ -1,6 +1,8 @@
 /* eslint-disable @typescript-eslint/no-explicit-any */
+import { TagInput } from "@avplatform/ui";
 import { Button } from "@avplatform/ui/buttons";
 import { getConnectorDisplayName } from "@avplatform/ui/connector-display-name";
+import { FormControl, FormField, FormItem, FormLabelExt, FormMessage } from "@avplatform/ui/form";
 import { useShowAlertHandler } from "@avplatform/ui/hooks";
 import { cn } from "@avplatform/ui/lib";
 import {
@@ -27,6 +29,7 @@ import { ToolAuthenticationTypeEnum } from "../../enums/tool-authentication-type
 import { useRegisterPendingFieldFlush } from "../../hooks/useRegisterFormFlush";
 import { useUsableToolOperations, useUsableTools } from "../../hooks/useTools.hook";
 import { APPROVAL_OPTIONS } from "../../stores/platform-tools";
+import { getM365AgentTool } from "../../utils/m365-agent-tool.util";
 import { normalizeToolOperations } from "../../utils/normalize-tool-operations.util";
 import { ConfigFieldCard, ConfigFieldCount } from "./ConfigFieldCard";
 import { VaultCredentialSelectField } from "./VaultCredentialSelectField";
@@ -78,6 +81,7 @@ export function ToolsConfigField({
       credential_name: `${name}_credential_name`,
       actions: `${name}_actions`,
       approval: `${name}_approval`,
+      addresses: `${name}_addresses`,
     }),
     [name],
   );
@@ -89,6 +93,11 @@ export function ToolsConfigField({
   });
   const currentActions = useWatch({ control, name: fieldNames.actions }) || [];
   const currentApproval = useWatch({ control, name: fieldNames.approval }) || defaultApproval;
+  const currentAddresses: string[] = useWatch({ control, name: fieldNames.addresses }) || [];
+  const m365Tool = getM365AgentTool(currentTool);
+  const invalidAddress = m365Tool
+    ? currentAddresses.find((address) => !m365Tool.isAddress(address))
+    : undefined;
 
   const { data: usableToolsResponse, isLoading: isUsableToolsLoading } = useUsableTools();
   const usableTools = useMemo(() => usableToolsResponse?.data ?? [], [usableToolsResponse]);
@@ -154,6 +163,7 @@ export function ToolsConfigField({
           shouldValidate: true,
         });
         setValue(fieldNames.actions, [], { shouldValidate: true });
+        setValue(fieldNames.addresses, []);
       }
       prevToolRef.current = currentTool;
     }
@@ -185,7 +195,10 @@ export function ToolsConfigField({
   }, [fields, currentTool, currentApproval, editingIndex, defaultApproval]);
 
   const isAddDisabled =
-    !currentTool || (requiresCredential && !currentCredential) || currentActions.length === 0;
+    !currentTool ||
+    (requiresCredential && !currentCredential) ||
+    currentActions.length === 0 ||
+    (m365Tool !== undefined && (currentAddresses.length === 0 || invalidAddress !== undefined));
 
   const isFieldDirty = Boolean(
     (currentTool || currentCredential || currentActions.length > 0) && editingIndex === null,
@@ -198,6 +211,7 @@ export function ToolsConfigField({
     setValue(fieldNames.tool, "");
     setValue(fieldNames.credential_name, "");
     setValue(fieldNames.actions, []);
+    setValue(fieldNames.addresses, []);
     setValue(fieldNames.approval, defaultApproval);
   };
 
@@ -218,6 +232,7 @@ export function ToolsConfigField({
       tool: currentTool,
       credential_name: currentCredential,
       actions: mappedActions,
+      ...(m365Tool && { addresses: currentAddresses }),
     };
 
     if (editingIndex !== null) {
@@ -246,6 +261,7 @@ export function ToolsConfigField({
     setValue(fieldNames.tool, item.tool);
     setValue(fieldNames.credential_name, item.credential_name);
     setValue(fieldNames.actions, flatActions);
+    setValue(fieldNames.addresses, item.addresses ?? []);
     setValue(fieldNames.approval, approval);
 
     setEditingIndex(index);
@@ -367,6 +383,9 @@ export function ToolsConfigField({
                     <span className="truncate">{credentialName}</span>
                   </span>
                 )}
+                {field.addresses?.length > 0 && (
+                  <span className="min-w-0 break-all">{field.addresses.join(", ")}</span>
+                )}
                 {!lockApprovalToAuto && (
                   <span className="flex items-center gap-1.5">
                     <span
@@ -461,13 +480,51 @@ export function ToolsConfigField({
               label="Credential"
               size="sm"
               modelProvider={credentialType}
+              connectorName={m365Tool?.credentialConnector}
               disabled={!currentTool || isToolOperationsLoading}
               placeholder="Pick a credential"
             />
           </ComposerStep>
         )}
 
-        <ComposerStep step={requiresCredential ? 3 : 2} isDone={currentActions.length > 0} isLast>
+        {m365Tool && (
+          <ComposerStep step={3} isDone={currentAddresses.length > 0 && !invalidAddress}>
+            <FormField
+              control={control}
+              name={fieldNames.addresses}
+              render={({ field }) => (
+                <FormItem size="sm">
+                  <FormLabelExt size="sm" label={m365Tool.addressLabel} isRequired />
+                  <FormControl>
+                    <TagInput
+                      value={currentAddresses}
+                      onChange={field.onChange}
+                      placeholder={m365Tool.addressPlaceholder}
+                      aria-label={m365Tool.addressLabel}
+                      fieldSize="sm"
+                    />
+                  </FormControl>
+                  <FormMessage size="sm" />
+                </FormItem>
+              )}
+            />
+            {invalidAddress ? (
+              <p role="alert" className="mt-1.5 text-hint text-bad">
+                {invalidAddress} is not a {m365Tool.addressNoun}.
+              </p>
+            ) : (
+              <p className="mt-1.5 text-hint text-muted-foreground">
+                The agent can act only on these. Press Enter after each one.
+              </p>
+            )}
+          </ComposerStep>
+        )}
+
+        <ComposerStep
+          step={(requiresCredential ? 3 : 2) + (m365Tool ? 1 : 0)}
+          isDone={currentActions.length > 0}
+          isLast
+        >
           <MultiSelectField
             name={fieldNames.actions}
             label="Actions"

@@ -21,6 +21,7 @@ from app.features.auth.authenticated_user import User
 from app.features.langgraph.tools.tool_config_utils import (
     APPROVAL_AUTO,
     APPROVAL_HUMAN,
+    M365_TOOL_ROOTS,
     iter_tool_config_entries,
 )
 from app.features.langgraph.tools.voice.voice_tools import END_CALL_TOOL_NAME
@@ -53,6 +54,10 @@ def build_tool_approval_map(tool_config: list[Any] | None) -> dict[str, str]:
 
     approvals: dict[str, str] = {}
     for name, approval in iter_tool_config_entries(tool_config or []):
+        # IMPORTANT NOTE: two Microsoft 365 entries can name one action for different
+        # mailboxes or sites; the call is gated by name only, so asking first must win.
+        if approvals.get(name) == APPROVAL_HUMAN and name.startswith(M365_TOOL_ROOTS):
+            continue
         approvals[name] = (
             APPROVAL_AUTO
             if str(approval).strip().lower() == APPROVAL_AUTO

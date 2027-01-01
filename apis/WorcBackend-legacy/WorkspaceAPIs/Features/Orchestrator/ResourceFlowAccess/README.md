@@ -115,6 +115,21 @@ only; it does not carry a space.
 - The Tool, Queue, ConfigStore, VaultCredential, KnowledgeBase, and Skill resource types are wired.
   Other configure types keep their existing behavior and will adopt the same list later.
 
+## Lending a Microsoft 365 credential
+
+- The built-in Microsoft 365 agent tools let a published agent use its credential for a person
+  who has no access to it. This happens only when the credential is restricted and lists the
+  agent. An open credential lends nothing: the person needs their own access.
+- Testing an unpublished agent needs the tester's own access, and publishing is refused unless
+  the publisher has their own access to the credential.
+- A published agent uses the Live credential. Removing the agent from that credential's list stops
+  the lending at the next call. Remove it from the Test credential too: publish only ever adds to the
+  Live list, so the next publish that uses the credential would copy the Test entry back. Removing it
+  from the Test credential alone stops nothing.
+- Each published version keeps the actions and addresses it was published with. Publishing a narrower
+  version does not take anything away from an older one.
+- A run looks for the credential only in the agent's space and in Central.
+
 ## Run-time enforcement
 
 - Every agent run validates the saved configuration before any step executes. The check

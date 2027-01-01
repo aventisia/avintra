@@ -63,6 +63,16 @@ manual operations.
 queues the calling agent may use under Agent access. The agent's access applies, so the person using
 the agent needs no queue access of their own.
 
+`avintra_m365_outlook` and `avintra_m365_sharepoint`, and their action names, are reserved for the
+built-in application-access Microsoft 365 tools. A saved agent entry holds a credential name,
+actions and the mailbox or site addresses it may act on. `POST cloud-connector/m365/agent-tool/run`
+takes all three from the saved agent version, never from the caller: the caller picks only one of
+the saved actions and addresses. Paths and ids from the model are checked so a call cannot leave
+that mailbox or site. Updating or
+deleting a draft first checks that the message is a draft, and SharePoint results carry no
+download links. These tools are not in the usable catalog, so they are not canvas steps, and
+website widget and phone calls are not offered them.
+
 ## Following redirects
 
 A custom tool has a `FollowRedirects` setting, off by default, that lets its requests follow up to 5

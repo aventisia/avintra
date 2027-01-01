@@ -1,5 +1,6 @@
 using ExecutorLibrary.Helpers;
 using ExecutorLibrary.Models;
+using WorkspaceAPIs.Features.CloudConnectors.M365.AgentTool;
 using WorkspaceAPIs.Features.Tools.Helpers;
 
 namespace WorkspaceAPIs.Helpers;
@@ -128,7 +129,10 @@ public static class ResourceFlowAccessHelpers
                             continue;
                         }
 
-                        AddIfNotPresent(references[ToolsReferenceKey], configuredToolName);
+                        if (!M365AgentToolHelpers.IsAgentToolName(configuredToolName))
+                        {
+                            AddIfNotPresent(references[ToolsReferenceKey], configuredToolName);
+                        }
                     }
                     var toolCred = CredentialReferenceUtil.Resolve(toolObj);
                     if (toolCred is not null)
