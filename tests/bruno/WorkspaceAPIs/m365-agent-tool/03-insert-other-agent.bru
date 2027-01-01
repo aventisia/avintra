@@ -1,0 +1,34 @@
+meta {
+  name: Insert the other agent
+  type: http
+  seq: 4
+}
+
+post {
+  url: {{WORKSPACE_API_BASE_URL}}/flow
+  body: json
+  auth: bearer
+}
+
+auth:bearer {
+  token: {{ACCESS_TOKEN}}
+}
+
+body:json {
+  {
+    "type": "Agent",
+    "name": "{{m365OtherFlowName}}",
+    "description": "Microsoft 365 agent tool checks."
+  }
+}
+
+script:pre-request {
+  bru.setVar("m365OtherFlowName", `bruno other agent ${Date.now()}`);
+}
+
+tests {
+  test("is created", function() {
+    expect(res.getStatus()).to.equal(200);
+    bru.setVar("m365OtherFlowId", res.getBody().data.id);
+  });
+}

@@ -1,0 +1,32 @@
+meta {
+  name: The published run uses the Live copy of the credential
+  type: http
+  seq: 16
+}
+
+post {
+  url: {{WORKSPACE_API_BASE_URL}}/cloud-connector/m365/agent-tool/run
+  body: json
+  auth: bearer
+}
+
+auth:bearer {
+  token: {{ACCESS_TOKEN}}
+}
+
+body:json {
+  {
+    "agentId": "{{m365VersionId}}",
+    "tool": "avintra_m365_outlook",
+    "action": "get_emails",
+    "address": "shared@contoso.com",
+    "arguments": {}
+  }
+}
+
+tests {
+  test("fails only at Microsoft, on the made-up secret", function() {
+    expect(res.getStatus()).to.equal(403);
+    expect(res.getBody()).to.contain("The external system rejected credential");
+  });
+}

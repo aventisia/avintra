@@ -31,6 +31,7 @@ export interface ToolConfigDto {
   tool: string;
   credential_name: string;
   actions: ToolActionDto[];
+  addresses?: string[];
 }
 
 export interface ToolCallOutcomeDto {
@@ -109,6 +110,11 @@ export interface LLMRequestDto {
    * Gets or sets the unique identifier for the reference object.
    */
   ref_id: string;
+
+  /**
+   * Agent version whose saved tool settings a tool run uses.
+   */
+  flow_version_id?: string;
 
   /**
    * Gets or sets the name of the reference object (e.g., my_new_agent).

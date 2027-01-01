@@ -456,6 +456,10 @@ public sealed class VoiceToolSettingsDto
     /// <summary>The permitted actions.</summary>
     [JsonPropertyName("actions")]
     public List<VoiceToolActionSettingsDto> Actions { get; init; } = [];
+
+    /// <summary>The mailbox or site addresses a Microsoft 365 tool may act on.</summary>
+    [JsonPropertyName("addresses")]
+    public List<string> Addresses { get; init; } = [];
 }
 
 /// <summary>One tool action and its approval mode.</summary>

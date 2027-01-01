@@ -35,6 +35,9 @@ type VaultCredentialSelectFieldProps = BaseFieldProps & {
 
   modelProvider?: string;
 
+  /** Names the connector whose credentials to list, in place of the selected node. */
+  connectorName?: string;
+
   disabled?: boolean;
 
   size?: FormFieldSizeType;
@@ -54,6 +57,7 @@ const VaultCredentialSelectField = ({
   disabled,
   placeholder,
   modelProvider,
+  connectorName,
   className,
 }: VaultCredentialSelectFieldProps) => {
   const { control } = useFormContext<FieldValues>();
@@ -67,7 +71,7 @@ const VaultCredentialSelectField = ({
   const fieldProvider = name.includes("credential_name")
     ? modelProvider
     : name.replace("__CredentialName__", "");
-  const credentialType = resolveVaultCredentialType(fieldProvider, nodeName);
+  const credentialType = resolveVaultCredentialType(fieldProvider, connectorName ?? nodeName);
   const applicationAccess = isApplicationAccessField(fieldProvider);
 
   const flowId = useCurrentFlowStore((state) => state.currentFlow.id);

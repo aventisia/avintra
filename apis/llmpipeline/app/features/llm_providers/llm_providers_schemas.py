@@ -29,6 +29,7 @@ class ToolConfig(BaseModel):
     mentioned: bool = False    # Home chat: the user forced this tool with @ in the message
     actions: List[ToolAction]    # List of permitted actions for this tool
     source: Optional[Literal["custom", "platform"]] = None    # Entity the tool is resolved from; absent tries the custom store first, then enabled platform tools
+    addresses: Optional[List[str]] = None    # Mailboxes or sites a built-in Microsoft 365 tool may act on
 
 
 # Request schema to generate LLM response

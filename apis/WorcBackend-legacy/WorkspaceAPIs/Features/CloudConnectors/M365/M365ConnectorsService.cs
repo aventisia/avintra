@@ -23,12 +23,18 @@ public class M365ConnectorsService : IM365ConnectorsService
     }
 
     public async Task<(string? AccessToken, string? Failure)> TryGetM365AccessTokenAsync(string credentialName)
+        => await TryGetM365AccessTokenAsync(
+            // Step 1: Get credentials from vault
+            await _cloudConnectorsVaultCredentialService.ResolveVaultCredentialAsync(credentialName),
+            credentialName);
+
+    public async Task<(string? AccessToken, string? Failure)> TryGetM365AccessTokenAsync(
+        CredentialResolution resolution,
+        string credentialName)
     {
         string? clientSecret = null;
         try
         {
-            // Step 1: Get credentials from vault
-            var resolution = await _cloudConnectorsVaultCredentialService.ResolveVaultCredentialAsync(credentialName);
             if (!resolution.IsSuccess)
             {
                 _logger.LogWarning("No usable M365 credential with Name: {CredentialName}", CloudConnectorLogRedactor.SanitizeForLog(credentialName));

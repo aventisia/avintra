@@ -34,6 +34,7 @@ from app.features.langgraph.skills.skill_loader import (
     resolve_skill_configs,
 )
 from app.features.langgraph.skills.skill_registry import SkillRegistry
+from app.features.langgraph.tools.tool_config_utils import M365_TOOL_ROOTS
 from app.features.llm_providers.llm_kb_retrieval import (
     KnowledgeBaseLookupError,
     inject_kb_context,
@@ -123,7 +124,7 @@ def build_voice_llm_request(
         model=llm.get("model") or "",
         input=transcript,
         tool_config=_tool_config(
-            agent_settings.get("tools") or [],
+            _tools_for_source(agent_settings.get("tools") or [], claims.voice_source),
             escalation_active=parse_settings(agent_settings.get("escalation")).active,
         ),
         is_chat_agent=True,
@@ -301,6 +302,18 @@ def realtime_chat_items(
     return items[user_indices[-max_short_term_turns]:]
 
 
+def _tools_for_source(tools: list[dict], voice_source: str) -> list[dict]:
+    """Withhold the Microsoft 365 tools from website widget and phone callers."""
+
+    if voice_source == "Studio":
+        return tools
+    return [
+        tool
+        for tool in tools
+        if (tool.get("tool") or "").strip().lower() not in M365_TOOL_ROOTS
+    ]
+
+
 def _tool_config(
     tools: list[dict],
     *,
@@ -333,6 +346,7 @@ def _tool_config(
                 tool=name,
                 credential_name=tool.get("credentialName") or None,
                 actions=actions,
+                addresses=tool.get("addresses") or None,
             )
         )
     if escalation_active:

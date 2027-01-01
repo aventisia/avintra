@@ -425,6 +425,7 @@ public static class VoiceAgentSettingsFactory
                 Tool = toolName,
                 CredentialName = CredentialReferenceUtil.Resolve(tool),
                 Actions = actions,
+                Addresses = ReadStringArray(tool, "addresses"),
             });
         }
 

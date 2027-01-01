@@ -334,6 +334,18 @@ public class FlowVersionService : IFlowVersionService
                 return serviceResponse;
             }
 
+            // IMPORTANT NOTE: what a version may use is decided by its agent, so it cannot change agents.
+            if (existingFlowVersion.FlowId != flowVersionDto.FlowId)
+            {
+                _logger.LogWarning(
+                    "Flow version move denied. FlowVersionId: {FlowVersionId} cannot move to another agent.",
+                    existingFlowVersion.Id
+                );
+                serviceResponse.StatusCode = 409;
+                serviceResponse.Message = "A version cannot be moved to another agent.";
+                return serviceResponse;
+            }
+
             // Get count of versions of a related flow
             var relatedFlowVersionCount = await _unitOfWork.FlowVersionRepo.GetFlowVersionCountAsync(existingFlowVersion.FlowId);
 
