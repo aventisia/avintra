@@ -125,6 +125,7 @@ export const RenderField = ({ force, ...field }: DCPFieldSchemaType & { force?: 
         <ToolsConfigField
           name={field.name}
           lockApprovalToAuto={shouldLockToolApprovalToAuto(nodeName)}
+          hideGroup={hasAiNodeTabs(nodeName)}
           {...(disabled ? { disabled: true } : {})}
         />
       );

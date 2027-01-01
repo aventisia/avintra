@@ -514,7 +514,7 @@ export function ToolsConfigField({
           {lockApprovalToAuto && (
             <p className="mt-1.5 flex items-center gap-1.5 text-hint text-muted-foreground">
               <LightningIcon aria-hidden="true" className="size-3.5 shrink-0" />
-              Calls can't pause for approval, so actions run automatically.
+              Actions run automatically, without asking for approval.
             </p>
           )}
         </ComposerStep>
