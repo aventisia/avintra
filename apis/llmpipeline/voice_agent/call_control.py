@@ -239,11 +239,11 @@ class CallController:
     def on_caller_interim(self) -> None:
         """Count interim speech as activity without expecting an end-of-speech event."""
 
-        if self._closed or self._ended or self._paused or self._is_passive():
+        # IMPORTANT NOTE: a transcript can arrive after the hold it asked for has
+        # started, so only a new speech start ends a hold.
+        if self._closed or self._ended or self._paused or self._held:
             return
-        if self._held:
-            self._resume_hold(announce=False)
-        elif self._caller_speaking or self._agent_speaking:
+        if self._is_passive() or self._caller_speaking or self._agent_speaking:
             return
         elif self._awaiting_response:
             self._arm_no_response()

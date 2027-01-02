@@ -3125,3 +3125,32 @@ def test_speech_cut_off_by_a_realtime_hold_is_still_redacted():
     asyncio.run(run())
 
     assert windows == ["One moment.", "Your card number is 4111 1111 1111 1111."]
+
+
+def test_a_late_transcript_of_the_hold_request_keeps_the_call_on_hold():
+    session, _published, toggles, _interrupted = _call_control_session()
+
+    async def run() -> None:
+        _user_state(session, "listening", "speaking")
+        _user_state(session, "speaking", "listening")
+        session.events.tool_call(
+            {
+                "name": "hold_call",
+                "tool_call_id": "hold-1",
+                "status": "success",
+                "args": {},
+            }
+        )
+        _interim_transcript(session, "Can you hold on a minute")
+        session.on_user_input_transcribed(
+            SimpleNamespace(transcript="Can you hold on a minute?", is_final=True)
+        )
+        assert session.call_controller.held is True
+        assert toggles == [False]
+
+        _user_state(session, "listening", "speaking")
+        assert session.call_controller.held is False
+        assert toggles == [False, True]
+        session.call_controller.cancel()
+
+    asyncio.run(run())
