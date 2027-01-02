@@ -51,6 +51,8 @@ class LLMRequest(LegacyByokWarningModel):
     is_chat_agent: Optional[bool] = False   # Whether the request originates from a chat agent
     voice_source: Optional[str] = None  # Set by the voice worker only: "Studio" is a signed-in person's browser call
     keep_variables: bool = False  # Keep run_python variables between runs of this chat
+    build_key: Optional[str] = Field(default=None, max_length=64)  # Home chat Create click: one per Blueprint
+    build_blueprint: Optional[str] = Field(default=None, max_length=20_000)  # The clicked Blueprint, all the build sees
     is_voice_agent: Optional[bool] = False   # Whether the request originates from a voice agent
     first_speaker: Optional[str] = None   # Voice agent turn order: "human" or "ai"
     introduction_text: Optional[str] = None   # Voice agent introduction already delivered to the caller (context only)

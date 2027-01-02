@@ -21,5 +21,11 @@ public enum ActionTypesEnum
     /// Indicates an action where a custom UI builder version is generated.
     /// </summary>
     [Description("UiBuilder Generation")]
-    UiBuilderGeneration
+    UiBuilderGeneration,
+
+    /// <summary>
+    /// Indicates an action where an automation is built from a chat Blueprint.
+    /// </summary>
+    [Description("Agent building")]
+    AgentBuilding
 }

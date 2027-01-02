@@ -11,6 +11,7 @@ import { useShallow } from "zustand/react/shallow";
 
 import { getMergedQueryData } from "@/utils/get-merged-query-data.util";
 
+import { readTriggerPrefill } from "../../stores/trigger-prefill-store";
 import { isNameAvailable } from "../apis/triggers-table-apis";
 import { triggerNameSchema, triggerZodSchema } from "../constants/trigger-zod-schema.constant";
 import { WebhookTriggerDto } from "../dtos/webhook-trigger-dto";
@@ -42,13 +43,15 @@ export const useDefineTriggerForm = ({ rowId }: { rowId: string; crudAction: Cru
   // Get query client
   const queryClient = useQueryClient();
 
+  const prefill = readTriggerPrefill(rowId);
+
   // Define form with Zod schema
   const form = useForm<z.infer<typeof triggerZodSchema>>({
     resolver: zodResolver(triggerZodSchema),
     defaultValues: {
       id: "",
       name: "",
-      agent: [],
+      agent: prefill ? [prefill.agent] : [],
       webhookUrl: "",
       expectedPayloadSchema: "",
       callbackUrl: "",
@@ -79,7 +82,11 @@ export const useDefineTriggerForm = ({ rowId }: { rowId: string; crudAction: Cru
     form.reset({
       id: rowId,
       name: triggerData?.name ?? "",
-      agent: triggerData?.agent ? objectToArray(triggerData?.agent) : [],
+      agent: triggerData?.agent
+        ? objectToArray(triggerData?.agent)
+        : prefill
+          ? [prefill.agent]
+          : [],
       webhookUrl:
         triggerData?.webhookUrl ??
         `${window.location.origin}${import.meta.env.VITE_WORKSPACE_API_PATH}/execute-flow/webhook`,
@@ -88,7 +95,7 @@ export const useDefineTriggerForm = ({ rowId }: { rowId: string; crudAction: Cru
       expectedPayloadSchema: formatPayloadSchema(triggerData?.expectedPayloadSchema ?? ""),
       isDisabled: triggerData?.isDisabled ?? false,
     });
-  }, [rowId, form, queryClient, userSession]);
+  }, [rowId, form, queryClient, userSession, prefill]);
 
   // Get check availability state and methods
   const {

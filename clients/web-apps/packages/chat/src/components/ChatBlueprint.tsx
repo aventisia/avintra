@@ -1,6 +1,8 @@
 import { FlowArrowIcon } from "@phosphor-icons/react";
+import { Fragment } from "react";
 
 import { parseBlueprint } from "../utils/chat-intent.util";
+import { ChatBlueprintCreate } from "./ChatBlueprintCreate";
 
 /** The plan the assistant proposes to build, as numbered steps; malformed data renders nothing. */
 export const ChatBlueprint = ({ data }: { data: unknown }) => {
@@ -22,6 +24,21 @@ export const ChatBlueprint = ({ data }: { data: unknown }) => {
           {blueprint.summary && (
             <p className="mt-0.5 text-sm leading-5 text-muted-foreground">{blueprint.summary}</p>
           )}
+          <dl className="mt-2 grid grid-cols-[auto_1fr] gap-x-3 gap-y-1 text-sm leading-5 empty:hidden">
+            {[
+              ["Type", [blueprint.type, blueprint.typeReason].filter(Boolean).join(" — ")],
+              ["Runs", blueprint.schedule],
+              ["Uses", blueprint.systems?.join(", ")],
+            ].map(
+              ([label, value]) =>
+                value && (
+                  <Fragment key={label}>
+                    <dt className="text-muted-foreground">{label}</dt>
+                    <dd className="text-ink-2 first-letter:uppercase">{value}</dd>
+                  </Fragment>
+                ),
+            )}
+          </dl>
         </div>
       </div>
       <ol className="px-4 py-3.5">
@@ -42,6 +59,7 @@ export const ChatBlueprint = ({ data }: { data: unknown }) => {
           </li>
         ))}
       </ol>
+      <ChatBlueprintCreate blueprint={blueprint} />
     </section>
   );
 };

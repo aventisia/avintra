@@ -68,6 +68,8 @@ public sealed partial class AutomationEditor
 
                 Store(node, definition, setting.Name, value);
                 CollectReferences(id, title, setting, value);
+                if (setting.Kind == AutomationSettingKind.Credential && !IsBlank(value))
+                    _pickedCredentials.Add(value.ToString());
             }
             else if (shown && !wasShown && setting.Kind is not
                 (AutomationSettingKind.Credential or AutomationSettingKind.Secret))
@@ -108,6 +110,18 @@ public sealed partial class AutomationEditor
             || AutomationValueChecks.LooksSecret(value)
             || ((AutomationValueChecks.IsSensitiveName(setting.Name) || setting.Name == "IgnoreSslErrors")
                 && !string.Equals(value.ToString(), "false", StringComparison.OrdinalIgnoreCase))));
+
+    private static string? CredentialTypeFor(
+        AutomationStepDefinition definition,
+        string settingName,
+        Dictionary<string, JsonNode?> values)
+    {
+        var type = definition.Type == AutomationStepCatalog.TextAi
+            ? values.GetValueOrDefault("Provider")?.ToString() ?? DefaultProvider
+            : ExpectedCredentialType(definition.Name, settingName);
+
+        return Enum.TryParse<VaultCredentialTypesEnum>(type, ignoreCase: true, out var known) ? known.ToString() : type;
+    }
 
     // IMPORTANT NOTE: a provider is its vault credential type in lower case; Studio offers no other credentials.
     private void CheckModel(string title, Dictionary<string, JsonNode?> values)
@@ -160,7 +174,9 @@ public sealed partial class AutomationEditor
             }
 
             if (ExpectedCredentialType(definition.Name, setting.Name) is { } expected
-                && !string.Equals(expected, type, StringComparison.OrdinalIgnoreCase))
+                && !string.Equals(expected, type, StringComparison.OrdinalIgnoreCase)
+                && !(setting.Name == "__CredentialName__M365"
+                    && type == nameof(VaultCredentialTypesEnum.Microsoft365Application)))
             {
                 Problems.Add($"Step '{title}': '{name}' is a {type} credential, this step needs {expected}.");
                 return null;

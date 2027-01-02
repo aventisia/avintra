@@ -116,6 +116,7 @@ class ByokUsageManager:
 
         normalized = sanitized.strip().lower()
         alias_map = {
+            "agentbuilding": "AgentBuilding",
             "agentexecution": "AgentExecution",
             "templatedescriptiongeneration": "TemplateDescriptionGeneration",
         }

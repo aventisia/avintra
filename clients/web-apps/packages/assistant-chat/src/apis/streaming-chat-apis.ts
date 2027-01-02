@@ -26,6 +26,8 @@ export interface StreamingChatRequestDto {
   reasoningEffort?: "low" | "medium" | "high";
   /** Landing chat only: lets a supporting model search the web for this message. */
   webSearch?: boolean;
+  /** Landing chat only: the Blueprint a Create click builds. */
+  buildBlueprint?: string;
   /** Keeps the variables of this chat's Python runs for its next run. */
   keepVariables?: boolean;
   /** Pages the landing chat may send the user to; ignored by agent chats. */

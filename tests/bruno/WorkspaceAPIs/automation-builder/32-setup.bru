@@ -1,0 +1,27 @@
+meta {
+  name: What the automation still needs
+  type: http
+  seq: 32
+}
+
+get {
+  url: {{WORKSPACE_API_BASE_URL}}/automation-builder/{{BUILDER_ONCE_ID}}/setup
+  body: none
+  auth: bearer
+}
+
+auth:bearer {
+  token: {{ACCESS_TOKEN}}
+}
+
+script:post-response {
+  test("succeeds", function() {
+    expect(res.getStatus()).to.equal(200);
+  });
+
+  const data = res.getBody()?.data;
+  test("names the setting and credential type to pick", function() {
+    const picks = data.stillToSetUp.filter(i => i.credentialType).map(i => i.key + ":" + i.credentialType);
+    expect(picks).to.include.members(["__CredentialName__M365:Outlook", "CredentialName:OpenAI"]);
+  });
+}

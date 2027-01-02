@@ -14,6 +14,10 @@ public class AutomationPlanDto
 
     [Required]
     public List<AutomationStepDto> Steps { get; set; } = [];
+
+    /// <summary>Gets or sets the chat Blueprint's key; a second create with it returns the first automation.</summary>
+    [StringLength(64)]
+    public string? BuildKey { get; set; }
 }
 
 /// <summary>A value the Start step asks for.</summary>
@@ -107,8 +111,22 @@ public class AutomationRestoreDto
     public Guid RestorePointId { get; set; }
 }
 
-/// <summary>A choice a person still has to make before the automation can run.</summary>
-public record AutomationSetupItemDto(string StepId, string Step, string Setting);
+/// <summary>
+/// A choice a person still has to make before the automation can run. A missing credential also names
+/// its setting <see cref="Key"/> and the <see cref="CredentialType"/> it takes.
+/// </summary>
+public record AutomationSetupItemDto(
+    string StepId,
+    string Step,
+    string Setting,
+    string? Key = null,
+    string? CredentialType = null);
+
+/// <summary>Whether the signed-in user may create automations from chat, and with which models.</summary>
+public record AutomationBuildAvailabilityDto(
+    bool CanCreate,
+    string? Reason,
+    IReadOnlyList<AutomationBuildModel> Models);
 
 /// <summary>What a create, edit or restore saved.</summary>
 public class AutomationChangeDto
@@ -126,6 +144,9 @@ public class AutomationChangeDto
     public string Revision { get; set; } = "";
 
     public Guid? RestorePointId { get; set; }
+
+    /// <summary>Gets or sets whether a create found that its Blueprint had already made this automation.</summary>
+    public bool AlreadyBuilt { get; set; }
 
     public List<AutomationSetupItemDto> StillToSetUp { get; set; } = [];
 }

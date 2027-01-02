@@ -1,0 +1,27 @@
+meta {
+  name: Open a chat to refuse a Create click in
+  type: http
+  seq: 34
+}
+
+post {
+  url: {{WORKSPACE_API_BASE_URL}}/assist/conversations
+  body: json
+  auth: bearer
+}
+
+auth:bearer {
+  token: {{ACCESS_TOKEN}}
+}
+
+body:json {
+  { "flowVersionId": null }
+}
+
+script:post-response {
+  test("succeeds", function() {
+    expect(res.getStatus()).to.be.oneOf([200, 201]);
+  });
+  const data = res.getBody()?.data;
+  if (data) bru.setVar("BUILD_CHAT_ID", data.id);
+}

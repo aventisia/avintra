@@ -11,10 +11,12 @@ import { useShallow } from "zustand/react/shallow";
 
 import { getMergedQueryData } from "@/utils/get-merged-query-data.util";
 
+import { readTriggerPrefill } from "../../stores/trigger-prefill-store";
 import { isNameAvailable } from "../apis/triggers-table-apis";
 import { numbersToWeekdays, weekdaysToNumbers } from "../constants/form-utils";
 import { triggerNameSchema, triggerZodSchema } from "../constants/trigger-zod-schema";
 import { TimeTriggerDto } from "../dtos/time-trigger-dto";
+import { toScheduleFormValues } from "../utils/schedule-prefill.util";
 import { useTableTab } from "./useTableTab";
 
 /**
@@ -43,6 +45,8 @@ export const useDefineTriggerForm = ({ rowId }: { rowId: string; crudAction: Cru
   // Tracks if the trigger has already started, used to lock schedule inputs in the UI
   const [isEffectivePassed, setIsEffectivePassed] = useState(false);
 
+  const prefill = readTriggerPrefill(rowId);
+
   // Define form with Zod schema
   const form = useForm<z.infer<typeof triggerZodSchema>>({
     resolver: zodResolver(triggerZodSchema),
@@ -63,6 +67,8 @@ export const useDefineTriggerForm = ({ rowId }: { rowId: string; crudAction: Cru
       exceptionDates: [],
       isDisabled: false,
       nextTriggerTime: null,
+      ...(prefill && { agents: [prefill.agent] }),
+      ...(prefill?.schedule && toScheduleFormValues(prefill.schedule)),
     },
   });
 
@@ -110,8 +116,10 @@ export const useDefineTriggerForm = ({ rowId }: { rowId: string; crudAction: Cru
       exceptionDates: triggerData?.exceptionDates ?? [],
       isDisabled: triggerData?.isDisabled ?? false,
       nextTriggerTime: triggerData?.nextTriggerTime ?? null,
+      ...(prefill && !triggerData && { agents: [prefill.agent] }),
+      ...(prefill?.schedule && !triggerData && toScheduleFormValues(prefill.schedule)),
     });
-  }, [rowId, form, queryClient, userSession, queryKey]);
+  }, [rowId, form, queryClient, userSession, queryKey, prefill]);
 
   // Get check availability state and methods
   const { isAvailable, isCheckPending, handleInputChange, availabilityMessage } =

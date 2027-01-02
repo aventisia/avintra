@@ -1,0 +1,27 @@
+meta {
+  name: Who may create from chat
+  type: http
+  seq: 29
+}
+
+get {
+  url: {{WORKSPACE_API_BASE_URL}}/automation-builder/availability
+  body: none
+  auth: bearer
+}
+
+auth:bearer {
+  token: {{ACCESS_TOKEN}}
+}
+
+script:post-response {
+  test("succeeds", function() {
+    expect(res.getStatus()).to.equal(200);
+  });
+
+  const data = res.getBody()?.data;
+  test("a Tenant Developer may create, with the tested models", function() {
+    expect(data.canCreate).to.equal(true);
+    expect(data.models.map(m => m.model)).to.have.members(["claude-sonnet-5-5", "gpt-5.6-terra"]);
+  });
+}

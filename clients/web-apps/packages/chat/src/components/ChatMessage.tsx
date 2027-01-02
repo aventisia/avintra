@@ -28,6 +28,7 @@ import {
 } from "@phosphor-icons/react";
 import { useContext } from "react";
 
+import { ChatBuildContext } from "../constants/chat-build.constant";
 import { ChatFileContext } from "../constants/chat-file.constant";
 import { ChatThreadMountedAtContext } from "../constants/chat-thread-mounted-at.constant";
 import { useReadAloud } from "../hooks/useReadAloud.hook";
@@ -38,7 +39,11 @@ import {
   textAfterChatFile,
   textBeforeChatFile,
 } from "../utils/chat-file.util";
-import { NAVIGATE_TOOL_NAME } from "../utils/chat-intent.util";
+import {
+  CREATE_AUTOMATION_TOOL_NAME,
+  NAVIGATE_TOOL_NAME,
+  parseBuildResult,
+} from "../utils/chat-intent.util";
 import { formatMessageTime } from "../utils/message-time.util";
 import { toSpeechText } from "../utils/speech-text.util";
 import { ChatActivity, ChatReasoningStep, ChatSkillStep, ChatToolStep } from "./ChatActivity";
@@ -72,12 +77,18 @@ const reconnectOf = (part: PartState) => {
   };
 };
 
+const buildResultOf = (part: PartState) =>
+  part.type === "tool-call" && part.toolName === CREATE_AUTOMATION_TOOL_NAME
+    ? parseBuildResult(part.result)
+    : null;
+
 const groupActivity = (part: PartState) =>
   part.type === "reasoning" ||
   (part.type === "data" && part.name === "skill") ||
   (part.type === "tool-call" &&
     !part.approval &&
     part.toolName !== NAVIGATE_TOOL_NAME &&
+    !buildResultOf(part) &&
     !reconnectOf(part))
     ? ACTIVITY
     : null;
@@ -399,6 +410,10 @@ const EditComposer = () => (
 
 const AssistantMessage = ({ readOnly }: { readOnly?: boolean }) => {
   const isLast = useAuiState((s) => s.message.isLast);
+  const BuildResult = useContext(ChatBuildContext)?.Result;
+  const hasBuildResult = useAuiState((s) =>
+    s.message.content.some((part) => !!buildResultOf(part as PartState)),
+  );
   const hasText = useHasText();
   const hasAgentPart = useAuiState((s) =>
     s.message.content.some((part) => part.type === "data" && part.name === "agent"),
@@ -439,6 +454,8 @@ const AssistantMessage = ({ readOnly }: { readOnly?: boolean }) => {
               case "tool-call":
                 if (part.toolName === NAVIGATE_TOOL_NAME)
                   return <ChatDestination args={part.args} />;
+                if (BuildResult && buildResultOf(part))
+                  return <BuildResult result={buildResultOf(part)!} />;
                 if (reconnectOf(part)) {
                   const reconnect = reconnectOf(part)!;
                   return (
@@ -473,7 +490,7 @@ const AssistantMessage = ({ readOnly }: { readOnly?: boolean }) => {
           {hasText && <MessageCopy />}
           {hasText && <MessageReadAloud />}
           {hasText && <MessageFeedback />}
-          {isLast && <MessageRegenerate />}
+          {isLast && !hasBuildResult && <MessageRegenerate />}
           {hasText && <MessageTime />}
         </ActionBarPrimitive.Root>
       )}
