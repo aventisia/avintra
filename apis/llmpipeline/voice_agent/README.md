@@ -53,11 +53,14 @@ persisted with the call history.
   The close reason is `agent_ended_call`, code `1000`, and the conversation is
   persisted as `Completed`. Ending releases any active hold first.
 - **Hold:** a successful `hold_call` mutes the agent and interrupts current
-  speech. Omitting `duration_seconds` holds until the caller speaks; a positive
+  speech. Speech the hold cuts off was heard, so it is still transcribed and
+  redacted; replies generated during the hold are dropped. Omitting
+  `duration_seconds` holds until the caller speaks; a positive
   duration holds for that many seconds, capped at one hour, then restores audio
   and speaks a short resume notice. During either hold the first caller speech
-  cancels the hold timer, restores audio, and continues the conversation. There
-  is no separate resume tool. Both hold and end tool calls are ignored while the
+  cancels the hold timer, restores audio, and continues the conversation. Only a
+  new speech start counts, because the transcript of the hold request can arrive
+  after the hold begins. There is no separate resume tool. Both hold and end tool calls are ignored while the
   recording consent prompt is still awaiting an answer, so the consent re-ask is
   never muted or allowed to expire unheard.
 - **Silence timeouts:** 30 seconds with no caller or agent audio/transcript ends

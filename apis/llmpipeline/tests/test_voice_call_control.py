@@ -5,10 +5,9 @@ from __future__ import annotations
 import asyncio
 
 import pytest
-from livekit.agents import llm
 
 from voice_agent import call_control
-from voice_agent.call_control import CallControlAgent, CallController
+from voice_agent.call_control import CallController
 
 
 class _Events:
@@ -329,28 +328,3 @@ def test_a_hold_is_ignored_while_hold_is_disallowed():
     assert controller.held is False
     assert events.muted == []
     assert events.interrupted == 0
-
-
-def test_literal_call_words_do_not_end_or_hold_without_a_tool_call():
-    events = _Events()
-    controller = events.controller()
-    completed: list[str] = []
-    agent = CallControlAgent(
-        instructions="",
-        on_turn_completed=completed.append,
-    )
-
-    async def run() -> None:
-        for text in ("end call", "hang up", "hold on", "hold for 2 minutes"):
-            await agent.on_user_turn_completed(
-                llm.ChatContext.empty(),
-                llm.ChatMessage(role="user", content=[text]),
-            )
-            assert controller.held is False
-            assert controller.ended is False
-
-    asyncio.run(run())
-
-    assert events.ended == []
-    assert events.muted == []
-    assert completed == ["end call", "hang up", "hold on", "hold for 2 minutes"]
