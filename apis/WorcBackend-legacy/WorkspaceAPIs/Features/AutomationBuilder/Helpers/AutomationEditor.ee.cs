@@ -65,6 +65,7 @@ public sealed partial class AutomationEditor
     private readonly List<(string NodeId, string Setting, string Name)> _references = [];
     private readonly Dictionary<string, HashSet<string>> _usedBefore;
     private readonly HashSet<string> _written = [];
+    private readonly HashSet<string> _pickedCredentials = [];
     private readonly HashSet<string> _moved = [];
     private readonly HashSet<string> _movedSteps = [];
     private readonly List<AutomationCanvas.Group> _groups;
@@ -94,6 +95,9 @@ public sealed partial class AutomationEditor
 
     /// <summary>The steps an edit moved without rewriting them.</summary>
     public IReadOnlySet<string> Moved => _moved;
+
+    /// <summary>The credential names this change put in a step.</summary>
+    public IReadOnlySet<string> PickedCredentials => _pickedCredentials;
 
     public AutomationContent Content => new(
         _canvas.ToJson(),
@@ -154,12 +158,12 @@ public sealed partial class AutomationEditor
         Finish();
     }
 
-    /// <summary>The choices a person still has to make in the steps this change wrote.</summary>
-    public List<AutomationSetupItemDto> StillToSetUp()
+    /// <summary>The choices a person still has to make, in the steps this change wrote or in every step.</summary>
+    public List<AutomationSetupItemDto> StillToSetUp(bool everyStep = false)
     {
         var items = new List<AutomationSetupItemDto>();
 
-        foreach (var node in _canvas.Nodes.Where(node => _written.Contains(AutomationCanvas.Id(node))))
+        foreach (var node in _canvas.Nodes.Where(node => everyStep || _written.Contains(AutomationCanvas.Id(node))))
         {
             if (DefinitionOf(node) is not { } definition)
                 continue;
@@ -169,7 +173,14 @@ public sealed partial class AutomationEditor
                 .Where(setting => IsShown(setting, definition, values)
                     && (setting.Required || setting.Kind == AutomationSettingKind.Secret)
                     && IsBlank(values.GetValueOrDefault(setting.Name)))
-                .Select(setting => new AutomationSetupItemDto(AutomationCanvas.Id(node), Title(node), setting.Label)));
+                .Select(setting => setting.Kind == AutomationSettingKind.Credential
+                    ? new AutomationSetupItemDto(
+                        AutomationCanvas.Id(node),
+                        Title(node),
+                        setting.Label,
+                        setting.Name,
+                        CredentialTypeFor(definition, setting.Name, values))
+                    : new AutomationSetupItemDto(AutomationCanvas.Id(node), Title(node), setting.Label)));
 
             if (definition.Type == AutomationStepCatalog.CallAgent && CalledBy(node) is { } called)
             {

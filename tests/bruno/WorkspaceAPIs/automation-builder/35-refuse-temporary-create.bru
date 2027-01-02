@@ -1,0 +1,32 @@
+meta {
+  name: A temporary chat builds nothing
+  type: http
+  seq: 35
+}
+
+post {
+  url: {{WORKSPACE_API_BASE_URL}}/assist/chats/stream/completions
+  body: json
+  auth: bearer
+}
+
+auth:bearer {
+  token: {{ACCESS_TOKEN}}
+}
+
+body:json {
+  {
+    "userInput": "Create this automation: Wait",
+    "conversationId": "{{BUILD_CHAT_ID}}",
+    "isTempChat": true,
+    "buildBlueprint": "{\"title\":\"Wait\",\"steps\":[{\"title\":\"Wait\"}]}"
+  }
+}
+
+script:post-response {
+  test("refuses before any model is called", function() {
+    const body = String(res.getBody());
+    expect(body).to.contain("Create works only in a saved chat.");
+    expect(body).to.not.contain("tool_call");
+  });
+}

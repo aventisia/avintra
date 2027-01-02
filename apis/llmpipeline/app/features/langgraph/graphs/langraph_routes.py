@@ -11,6 +11,7 @@ from app.dependencies.authorize import authorize
 from app.features.auth.authenticated_user import User
 from app.features.custom_tools.url_guard import UnsafeUrlError
 from app.features.llm_providers.llm_providers_schemas import LLMChunkResponse, LLMRequest
+from app.features.langgraph.services.automation_build_ee import stream_automation_build
 from app.features.langgraph.services.chat_service import chat_service
 from app.features.langgraph.services.transcript_webhook_service import (
     deliver_transcript_webhook,
@@ -216,6 +217,12 @@ async def generate_langgraph_response_normalized_route(
 
     if request.conversation_id is None:
         request.conversation_id = str(uuid4())
+
+    if request.build_key and request.build_blueprint and not request.is_temp_chat:
+        return StreamingResponse(
+            (_serialize_chunk(chunk) async for chunk in stream_automation_build(request, user)),
+            media_type="text/event-stream",
+        )
 
     if request.kb_names:
         await retrieve_and_inject_kb_context(request, user)

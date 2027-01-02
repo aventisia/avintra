@@ -11,11 +11,13 @@ public class AutomationBuilderService : IAutomationBuilderService
     private readonly IFlowsTableService _flowsTableService;
     private readonly IFlowVersionHistoryService _flowVersionHistoryService;
     private readonly IVaultCredentialService _vaultCredentialService;
+    private readonly IResourceFlowAccessService _resourceFlowAccessService;
     private readonly ICollaborationStore _collaborationStore;
     private readonly AutomationConnectorCatalog _connectors;
     private readonly EnvironmentConfig _environmentConfig;
     private readonly Guid _userId;
     private readonly string _userHolderId;
+    private readonly bool _isDeveloper;
 
     public AutomationBuilderService(
         ILogger<AutomationBuilderService> logger,
@@ -25,6 +27,7 @@ public class AutomationBuilderService : IAutomationBuilderService
         IFlowsTableService flowsTableService,
         IFlowVersionHistoryService flowVersionHistoryService,
         IVaultCredentialService vaultCredentialService,
+        IResourceFlowAccessService resourceFlowAccessService,
         ICollaborationStore collaborationStore,
         AutomationConnectorCatalog connectors,
         EnvironmentConfig environmentConfig)
@@ -33,12 +36,14 @@ public class AutomationBuilderService : IAutomationBuilderService
         _userId = Guid.Parse(user?.FindFirstValue("uid") ?? Guid.Empty.ToString());
         // IMPORTANT NOTE: collaboration locks are held by email, as in FlowBuilderService.
         _userHolderId = user?.FindFirstValue("email") ?? user?.FindFirstValue("uname") ?? _userId.ToString();
+        _isDeveloper = user?.IsInRole(CustomRolesEnum.TD.ToString()) == true;
         _logger = logger;
         _unitOfWork = unitOfWork;
         _resourceUserAccessService = resourceUserAccessService;
         _flowsTableService = flowsTableService;
         _flowVersionHistoryService = flowVersionHistoryService;
         _vaultCredentialService = vaultCredentialService;
+        _resourceFlowAccessService = resourceFlowAccessService;
         _collaborationStore = collaborationStore;
         _connectors = connectors;
         _environmentConfig = environmentConfig;
@@ -70,6 +75,45 @@ public class AutomationBuilderService : IAutomationBuilderService
         return _connectors.Find(name) is { } action
             ? ServiceResponse<AutomationStepDefinition>.Create("Action retrieved.", 200, ForChat(action))
             : ServiceResponse<AutomationStepDefinition>.Create("There is no such action.", 404);
+    }
+
+    public ServiceResponse<AutomationBuildAvailabilityDto> GetAvailability()
+    {
+        var reason = AutomationBuildRules.Refusal(_environmentConfig.IsCommunityDeployment, _isDeveloper);
+        return ServiceResponse<AutomationBuildAvailabilityDto>.Create(
+            "Availability retrieved.",
+            200,
+            new AutomationBuildAvailabilityDto(reason == null, reason, AutomationBuildRules.Models));
+    }
+
+    public async Task<ServiceResponse<AutomationChangeDto>> GetSetupAsync(Guid automationId)
+    {
+        var response = ServiceResponse<AutomationChangeDto>.Create("Failed to read the automation.", 500);
+
+        try
+        {
+            var (flow, version, _, error) = await FindEditableAsync(automationId);
+            if (error != null)
+                return response.Update(error.Value.Message, error.Value.StatusCode);
+
+            var editor = new AutomationEditor(
+                ContentOf(version!), await LoadResourcesAsync(Array.Empty<JsonNode>(), version!, flow!));
+
+            return response.Update("Automation retrieved.", 200, new AutomationChangeDto
+            {
+                AutomationId = flow!.Id,
+                VersionId = version!.Id,
+                VersionNumber = version.VersionNumber,
+                Name = flow.Name,
+                Revision = RevisionOf(version),
+                StillToSetUp = editor.StillToSetUp(everyStep: true),
+            });
+        }
+        catch (Exception ex)
+        {
+            _logger.LogError(ex, "Failed to list what automation {AutomationId} still needs", automationId);
+            return response;
+        }
     }
 
     public async Task<ServiceResponse<AutomationDescriptionDto>> DescribeAsync(Guid automationId)
@@ -115,6 +159,12 @@ public class AutomationBuilderService : IAutomationBuilderService
             if (_environmentConfig.IsCommunityDeployment)
                 return NotInCommunity<AutomationChangeDto>();
 
+            if (!_isDeveloper)
+                return response.Update(AutomationBuildRules.DeveloperRefusal, 403);
+
+            if (plan.BuildKey is { } builtKey && await FindBuiltAsync(builtKey) is { } built)
+                return built;
+
             var requested = System.Text.Json.JsonSerializer.SerializeToNode(plan)!;
             var editor = new AutomationEditor(null, await LoadResourcesAsync(new[] { requested }, null, null));
             editor.Build(plan);
@@ -134,11 +184,17 @@ public class AutomationBuilderService : IAutomationBuilderService
                     .AsTracking()
                     .SingleAsync();
                 Apply(version, editor.Content);
+                if (plan.BuildKey is { } key)
+                    await MarkBuiltAsync(flowId, key);
+
                 await _flowVersionHistoryService.SaveWithRestorePointAsync(version, null, isNewDraft: false);
             }
-            catch
+            catch (Exception ex)
             {
                 await DiscardFlowAsync(flowId);
+                if (ex is DbUpdateException && plan.BuildKey is { } taken && await FindBuiltAsync(taken) is { } winner)
+                    return winner;
+
                 throw;
             }
 
@@ -181,6 +237,9 @@ public class AutomationBuilderService : IAutomationBuilderService
             editor.Apply(edit);
             if (editor.Problems.Count > 0)
                 return response.Update(Refusal(editor), 400);
+
+            if (await AssignPickedCredentialsAsync(flow!.Id, editor.PickedCredentials) is { } credentialError)
+                return credentialError;
 
             return await SaveChangeAsync(
                 flow!, version!, latestNumber, editor.Content, editor.Moved, editor.StillToSetUp());
@@ -236,6 +295,37 @@ public class AutomationBuilderService : IAutomationBuilderService
 
     private const string ChangedSinceRead =
         "The automation changed since it was read. Read it again before changing it.";
+
+    // IMPORTANT NOTE: a restricted credential is hidden from a flow it is not assigned to, so picking one
+    // here also grants it to this automation, as the person picking it can already edit the credential.
+    private async Task<ServiceResponse<AutomationChangeDto>?> AssignPickedCredentialsAsync(
+        Guid flowId,
+        IReadOnlySet<string> credentials)
+    {
+        foreach (var name in credentials)
+        {
+            var found = await _vaultCredentialService.GetVaultCredentialByNameAsync(name);
+            if (found.StatusCode != 200 || found.Data is not { IsResourceAccessRestricted: true } credential)
+                continue;
+
+            var assigned = await _resourceFlowAccessService.GetAssignedFlowIdsAsync(
+                ResourceTypeEnum.VaultCredential, [credential.Id]);
+            var current = assigned.TryGetValue(credential.Id, out var ids) ? ids : new HashSet<Guid>();
+            if (current.Contains(flowId))
+                continue;
+
+            var assignment = await _resourceFlowAccessService.AssignFlowsAsync(
+                ResourceTypeEnum.VaultCredential, credential.Id, current.Append(flowId).ToList());
+            if (assignment.StatusCode != 200)
+            {
+                return ServiceResponse<AutomationChangeDto>.Create(
+                    $"Couldn't use credential '{name}': {assignment.Message}",
+                    assignment.StatusCode);
+            }
+        }
+
+        return null;
+    }
 
     private async Task<ServiceResponse<AutomationChangeDto>> SaveChangeAsync(
         Flow flow,
@@ -358,6 +448,32 @@ public class AutomationBuilderService : IAutomationBuilderService
         }
 
         return (Guid.Empty, baseName, ($"Too many automations are already named '{baseName}'.", 409));
+    }
+
+    // IMPORTANT NOTE: saved with the steps, so a key never points at an empty automation.
+    private async Task MarkBuiltAsync(Guid flowId, string buildKey)
+    {
+        var flow = await _unitOfWork.FlowRepo
+            .GetByConditionAsync(f => f.Id == flowId)
+            .AsTracking()
+            .SingleAsync();
+        flow.BuildKey = buildKey;
+    }
+
+    private async Task<ServiceResponse<AutomationChangeDto>?> FindBuiltAsync(string buildKey)
+    {
+        var flowId = await _unitOfWork.FlowRepo
+            .GetByConditionAsync(f => f.BuildKey == buildKey && f.CreatedByUserId == _userId)
+            .Select(f => (Guid?)f.Id)
+            .SingleOrDefaultAsync();
+        if (flowId == null)
+            return null;
+
+        var found = await GetSetupAsync(flowId.Value);
+        if (found.Data != null)
+            found.Data.AlreadyBuilt = true;
+
+        return found;
     }
 
     private async Task DiscardFlowAsync(Guid flowId)

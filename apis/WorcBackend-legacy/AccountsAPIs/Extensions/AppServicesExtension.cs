@@ -49,6 +49,7 @@ public static partial class AppServicesExtension
         config.Apply(new TenantSubscriptionMappingProfile());
         config.Apply(new CreditPlanMappingProfile());
         config.Apply(new CreditUsageMappingProfile());
+        config.Apply(new ByokUsageMappingProfile());
         config.Apply(new AITaskMappingProfile());
         config.Apply(new EmailCampaignMappingProfile());
         config.Apply(new SearchByQueryMappingProfile());

@@ -1,0 +1,42 @@
+meta {
+  name: Create from a Blueprint key
+  type: http
+  seq: 30
+}
+
+post {
+  url: {{WORKSPACE_API_BASE_URL}}/automation-builder
+  body: json
+  auth: bearer
+}
+
+auth:bearer {
+  token: {{ACCESS_TOKEN}}
+}
+
+body:json {
+  {
+    "name": "Builder check once {{$timestamp}}",
+    "buildKey": "{{BUILD_KEY}}",
+    "steps": [
+      { "type": "{{BUILDER_OUTLOOK_ACTION}}", "name": "Mail" },
+      { "type": "textAi", "name": "Ask", "settings": { "Prompt": "Hi" } }
+    ]
+  }
+}
+
+script:pre-request {
+  bru.setVar("BUILD_KEY", "bruno-" + Date.now());
+}
+
+script:post-response {
+  test("succeeds", function() {
+    expect(res.getStatus()).to.equal(200);
+  });
+
+  const data = res.getBody()?.data;
+  test("makes the automation", function() {
+    expect(data.alreadyBuilt).to.not.equal(true);
+  });
+  if (data) bru.setVar("BUILDER_ONCE_ID", data.automationId);
+}

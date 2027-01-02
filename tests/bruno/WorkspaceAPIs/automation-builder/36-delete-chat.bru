@@ -1,0 +1,21 @@
+meta {
+  name: Delete the refusal check chat
+  type: http
+  seq: 36
+}
+
+delete {
+  url: {{WORKSPACE_API_BASE_URL}}/assist/conversations/{{BUILD_CHAT_ID}}
+  body: none
+  auth: bearer
+}
+
+auth:bearer {
+  token: {{ACCESS_TOKEN}}
+}
+
+script:post-response {
+  test("succeeds", function() {
+    expect(res.getStatus()).to.equal(200);
+  });
+}

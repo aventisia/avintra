@@ -12,6 +12,12 @@ public interface IAutomationBuilderService
     /// <summary>Retrieves a connector action's settings and results.</summary>
     ServiceResponse<AutomationStepDefinition> GetAction(string? name);
 
+    /// <summary>Tells whether the caller may create automations from chat.</summary>
+    ServiceResponse<AutomationBuildAvailabilityDto> GetAvailability();
+
+    /// <summary>Lists what a person still has to set up in an automation.</summary>
+    Task<ServiceResponse<AutomationChangeDto>> GetSetupAsync(Guid automationId);
+
     /// <summary>Describes an automation as a list of steps.</summary>
     Task<ServiceResponse<AutomationDescriptionDto>> DescribeAsync(Guid automationId);
 

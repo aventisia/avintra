@@ -30,6 +30,7 @@ import { NOTIFICATIONS_ROUTE } from "@/react-toolkit/features/unread-notificatio
 import { useValidateUserSession } from "@/react-toolkit/hooks/useValidateUserSession";
 import { useAllowedRoutesStore } from "@/stores/allowed-routes-auth-store";
 import { useAppLoaderStore } from "@/stores/app-loader-store";
+import { useEnvironmentStore } from "@/stores/environment-store";
 import { getWebSocketUrl } from "@/utils/get-websocket-url";
 
 import AppHeader from "./AppHeader";
@@ -107,6 +108,14 @@ export const AppLayout = () => {
 
   // Validate user session
   const { isPending, userSession } = useValidateUserSession();
+  const rehydrateEnvironmentForUser = useEnvironmentStore((state) => state.rehydrateForUser);
+
+  // Re-read the user's persisted Dev/Prod environment on every page, not only in Configure.
+  useEffect(() => {
+    if (userSession?.email) {
+      rehydrateEnvironmentForUser();
+    }
+  }, [userSession?.email, rehydrateEnvironmentForUser]);
 
   // Establish websocket connection and expose ref
   const { connection, isReady } = useWebSocket({

@@ -1,5 +1,6 @@
 import { type ChatModelSelection } from "@avplatform/assistant-chat";
 import {
+  ChatBuildContext,
   type ChatEffort,
   ChatEffortPicker,
   ChatKeepVariablesToggle,
@@ -38,6 +39,7 @@ import {
 } from "../constants/home-chat.constant";
 import { type AssistChatAgentDto } from "../dtos/assist-chat-agent.dto";
 import { useHomeChatAgent } from "../hooks/useHomeChatAgent.hook";
+import { useHomeChatBuild } from "../hooks/useHomeChatBuild.hook";
 import { useHomeChatCommands } from "../hooks/useHomeChatCommands.hook";
 import { useHomeChatConnectors } from "../hooks/useHomeChatConnectors.hook";
 import { useHomeChatDestinations } from "../hooks/useHomeChatDestinations.hook";
@@ -200,7 +202,13 @@ const HomeChatThreadBody = (props: HomeChatThreadProps) => {
       ? "This agent is unavailable, so this chat can't send right now."
       : undefined;
 
-  const { isAvailable: isSandboxAvailable } = useSandboxAvailability();
+  const { isAvailable: isSandboxAvailable, isLoading: isSandboxLoading } = useSandboxAvailability();
+  const buildHost = useHomeChatBuild({
+    isBuildChat: !isAgentChat && !isAgentRoute && !props.isTemporary && !isConversationUnresolved,
+    isSandboxAvailable,
+    isSandboxKnown: !isSandboxLoading,
+    model: selectedModel,
+  });
   const canKeepVariables =
     isSandboxAvailable && !props.isTemporary && (!isAgentChat || !!agent?.runsPython);
   const handleConversationCreated = (conversationId: string, flowVersionId?: string | null) => {
@@ -340,7 +348,7 @@ const HomeChatThreadBody = (props: HomeChatThreadProps) => {
     );
 
   return (
-    <>
+    <ChatBuildContext.Provider value={buildHost}>
       <ChatSession
         host={workspaceChatSessionHost}
         conversationId={props.conversationId}
@@ -461,7 +469,7 @@ const HomeChatThreadBody = (props: HomeChatThreadProps) => {
           onClose={() => connectorCatalog.setDialog(null)}
         />
       )}
-    </>
+    </ChatBuildContext.Provider>
   );
 };
 

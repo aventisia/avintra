@@ -79,7 +79,7 @@ public class ExportCreditUsageResponseDto
     /// <summary>
     /// Gets or sets the type of the entity or operation the credits were used for (e.g., AgentExecution).
     /// </summary>
-    public ActionTypesEnum? Action { get; set; }
+    public string? Action { get; set; }
 
     /// <summary>
     /// Gets or sets the name or identifier of the agent that triggered the consumption of credits. 
