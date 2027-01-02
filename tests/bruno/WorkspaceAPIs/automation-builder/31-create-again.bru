@@ -1,0 +1,38 @@
+meta {
+  name: The same Blueprint key makes no second automation
+  type: http
+  seq: 31
+}
+
+post {
+  url: {{WORKSPACE_API_BASE_URL}}/automation-builder
+  body: json
+  auth: bearer
+}
+
+auth:bearer {
+  token: {{ACCESS_TOKEN}}
+}
+
+body:json {
+  {
+    "name": "Builder check once {{$timestamp}}",
+    "buildKey": "{{BUILD_KEY}}",
+    "steps": [
+      { "type": "{{BUILDER_OUTLOOK_ACTION}}", "name": "Mail" },
+      { "type": "textAi", "name": "Ask", "settings": { "Prompt": "Hi" } }
+    ]
+  }
+}
+
+script:post-response {
+  test("succeeds", function() {
+    expect(res.getStatus()).to.equal(200);
+  });
+
+  const data = res.getBody()?.data;
+  test("returns the first automation", function() {
+    expect(data.alreadyBuilt).to.equal(true);
+    expect(data.automationId).to.equal(bru.getVar("BUILDER_ONCE_ID"));
+  });
+}

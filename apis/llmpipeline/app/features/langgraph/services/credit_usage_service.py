@@ -294,7 +294,11 @@ class CreditUsageService:
                 return
 
             model_name = _normalize_model_name(request.model)
-            service_map = _resolve_service_map(request.provider, model_name)
+            # IMPORTANT NOTE: a build model whose generated name Accounts lacks must still be billed.
+            resolve_map = (
+                _resolve_byok_service_map if request.action == "AgentBuilding" else _resolve_service_map
+            )
+            service_map = resolve_map(request.provider, model_name)
             credit_usage = _build_credit_usage_entries(
                 request,
                 service_map,

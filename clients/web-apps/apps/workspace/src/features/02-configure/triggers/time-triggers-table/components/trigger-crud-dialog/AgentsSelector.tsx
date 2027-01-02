@@ -15,9 +15,11 @@ interface AgentsSelectorProps {
   crudAction: CrudActionType;
 }
 
-export const AgentsSelector = ({ onChange, id = "", crudAction }: AgentsSelectorProps) => {
+export const AgentsSelector = ({ value, onChange, id = "", crudAction }: AgentsSelectorProps) => {
   const [searchTerm, setSearchTerm] = useState("");
-  const [selectedItems, setSelectedItems] = useState<SearchAgentsDto[]>([]);
+  const [selectedItems, setSelectedItems] = useState<SearchAgentsDto[]>(() =>
+    crudAction === "create" ? ((value ?? []) as unknown as SearchAgentsDto[]) : [],
+  );
 
   const debouncedSearchTerm = useDebounce(searchTerm, 500);
 

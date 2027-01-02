@@ -79,6 +79,12 @@ public class StreamingChatRequestDto
     /// </summary>
     public int? KeepUserTurns { get; set; }
 
+    /// <summary>
+    /// Landing chat only: the Blueprint the user clicked Create on. The turn then only builds that automation.
+    /// </summary>
+    [MaxLength(20_000)]
+    public string? BuildBlueprint { get; set; }
+
     /// <summary>Landing chat only: explicit `/skill` names picked for this turn; validated server-side.</summary>
     public List<string>? SkillNames { get; set; }
 

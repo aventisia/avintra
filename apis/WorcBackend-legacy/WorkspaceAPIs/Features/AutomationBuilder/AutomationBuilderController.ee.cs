@@ -25,6 +25,15 @@ public class AutomationBuilderController : BaseApiController
     public ActionResult GetAction([FromQuery] string? name) =>
         ResultHelper(_automationBuilderService.GetAction(name));
 
+    /// <summary>Tells whether the caller may create automations from chat.</summary>
+    [HttpGet("availability")]
+    public ActionResult GetAvailability() => ResultHelper(_automationBuilderService.GetAvailability());
+
+    /// <summary>Lists what a person still has to set up in an automation.</summary>
+    [HttpGet("{automationId:guid}/setup")]
+    public async Task<ActionResult> GetSetup(Guid automationId) =>
+        ResultHelper(await _automationBuilderService.GetSetupAsync(automationId));
+
     /// <summary>Describes an automation as a list of steps.</summary>
     [HttpGet("{automationId:guid}")]
     public async Task<ActionResult> Describe(Guid automationId) =>

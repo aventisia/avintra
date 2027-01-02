@@ -53,6 +53,12 @@ public class Flow : BaseEntity, IMustHaveTenant
     public bool IsTenantWideAccess { get; set; }
 
     /// <summary>
+    /// Gets or sets the chat Blueprint this flow was built from, so one Blueprint makes one flow. Max-64 characters.
+    /// </summary>
+    [MaxLength(64)]
+    public string? BuildKey { get; set; }
+
+    /// <summary>
     /// Gets or sets the list of FlowVersions to manage the one-to-many relation.
     /// </summary>
     public virtual ICollection<FlowVersion>? FlowVersions { get; set; }

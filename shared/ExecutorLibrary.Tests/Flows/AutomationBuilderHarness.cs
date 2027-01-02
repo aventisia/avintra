@@ -3,6 +3,7 @@ using System.Security.Claims;
 using System.Text.Json;
 using System.Text.Json.Nodes;
 using AspNetToolkit.Config;
+using AspNetToolkit.DTOs;
 using AspNetToolkit.Enums;
 using ExecutorLibrary.Helpers;
 using Microsoft.AspNetCore.Http;
@@ -48,6 +49,11 @@ public static class AutomationBuilderHarness
         + Test("a group left alone stays collapsed", UntouchedGroupStaysCollapsed)
         + Test("steps are laid out left to right", LaysOutLeftToRight)
         + Test("braces around a reference can't form a calculation", SplitBracesAreRefused)
+        + Test("only a Tenant Developer creates an automation", OnlyDevelopersCreate)
+        + Test("one Blueprint makes one automation", BuiltBlueprintIsNotBuiltAgain)
+        + Test("a Blueprint's key follows its chat and content", BuildRules)
+        + Test("what a saved automation still needs names the credential to pick", SetupNamesCredentials)
+        + Test("picking a credential on a step assigns it to the automation", PickedCredentialIsAssigned)
         + Test("secrets are caught by the name they are given", NamedSecretsAreRefused)
         + Test("only a person changes password settings", SecretSettingsStay)
         + Test("an address holding a person's secret is changed in Studio", SecretAddressIsKept)
@@ -351,7 +357,7 @@ public static class AutomationBuilderHarness
         {
             var service = new AutomationBuilderService(
                 NullLogger<AutomationBuilderService>.Instance, unitOfWork, Caller(), viewOnly,
-                null!, null!, null!, null!, Connectors(), config);
+                null!, null!, null!, null!, null!, Connectors(), config);
 
             AssertEqual(status, service.DescribeAsync(automation).GetAwaiter().GetResult().StatusCode);
             AssertEqual(status, service.EditAsync(automation, new AutomationEditDto { Revision = "x" })
@@ -362,7 +368,7 @@ public static class AutomationBuilderHarness
 
         var community = new AutomationBuilderService(
             NullLogger<AutomationBuilderService>.Instance, unitOfWork, Caller(), viewOnly,
-            null!, null!, null!, null!, Connectors(), new EnvironmentConfig());
+            null!, null!, null!, null!, null!, Connectors(), new EnvironmentConfig());
         AssertEqual(403, community.CreateAsync(new AutomationPlanDto { Name = "x" }).GetAwaiter().GetResult().StatusCode);
         AssertEqual(403, community.GetStepTypes().StatusCode);
         AssertEqual(403, community.SearchActions("mail").StatusCode);
@@ -775,7 +781,7 @@ public static class AutomationBuilderHarness
             },
         ]));
         var service = new AutomationBuilderService(
-            NullLogger<AutomationBuilderService>.Instance, unitOfWork, Caller(), editor, null!, null!, null!, locks,
+            NullLogger<AutomationBuilderService>.Instance, unitOfWork, Caller(), editor, null!, null!, null!, null!, locks,
             Connectors(), new EnvironmentConfig { OnPremTenantId = Guid.NewGuid().ToString(), OnPremInstanceKey = "key" });
 
         var response = service.EditAsync(flow.Id, new AutomationEditDto
@@ -788,11 +794,219 @@ public static class AutomationBuilderHarness
         AssertTrue(response.Message!.Contains("Asha"), response.Message);
     }
 
-    private static HttpContextAccessor Caller() => new()
+    private static void OnlyDevelopersCreate()
+    {
+        var service = new AutomationBuilderService(
+            NullLogger<AutomationBuilderService>.Instance, null!, Caller(), null!,
+            null!, null!, null!, null!, null!, Connectors(), Commercial());
+
+        var refused = service.CreateAsync(new AutomationPlanDto { Name = "x" }).GetAwaiter().GetResult();
+
+        AssertEqual(403, refused.StatusCode);
+        AssertEqual(AutomationBuildRules.DeveloperRefusal, refused.Message);
+        AssertEqual(false, service.GetAvailability().Data!.CanCreate);
+    }
+
+    private static void BuiltBlueprintIsNotBuiltAgain()
+    {
+        var userId = Guid.NewGuid();
+        var key = AutomationBuildRules.BuildKey(Guid.NewGuid(), """{"steps":[1]}""")!;
+        var flow = new Flow
+        {
+            Id = Guid.NewGuid(), Name = "Invoices", Type = FlowTypesEnum.Agent, CreatedByUserId = userId, BuildKey = key,
+        };
+        var version = new FlowVersion
+        {
+            Id = Guid.NewGuid(),
+            FlowId = flow.Id,
+            VersionNumber = 1,
+            ReactFlowObject = Build("""[{"type":"wait","name":"A","settings":{"Seconds":"1"}}]""")
+                .Content.ReactFlowObject,
+        };
+        var flowRepo = CreateProxy<IFlowRepo>((_, args) =>
+            QueryInMemory(new[] { flow }, (Expression<Func<Flow, bool>>)args![0]!));
+        var versionRepo = CreateProxy<IFlowVersionRepo>((_, args) =>
+            QueryInMemory(new[] { version }, (Expression<Func<FlowVersion, bool>>)args![0]!));
+        var unitOfWork = CreateProxy<IUnitOfWork>((method, _) => method.Name switch
+        {
+            "get_FlowRepo" => flowRepo,
+            "get_FlowVersionRepo" => versionRepo,
+            _ => throw new NotSupportedException(method.Name),
+        });
+        var owner = CreateProxy<IResourceUserAccessService>((_, _) =>
+            Task.FromResult<(bool HasAccess, ResourceAccessTypeEnum? AccessLevel)>((true, ResourceAccessTypeEnum.Owner)));
+        var service = new AutomationBuilderService(
+            NullLogger<AutomationBuilderService>.Instance, unitOfWork, Caller(userId, "TD"), owner,
+            null!, null!, null!, null!, null!, Connectors(), Commercial());
+
+        var response = service.CreateAsync(new AutomationPlanDto { Name = "Invoices", BuildKey = key })
+            .GetAwaiter().GetResult();
+
+        AssertEqual(200, response.StatusCode);
+        AssertEqual(flow.Id, response.Data!.AutomationId);
+        AssertTrue(response.Data.AlreadyBuilt, "marked as already built");
+    }
+
+    private static void BuildRules()
+    {
+        var chat = Guid.NewGuid();
+        var key = AutomationBuildRules.BuildKey(chat, """{"title":"A","steps":[{"title":"x"}]}""")!;
+
+        AssertEqual(64, key.Length);
+        AssertEqual(key, AutomationBuildRules.BuildKey(chat, """{ "title": "A", "steps": [ { "title": "x" } ] }"""));
+        AssertTrue(key != AutomationBuildRules.BuildKey(Guid.NewGuid(), """{"title":"A","steps":[{"title":"x"}]}"""),
+            "another chat");
+        AssertEqual(null, AutomationBuildRules.BuildKey(chat, "not json"));
+        AssertEqual(null, AutomationBuildRules.BuildKey(chat, """{"title":"A"}"""));
+        AssertTrue(AutomationBuildRules.AllowsModel("Anthropic", "claude-sonnet-5-5"), "a tested model");
+        AssertTrue(!AutomationBuildRules.AllowsModel("openai", "claude-sonnet-5-5"), "another provider");
+    }
+
+    private static void SetupNamesCredentials()
+    {
+        var content = Build($$$$"""
+            [{"type":"{{{{SendEmail}}}}","name":"Mail","settings":{"To":"a@example.com","Subject":"Hi","Content":"Hello"}},
+             {"type":"textAi","name":"Ask","settings":{"Prompt":"Hi"}}]
+            """).Content;
+
+        var items = new AutomationEditor(content, Resources()).StillToSetUp(everyStep: true);
+
+        AssertEqual(
+            "__CredentialName__M365:Outlook, Mailbox Address:, CredentialName:OpenAI",
+            string.Join(", ", items.Select(item => $"{item.Key ?? item.Setting}:{item.CredentialType}")));
+        var picked = Build($$$$"""
+            [{"type":"{{{{SendEmail}}}}","name":"Mail",
+              "settings":{"__CredentialName__M365":"app-only","MailboxAddress":"a@example.com"}}]
+            """);
+        AssertClean(picked);
+        AssertEqual("app-only", string.Join(",", picked.PickedCredentials));
+    }
+
+    private static void PickedCredentialIsAssigned()
+    {
+        var userId = Guid.NewGuid();
+        var credentialId = Guid.NewGuid();
+        var flow = new Flow { Id = Guid.NewGuid(), Name = "Invoices", Type = FlowTypesEnum.Agent, CreatedByUserId = userId };
+        var content = Build("""[{"type":"textAi","name":"Ask","settings":{"Prompt":"Hi"}}]""").Content;
+        var version = new FlowVersion
+        {
+            Id = Guid.NewGuid(),
+            FlowId = flow.Id,
+            VersionNumber = 1,
+            ReactFlowObject = content.ReactFlowObject,
+            FlowVariablesObject = content.FlowVariablesObject,
+            InputOutputObject = content.InputOutputObject,
+        };
+        var canvas = AutomationCanvas.Parse(content.ReactFlowObject);
+        var step = canvas.Sequence(canvas.RootId).Single();
+        var edit = new AutomationEditDto
+        {
+            Revision = $"{version.Id:N}.{version.Version}",
+            Operations =
+            [
+                new AutomationOperationDto
+                {
+                    Op = "change",
+                    StepId = step,
+                    Settings = new JsonObject { ["CredentialName"] = "model-key" },
+                },
+            ],
+        };
+
+        var flowRepo = CreateProxy<IFlowRepo>((_, args) =>
+            QueryInMemory(new[] { flow }, (Expression<Func<Flow, bool>>)args![0]!));
+        var versionRepo = CreateProxy<IFlowVersionRepo>((_, args) =>
+            QueryInMemory(new[] { version }, (Expression<Func<FlowVersion, bool>>)args![0]!));
+        var unitOfWork = CreateProxy<IUnitOfWork>((method, _) => method.Name switch
+        {
+            "get_FlowRepo" => flowRepo,
+            "get_FlowVersionRepo" => versionRepo,
+            _ => throw new NotSupportedException(method.Name),
+        });
+        var owner = CreateProxy<IResourceUserAccessService>((_, _) =>
+            Task.FromResult<(bool HasAccess, ResourceAccessTypeEnum? AccessLevel)>((true, ResourceAccessTypeEnum.Owner)));
+        var locks = CreateProxy<ICollaborationStore>((method, _) => method.Name switch
+        {
+            "GetLocksForFlowAsync" => Task.FromResult<IEnumerable<LockDto>>([]),
+            _ => throw new NotSupportedException(method.Name),
+        });
+        var credentials = CreateProxy<IVaultCredentialService>((method, _) => method.Name switch
+        {
+            "GetVaultCredentialByNameAsync" => Task.FromResult(ServiceResponse<VaultCredentialDto>.Create(
+                "ok",
+                200,
+                new VaultCredentialDto
+                {
+                    Id = credentialId,
+                    Name = "model-key",
+                    Type = VaultCredentialTypesEnum.OpenAI,
+                    Data = new { },
+                    IsResourceAccessRestricted = true,
+                })),
+            _ => throw new NotSupportedException(method.Name),
+        });
+        var assignedLists = new List<List<Guid>>();
+        var access = CreateProxy<IResourceFlowAccessService>((method, args) => method.Name switch
+        {
+            "GetAssignedFlowIdsAsync" => Task.FromResult(new Dictionary<Guid, HashSet<Guid>>()),
+            "AssignFlowsAsync" => Assigned(args),
+            _ => throw new NotSupportedException(method.Name),
+        });
+        var saves = new List<FlowVersion>();
+        var history = CreateProxy<IFlowVersionHistoryService>((method, args) =>
+        {
+            if (method.Name != "SaveWithRestorePointAsync")
+                throw new NotSupportedException(method.Name);
+            saves.Add((FlowVersion)args![0]!);
+            return Task.FromResult<Guid?>(Guid.NewGuid());
+        });
+        var service = new AutomationBuilderService(
+            NullLogger<AutomationBuilderService>.Instance, unitOfWork, Caller(userId, "TD"), owner,
+            null!, history, credentials, access, locks, Connectors(), Commercial());
+
+        var response = service.EditAsync(flow.Id, edit).GetAwaiter().GetResult();
+
+        AssertEqual(200, response.StatusCode, response.Message);
+        AssertEqual(flow.Id, assignedLists.Single().Single());
+        AssertEqual(1, saves.Count);
+
+        var refusedAccess = CreateProxy<IResourceFlowAccessService>((method, _) => method.Name switch
+        {
+            "GetAssignedFlowIdsAsync" => Task.FromResult(new Dictionary<Guid, HashSet<Guid>>()),
+            "AssignFlowsAsync" => Task.FromResult(ServiceResponse<AssignResourceFlowsResultDto>.Create(
+                "You do not have access to update this credential", 403)),
+            _ => throw new NotSupportedException(method.Name),
+        });
+        var refusedService = new AutomationBuilderService(
+            NullLogger<AutomationBuilderService>.Instance, unitOfWork, Caller(userId, "TD"), owner,
+            null!, history, credentials, refusedAccess, locks, Connectors(), Commercial());
+
+        var refused = refusedService.EditAsync(flow.Id, edit).GetAwaiter().GetResult();
+
+        AssertEqual(403, refused.StatusCode);
+        AssertTrue(refused.Message!.Contains("Couldn't use credential 'model-key'"), refused.Message);
+        AssertEqual(1, saves.Count);
+
+        Task<ServiceResponse<AssignResourceFlowsResultDto>> Assigned(object?[]? args)
+        {
+            assignedLists.Add(((IEnumerable<Guid>)args![2]!).ToList());
+            return Task.FromResult(ServiceResponse<AssignResourceFlowsResultDto>.Create(
+                "assigned", 200, new AssignResourceFlowsResultDto { AssignedCount = 1 }));
+        }
+    }
+
+    private static EnvironmentConfig Commercial() =>
+        new() { OnPremTenantId = Guid.NewGuid().ToString(), OnPremInstanceKey = "key" };
+
+    private static HttpContextAccessor Caller(Guid? userId = null, string role = "TU") => new()
     {
         HttpContext = new DefaultHttpContext
         {
-            User = new ClaimsPrincipal(new ClaimsIdentity([new Claim("uid", Guid.NewGuid().ToString())])),
+            User = new ClaimsPrincipal(new ClaimsIdentity(
+            [
+                new Claim("uid", (userId ?? Guid.NewGuid()).ToString()),
+                new Claim(ClaimTypes.Role, role),
+            ], "test")),
         },
     };
 
@@ -809,7 +1023,7 @@ public static class AutomationBuilderHarness
 
     private static AutomationResources Resources() => new(
         Connectors().Find,
-        new Dictionary<string, string> { ["office"] = "Outlook", ["model-key"] = "OpenAI" },
+        new Dictionary<string, string> { ["office"] = "Outlook", ["model-key"] = "OpenAI", ["app-only"] = "Microsoft365Application" },
         new Dictionary<Guid, AutomationCallTarget>());
 
     private static AutomationEditor Build(string steps, string? inputs = null)

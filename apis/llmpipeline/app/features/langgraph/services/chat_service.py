@@ -2252,6 +2252,14 @@ class ChatService:
 
         return self._graphs[cache_key]
 
+    async def forget_thread(self, conversation_id: str) -> None:
+        """Drop a thread's checkpoint and pause, so its next turn reloads the saved history."""
+
+        self._pending_approval_conversations.discard(conversation_id)
+        self._pending_approval_started.pop(conversation_id, None)
+        self._conversation_graph_key.pop(conversation_id, None)
+        await graph_memory.adelete_thread(conversation_id)
+
     def _evict_graph_cache(self) -> None:
         """Trim the graph cache to its limit, oldest entries first.
 

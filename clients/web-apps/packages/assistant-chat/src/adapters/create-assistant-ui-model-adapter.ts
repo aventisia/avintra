@@ -408,6 +408,7 @@ export const createAssistantUIModelAdapter = ({
                     conversationId: conversationId || null,
                     threadMessages,
                     userInput: userInputText,
+                    buildBlueprint: options.runConfig?.custom?.buildBlueprint as string | undefined,
                     files: files.length > 0 ? files : undefined,
                     isTempChat,
                     modelProvider: modelSelection?.provider,
